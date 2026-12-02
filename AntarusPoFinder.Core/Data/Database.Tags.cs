@@ -100,7 +100,18 @@ public partial class Database
     public void DeleteTag(string name)
     {
         name = name.Trim();
-        ExecuteNonQuery("DELETE FROM tags WHERE name = @n COLLATE NOCASE", cmd => cmd.Parameters.AddWithValue("@n", name));
+        // ⚠️ Регистр сворачиваем В .NET, а удаляем по id. У SQLite COLLATE NOCASE сворачивает
+        // только латиницу, поэтому «ПИ» и «пи» для него разные строки — а для всего остального
+        // кода, который сравнивает теги через OrdinalIgnoreCase, одинаковые. Из-за этого
+        // «DELETE ... COLLATE NOCASE» уносил только точное написание: второй вариант оставался
+        // в списке, хотя из прошивок тег уже вычистили (ReplaceTagInColumn сравнивает в .NET).
+        var ids = new List<int>();
+        using (var reader = ExecuteReader("SELECT id, name FROM tags"))
+            while (reader.Read())
+                if (string.Equals(reader.GetString(1).Trim(), name, StringComparison.OrdinalIgnoreCase))
+                    ids.Add(reader.GetInt32(0));
+        foreach (var id in ids)
+            ExecuteNonQuery("DELETE FROM tags WHERE id = @id", cmd => cmd.Parameters.AddWithValue("@id", id));
         MarkFlatListDeleted(FlatKindTag, name);
         ReplaceTagInColumn("fw_versions", name, null);
         ReplaceTagInColumn("param_files", name, null);

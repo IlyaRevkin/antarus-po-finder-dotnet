@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using AntarusPoFinder.Core.Domain;
@@ -69,11 +69,17 @@ public partial class Database
                              && !string.Equals(x, oldName, StringComparison.OrdinalIgnoreCase)))
             return false;
 
-        ExecuteNonQuery("UPDATE fw_executions SET name = @new WHERE name = @old COLLATE NOCASE", cmd =>
-        {
-            cmd.Parameters.AddWithValue("@new", newName);
-            cmd.Parameters.AddWithValue("@old", oldName);
-        });
+        // ⚠️ Какую строку править, решаем сравнением в .NET, а правим по точному написанию
+        // (COLLATE BINARY). Проверка выше (catalog.Any с OrdinalIgnoreCase) уже считает «ПИ» и «пи»
+        // одним именем, а COLLATE NOCASE у SQLite кириллицу не сворачивает: переименование молча
+        // не находило строку и уходило в никуда, тогда как прошивки следующим запросом
+        // переименовывались. Каталог и прошивки расходились, причём без единой ошибки на экране.
+        foreach (var stored in ExecutionNamesByName(oldName))
+            ExecuteNonQuery("UPDATE fw_executions SET name = @new WHERE name = @old COLLATE BINARY", cmd =>
+            {
+                cmd.Parameters.AddWithValue("@new", newName);
+                cmd.Parameters.AddWithValue("@old", stored);
+            });
         ExecuteNonQuery("UPDATE fw_versions SET execution = @new WHERE execution = @old", cmd =>
         {
             cmd.Parameters.AddWithValue("@new", newName);
@@ -91,11 +97,32 @@ public partial class Database
     {
         name = FwExecution.Normalize(name);
         if (name.Length == 0) return;
-        ExecuteNonQuery("UPDATE fw_executions SET active = @a WHERE name = @n COLLATE NOCASE", cmd =>
+        foreach (var stored in ExecutionNamesByName(name))
+            ExecuteNonQuery("UPDATE fw_executions SET active = @a WHERE name = @n COLLATE BINARY", cmd =>
+            {
+                cmd.Parameters.AddWithValue("@a", active ? 1 : 0);
+                cmd.Parameters.AddWithValue("@n", stored);
+            });
+    }
+
+    /// <summary>Написания в каталоге, совпадающие с именем при .NET-сравнении регистра.
+    ///
+    /// Отдельным методом, потому что иначе каждое место чинилось бы по-своему: COLLATE NOCASE у
+    /// SQLite сворачивает только латиницу, а весь остальной код этой подсистемы сравнивает имена
+    /// исполнений через OrdinalIgnoreCase. Возвращается список, а не одна строка: если кириллические
+    /// двойники уже успели завестись в базе, обработать надо оба. Ключ таблицы — само имя, колонки
+    /// id у неё нет, поэтому наружу отдаются именно написания.</summary>
+    private List<string> ExecutionNamesByName(string name)
+    {
+        var names = new List<string>();
+        using var reader = ExecuteReader("SELECT name FROM fw_executions");
+        while (reader.Read())
         {
-            cmd.Parameters.AddWithValue("@a", active ? 1 : 0);
-            cmd.Parameters.AddWithValue("@n", name);
-        });
+            var stored = reader.GetString(0);
+            if (string.Equals(FwExecution.Normalize(stored), name, StringComparison.OrdinalIgnoreCase))
+                names.Add(stored);
+        }
+        return names;
     }
 
     public void AddExecutionToCatalog(string name)

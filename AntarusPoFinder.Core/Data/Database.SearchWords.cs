@@ -59,8 +59,20 @@ public partial class Database
     {
         name = (name ?? "").Trim();
         if (name.Length == 0) return;
-        ExecuteNonQuery("DELETE FROM search_on_demand_words WHERE name = @n COLLATE NOCASE",
-            cmd => cmd.Parameters.AddWithValue("@n", name));
+        // ⚠️ Какие строки удалять, решаем В .NET, а удаляем каждую по её точному написанию
+        // (COLLATE BINARY). Ключ таблицы — само имя, колонки id здесь нет.
+        //
+        // Почему не «DELETE ... COLLATE NOCASE», как было: NOCASE у SQLite сворачивает только
+        // латиницу, а слова тут почти всегда кириллические. Добавление (AddOnDemandWord выше)
+        // сравнивает в .NET и считает «Рх» и «РХ» одним словом, удаление же уносило лишь точное
+        // совпадение. Второе написание оставалось в таблице и продолжало прятать прошивки из
+        // поиска, хотя в списке слова уже «не было» — найти причину со стороны невозможно.
+        var stored = GetOnDemandWords()
+            .Where(w => string.Equals(w, name, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        foreach (var word in stored)
+            ExecuteNonQuery("DELETE FROM search_on_demand_words WHERE name = @n COLLATE BINARY",
+                cmd => cmd.Parameters.AddWithValue("@n", word));
         MarkFlatListDeleted(FlatKindOnDemandWord, name);
     }
 }

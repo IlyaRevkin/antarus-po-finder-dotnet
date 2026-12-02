@@ -180,8 +180,15 @@ public partial class Database
 
         // Отметка ставится на ТО ЖЕ написание, что лежит в списке, — см. DeleteFwAttachmentKind.
         var stored = GetParamGroups().FirstOrDefault(g => string.Equals(g, name, StringComparison.OrdinalIgnoreCase)) ?? name;
-        ExecuteNonQuery("DELETE FROM param_groups WHERE name=@n COLLATE NOCASE",
-            cmd => cmd.Parameters.AddWithValue("@n", stored));
+        // Какие строки удалять, решаем в .NET, каждую уносим по точному написанию (COLLATE BINARY).
+        // Уникальность и поиск в этом файле уже переведены на OrdinalIgnoreCase, а удаление
+        // оставалось на COLLATE NOCASE — для латиницы разницы нет, а для кириллицы «Пуск» и «ПУСК»
+        // это две строки, и уносилась бы только одна. Колонки id у таблицы нет, ключ — само имя.
+        foreach (var group in GetParamGroups()
+                     .Where(g => string.Equals(g, name, StringComparison.OrdinalIgnoreCase))
+                     .ToList())
+            ExecuteNonQuery("DELETE FROM param_groups WHERE name=@n COLLATE BINARY",
+                cmd => cmd.Parameters.AddWithValue("@n", group));
         MarkFlatListDeleted(FlatKindParamGroup, stored);
     }
 

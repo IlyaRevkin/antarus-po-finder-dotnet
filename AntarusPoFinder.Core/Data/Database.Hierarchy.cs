@@ -69,15 +69,23 @@ public partial class Database
             cmd.Parameters.AddWithValue("@u", NowIso());
         });
 
+    /// <summary>Занято ли имя типа оборудования.
+    ///
+    /// ⚠️ Сравнение в .NET, а не COLLATE NOCASE: имена здесь кириллические, а NOCASE у SQLite
+    /// сворачивает только латиницу. С ним «ПИ» и «пи» считались свободными друг от друга, и
+    /// заводились два типа, неразличимых для остального кода — он-то сравнивает через
+    /// OrdinalIgnoreCase. Дальше словарь имён падал на дубликате либо молча терял один из типов.</summary>
     public bool GroupNameTaken(string name, int? excludeGroupId = null)
     {
-        var sql = "SELECT COUNT(*) FROM equipment_groups WHERE name=@n COLLATE NOCASE" + (excludeGroupId.HasValue ? " AND id<>@id" : "");
-        var count = ExecuteScalar(sql, cmd =>
+        name = (name ?? "").Trim();
+        using var reader = ExecuteReader("SELECT id, name FROM equipment_groups");
+        while (reader.Read())
         {
-            cmd.Parameters.AddWithValue("@n", name);
-            if (excludeGroupId.HasValue) cmd.Parameters.AddWithValue("@id", excludeGroupId.Value);
-        });
-        return count is long l && l > 0;
+            if (excludeGroupId.HasValue && reader.GetInt32(0) == excludeGroupId.Value) continue;
+            if (string.Equals(reader.GetString(1).Trim(), name, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
 
     public void DeleteEquipmentGroup(int groupId)
@@ -216,16 +224,20 @@ public partial class Database
             cmd.Parameters.AddWithValue("@u", NowIso());
         });
 
+    /// <summary>Занято ли имя подтипа внутри типа. Регистр сворачивается в .NET по той же причине,
+    /// что и у GroupNameTaken выше: COLLATE NOCASE кириллицу не сворачивает.</summary>
     public bool SubtypeNameTakenInGroup(int groupId, string name, int? excludeSubtypeId = null)
     {
-        var sql = "SELECT COUNT(*) FROM equipment_subtypes WHERE group_id=@g AND name=@n COLLATE NOCASE" + (excludeSubtypeId.HasValue ? " AND id<>@id" : "");
-        var count = ExecuteScalar(sql, cmd =>
+        name = (name ?? "").Trim();
+        using var reader = ExecuteReader("SELECT id, name FROM equipment_subtypes WHERE group_id=@g",
+            cmd => cmd.Parameters.AddWithValue("@g", groupId));
+        while (reader.Read())
         {
-            cmd.Parameters.AddWithValue("@g", groupId);
-            cmd.Parameters.AddWithValue("@n", name);
-            if (excludeSubtypeId.HasValue) cmd.Parameters.AddWithValue("@id", excludeSubtypeId.Value);
-        });
-        return count is long l && l > 0;
+            if (excludeSubtypeId.HasValue && reader.GetInt32(0) == excludeSubtypeId.Value) continue;
+            if (string.Equals(reader.GetString(1).Trim(), name, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>Number of subtype rows a group currently has — used to block deleting the last one
