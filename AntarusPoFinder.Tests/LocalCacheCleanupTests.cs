@@ -186,6 +186,20 @@ public class LocalCacheCleanupTests
     }
 
     [Fact]
+    public void Apply_CopyKeptAfterPlanning_DoesNotDeleteIt()
+    {
+        using var cache = new TempCache();
+        cache.Add("firmware", "new", ageDays: 0);
+        var old = cache.Add("firmware", "old", ageDays: 900);
+        var plan = LocalCacheCleanup.Build(cache.Path, ByAge(30), DateTime.Now);
+        Assert.Single(plan.Delete);
+        File.WriteAllText(System.IO.Path.Combine(old, LocalFirmwareCache.KeepMarkerName), "");
+
+        Assert.Equal(0, LocalCacheCleanup.Apply(plan));
+        Assert.True(File.Exists(System.IO.Path.Combine(old, "firmware.psl")));
+    }
+
+    [Fact]
     public void IsDue_NeverRunBefore_IsDue() =>
         Assert.True(LocalCacheCleanup.IsDue(ByAge(90), "", DateTime.Now));
 

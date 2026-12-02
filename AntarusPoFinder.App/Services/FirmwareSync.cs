@@ -22,7 +22,49 @@ public static class FirmwareSync
         // контроллера (для карт/инструкций) берутся от того же реального источника.
         var srcDir = FirmwareDiskPresence.ResolveVersionDir(result.FirmwareDir, result.VersionRaw) ?? result.FirmwareDir;
 
-        FileSystemHelpers.CopyTree(srcDir, dst, overwrite: true);
+        // СНАЧАЛА КОПИРУЕМ РЯДОМ, ПОТОМ ПОДМЕНЯЕМ. Раньше здесь стояло копирование поверх с
+        // заменой, а оно первым делом сносило папку назначения целиком. Любая осечка посередине —
+        // оборвалась сеть, кончилось место, файл занят антивирусом — и исправной копии уже нет, а
+        // на её месте огрызок. Для наладчика это худший расклад: узнаёт он об этом на объекте.
+        //
+        // Усугублялось тем, что LocalFirmwareCache.HasVersion считает версию скачанной, если в
+        // папке есть ХОТЬ ЧТО-ТО. Огрызок выглядел как целая прошивка, и фоновая проверка
+        // обновлений пропускала его как актуальный.
+        //
+        // Теперь прежняя копия живёт до последнего: новая собирается во временной папке рядом, и
+        // только когда она собрана целиком, старая уезжает в сторону, а новая встаёт на её место.
+        // Не удалось подменить — старую возвращаем обратно.
+        Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+        var staging = dst + ".tmp-" + Guid.NewGuid().ToString("N");
+        var backup = dst + ".bak-" + Guid.NewGuid().ToString("N");
+        var movedOld = false;
+        try
+        {
+            FileSystemHelpers.CopyTree(srcDir, staging, overwrite: false);
+            // МЕТКУ ЗАКРЕПЛЕНИЯ ПЕРЕНОСИМ В НОВУЮ КОПИЮ. Она лежит внутри папки версии, то есть
+            // при замене папки исчезала вместе с ней. Ручное скачивание с закреплением ставило её
+            // заново, а фоновое автообновление — нет: версия тихо переставала быть закреплённой,
+            // и очередная уборка уносила ровно то, что наладчик оставил себе для работы без сети.
+            if (LocalFirmwareCache.IsKeptDir(dst))
+                File.Copy(Path.Combine(dst, LocalFirmwareCache.KeepMarkerName),
+                    Path.Combine(staging, LocalFirmwareCache.KeepMarkerName), overwrite: true);
+            if (Directory.Exists(dst))
+            {
+                Directory.Move(dst, backup);
+                movedOld = true;
+            }
+            try { Directory.Move(staging, dst); }
+            catch
+            {
+                if (movedOld) Directory.Move(backup, dst);
+                throw;
+            }
+            if (movedOld) FileSystemHelpers.RmtreeSafe(backup);
+        }
+        finally
+        {
+            if (Directory.Exists(staging)) FileSystemHelpers.RmtreeSafe(staging);
+        }
         // ⚠️ ЗДЕСЬ БОЛЬШЕ НИЧЕГО НЕ УДАЛЯЕТСЯ. Раньше скачивание сносило остальные локальные версии
         // этой же прошивки (параметр cleanup и CleanupOldLocalVersions); с 2.2 этим занимается
         // настраиваемая уборка по расписанию — Настройки → Общие → «Локальные копии», см.
