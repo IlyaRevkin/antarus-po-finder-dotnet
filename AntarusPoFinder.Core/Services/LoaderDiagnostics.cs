@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using AntarusPoFinder.Core.Loader;
 
 namespace AntarusPoFinder.Core.Services;
 
@@ -76,6 +77,9 @@ public static class LoaderDiagnostics
         /// в карточке USB, а Loader работал по Ethernet (тикет от 19.11.2026). По одному
         /// выбранному режиму в журналах этого было не отличить от «просто не подключился».</summary>
         [JsonPropertyName("connection")] public string Connection { get; init; } = "";
+        /// <summary>Фактически прочитанные настройки до подготовки и перед запуском Automation.
+        /// Секреты удаляются при чтении, до помещения в очередь и до отправки.</summary>
+        [JsonPropertyName("connectionSettings")] public IReadOnlyList<LoaderSettingsSnapshot>? ConnectionSettings { get; init; }
         [JsonPropertyName("ok")] public bool Ok { get; init; }
         [JsonPropertyName("outcome")] public string Outcome { get; init; } = "";
         [JsonPropertyName("seconds")] public int Seconds { get; init; }

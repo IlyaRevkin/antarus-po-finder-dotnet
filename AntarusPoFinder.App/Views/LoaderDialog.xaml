@@ -127,6 +127,12 @@
                 <TextBlock x:Name="CancelPolicyLabel" Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
             </Border>
 
+            <!-- Результат переноса режима виден и во время заливки, без раскрытия журнала. -->
+            <Border x:Name="ConnectionWarningBox" Style="{StaticResource CardBorder}" Margin="0,0,0,8"
+                    Visibility="Collapsed" BorderBrush="{DynamicResource WarningBrush}" BorderThickness="1">
+                <TextBlock x:Name="ConnectionWarningText" TextWrapping="Wrap"/>
+            </Border>
+
             <!-- Что делать руками после провала. Появляется вместе с кнопкой «Повторить попытку»:
                  самая частая причина отказа Loader — не программа, а обвязка ПЛК (см. code-behind). -->
             <Border x:Name="FailureHintBox" Style="{StaticResource CardBorder}" Margin="0,0,0,8"

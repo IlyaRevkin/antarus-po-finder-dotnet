@@ -114,32 +114,37 @@ public static class PlcPreparation
     /// ту самую минуту, когда в карточке стоял USB. Человек видел два разных ответа на один вопрос
     /// и делал единственно возможный вывод — что переключатель ничего не меняет (тикет от
     /// 19.11.2026). Теперь текст один и в нём сказано ОБА факта сразу.</summary>
-    public static string ConnectionObstacle(LoaderConnectionState state) => state.Effective switch
+    public static string ConnectionObstacle(LoaderConnectionState state)
     {
-        PlcConnectionMode.Usb when state.Agreement != LoaderConnectionAgreement.Unknown => "",
-        PlcConnectionMode.Usb =>
-            "Подключение выбрано USB, но прочитать настройки самого Loader не удалось. Обновление "
-            + "ядра работает только по USB: если в Loader стоит Ethernet, подготовка прервётся с ошибкой.",
-        PlcConnectionMode.Ethernet when state.Agreement == LoaderConnectionAgreement.Conflict =>
-            state.Conflict + " Обновление ядра Loader делает только по USB, поэтому подготовка "
-            + "сейчас прервётся с ошибкой.",
-        // «Выбрано Ethernet, а что стоит у Loader — неизвестно» и «Loader настроен на Ethernet» —
-        // РАЗНЫЕ вещи, и вторую нельзя говорить вместо первой. Именно так окно и соврало наладчику
-        // 24.11.2026: настройки Loader не читались вовсе, а текст уверенно заявлял, на что тот
-        // настроен. Отсюда и вывод, что программа говорит что попало.
-        PlcConnectionMode.Ethernet when state.Agreement == LoaderConnectionAgreement.Unknown =>
-            (state.TransferProblem is { Length: > 0 } why
-                ? $"В программе выбрано Ethernet, но перенести выбор в настройки самого Loader не удалось: {why} "
-                : "В программе выбрано Ethernet, а прочитать настройки самого Loader не удалось. ")
-            + "Обновление ядра Loader делает только по USB: если он сейчас грузит по Ethernet, "
-            + "подготовка прервётся с ошибкой.",
-        PlcConnectionMode.Ethernet =>
-            "Loader сейчас настроен на Ethernet, а обновление ядра он делает только по USB — "
-            + "подготовка прервётся с ошибкой. Переключите подключение на USB.",
-        _ =>
-            "Не удалось прочитать, какое подключение выбрано в самом Loader. Обновление ядра "
-            + "работает только по USB: если в Loader стоит Ethernet, подготовка прервётся с ошибкой.",
-    };
+        // Перенос мог провалиться при любом выбранном режиме, включая USB. Предупреждение
+        // про обновление ядра не должно поглотить главную причину: Loader пойдёт по-своему.
+        if (state.Trouble is { } trouble)
+            return trouble + (state.InLoader switch
+            {
+                PlcConnectionMode.Usb => "",
+                PlcConnectionMode.Ethernet => " Обновление ядра Loader делает только по USB, поэтому подготовка сейчас прервётся с ошибкой.",
+                _ => " Обновление ядра Loader делает только по USB: если в Loader стоит Ethernet, подготовка прервётся с ошибкой.",
+            });
+
+        return state.Effective switch
+        {
+            PlcConnectionMode.Usb when state.Agreement != LoaderConnectionAgreement.Unknown => "",
+            PlcConnectionMode.Usb =>
+                "Подключение выбрано USB, но прочитать настройки самого Loader не удалось. Обновление "
+                + "ядра работает только по USB: если в Loader стоит Ethernet, подготовка прервётся с ошибкой.",
+            // Выбрано у нас — не значит настроено в Loader: при неизвестной схеме это не доказано.
+            PlcConnectionMode.Ethernet when state.Agreement == LoaderConnectionAgreement.Unknown =>
+                "В программе выбрано Ethernet, а прочитать настройки самого Loader не удалось. "
+                + "Обновление ядра Loader делает только по USB: если он сейчас грузит по Ethernet, "
+                + "подготовка прервётся с ошибкой.",
+            PlcConnectionMode.Ethernet =>
+                "Loader сейчас настроен на Ethernet, а обновление ядра он делает только по USB — "
+                + "подготовка прервётся с ошибкой. Переключите подключение на USB.",
+            _ =>
+                "Не удалось прочитать, какое подключение выбрано в самом Loader. Обновление ядра "
+                + "работает только по USB: если в Loader стоит Ethernet, подготовка прервётся с ошибкой.",
+        };
+    }
 
     /// <summary>Точно ли подготовка сейчас НЕ сработает. Только Ethernet: «неизвестно» — повод
     /// предупредить, а не запретить. Считается по ДЕЙСТВУЮЩЕМУ режиму (что стоит у самого Loader),

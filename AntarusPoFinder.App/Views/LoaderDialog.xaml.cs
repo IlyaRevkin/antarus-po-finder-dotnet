@@ -77,6 +77,8 @@ public partial class LoaderDialog : Window
     /// у Loader. Уезжает в журнал заливки отдельным полем — по нему видно расхождение, которое из
     /// текста ошибки не вычитывается.</summary>
     private LoaderConnectionState? _connectionState;
+    private LoaderConnectionApplyResult? _initialConnectionSettings;
+    private readonly List<LoaderSettingsSnapshot> _connectionSettings = new();
 
     /// <summary>Текущий запуск форматирует проект и обновляет ядро ПЛК — от этого зависит, безопасно
     /// ли его обрывать (см. LongOperationRules.SafeToCancel).</summary>
@@ -284,7 +286,9 @@ public partial class LoaderDialog : Window
         // ровно то, на что жаловался наладчик 19.11.2026: в карточке USB, а окно в ту же секунду
         // пишет «Loader настроен на Ethernet». Теперь выбор доезжает первым, и вопрос задаётся уже
         // по действительному состоянию — а если перенести не удалось, об этом прямо сказано.
-        var connection = ApplyConnectionChoice(cfg);
+        // Сборка LFS не подключается к ПЛК и не должна менять его настройки.
+        var initialConnection = job.Operation == LoaderOperation.Deploy ? ApplyConnectionChoiceWithResult(cfg) : default;
+        var connection = initialConnection.State;
 
         // Вопрос про форматирование — ДО открытия окна операции: окно стартует загрузку само, и
         // спрашивать внутри него было бы уже поздно (см. PlcPreparation).
@@ -309,6 +313,8 @@ public partial class LoaderDialog : Window
             // модерацию, не оборвав сборку, стало бы нельзя. С главным окном в хозяевах окно операции
             // переживает закрытие модерации и не теряется за главным.
             Owner = MainWindowOwner(owner),
+            _initialConnectionSettings = initialConnection.Apply,
+            _connectionState = connection,
         };
         dialog.Show();
         return true;
@@ -320,11 +326,12 @@ public partial class LoaderDialog : Window
     /// Публичный и статический, потому что звать его обязаны ВСЕ, кто показывает человеку способ
     /// подключения: окно загрузки, страница настроек и карточка версии. Иначе переключатель снова
     /// начнёт жить отдельно от того, чем грузят на самом деле.</summary>
-    public static LoaderConnectionState ApplyConnectionChoice(ConfigService cfg)
+    public static LoaderConnectionState ApplyConnectionChoice(ConfigService cfg) => ApplyConnectionChoiceWithResult(cfg).State;
+
+    private static (LoaderConnectionApplyResult Apply, LoaderConnectionState State) ApplyConnectionChoiceWithResult(ConfigService cfg)
     {
         var mode = LoaderConnectionSettings.ParseMode(cfg.LoaderConnectionMode());
-        var (_, state) = LoaderConnectionSettings.ApplyAndDescribe(mode, cfg.LoaderPlcIp(), cfg.LoaderNetworkAdapter());
-        return state;
+        return LoaderConnectionSettings.ApplyAndDescribe(mode, cfg.LoaderPlcIp(), cfg.LoaderNetworkAdapter());
     }
 
     /// <summary>Главное окно приложения, если оно есть и это не оно само нас открыло. Отдельный
@@ -540,6 +547,7 @@ public partial class LoaderDialog : Window
                       // 24.11.2026 было не понять, прочитать не смогли или записать.
                       (conn.TransferProblem is { Length: > 0 } ? " NotTransferred" : "")
                     : "",
+                ConnectionSettings = _connectionSettings.Count > 0 ? _connectionSettings.ToArray() : null,
                 Ok = outcome == LoaderOutcome.Succeeded,
                 Outcome = outcome + (string.IsNullOrWhiteSpace(message) ? "" : ": " + message),
                 Seconds = (int)_operationStopwatch.Elapsed.TotalSeconds,
@@ -647,7 +655,16 @@ public partial class LoaderDialog : Window
         var adapter = _cfg.LoaderNetworkAdapter();
 
         var (applied, state) = LoaderConnectionSettings.ApplyAndDescribe(mode, ip, adapter);
+        _connectionSettings.Clear();
+        if (_initialConnectionSettings is { } initial)
+        {
+            RecordConnectionSettings(initial, "preparation");
+            _initialConnectionSettings = null;
+        }
+        RecordConnectionSettings(applied, "deploy");
         _connectionState = state;
+        ConnectionWarningText.Text = state.Trouble ?? "";
+        ConnectionWarningBox.Visibility = state.Trouble is null ? Visibility.Collapsed : Visibility.Visible;
         if (applied.Applied && applied.ChangedKeys.Count > 0)
             AppendLog($"Выбор подключения перенесён в настройки Loader ({string.Join(", ", applied.ChangedKeys)}).");
         else if (!applied.Applied && !string.IsNullOrEmpty(applied.Message) && state.TransferProblem is null)
@@ -678,6 +695,12 @@ public partial class LoaderDialog : Window
             link.Message + "\n\nЗапустить загрузку всё равно?",
             "Связь с ПЛК", MessageBoxButton.YesNo, MessageBoxImage.Warning);
         return answer == MessageBoxResult.Yes;
+    }
+
+    private void RecordConnectionSettings(LoaderConnectionApplyResult result, string stage)
+    {
+        if (result.SettingsBefore is { } before) _connectionSettings.Add(before with { Stage = stage + ":before" });
+        if (result.SettingsAfter is { } after) _connectionSettings.Add(after with { Stage = stage + ":after" });
     }
 
     private async Task RunDeployAsync(

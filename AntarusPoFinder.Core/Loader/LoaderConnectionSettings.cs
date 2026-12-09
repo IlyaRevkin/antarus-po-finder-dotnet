@@ -89,7 +89,7 @@ public sealed record LoaderConnectionState(
     /// настроен на USB», — и ни один не говорил главного: выбор не действует, и нажимать «повторить»
     /// бессмысленно, пока режим не переключён в самом Loader.</summary>
     public string? Trouble => Conflict ?? (TransferProblem is null or "" ? null
-        : $"Подключение {LoaderConnectionSettings.ModeCaption(Chosen)} выбрано в программе, но "
+        : $"В программе выбрано {LoaderConnectionSettings.ModeCaption(Chosen)}, но "
           + $"перенести выбор в настройки самого Segnetics Loader не удалось: {TransferProblem} "
           + "Заливка пойдёт по тому, что настроено в самом Loader.");
 
@@ -119,6 +119,9 @@ public sealed record LoaderConnectionState(
 /// <param name="Message">Человекочитаемое объяснение, если применить не удалось (или null).</param>
 public sealed record LoaderConnectionApplyResult(bool Applied, IReadOnlyList<string> ChangedKeys, string? Message)
 {
+    public LoaderSettingsSnapshot? SettingsBefore { get; init; }
+    public LoaderSettingsSnapshot? SettingsAfter { get; init; }
+
     public static LoaderConnectionApplyResult Skipped(string? message = null) =>
         new(false, Array.Empty<string>(), message);
 }
@@ -141,17 +144,49 @@ public sealed record LoaderConnectionApplyResult(bool Applied, IReadOnlyList<str
 /// Перед первой правкой рядом кладётся резервная копия <c>settings.json.antarus-backup</c>.</summary>
 public static class LoaderConnectionSettings
 {
-    /// <summary>Синонимы имени поля режима подключения. Порядок важен только для сообщений.</summary>
-    /// <remarks>Список пополнен 24.11.2026: на машине наладчика (Loader 2.9.13) ни одно из прежних
-    /// имён не нашлось, и выбор не переносился вообще. Лишние имена здесь безопасны — поле всё
-    /// равно правится, только если в нём УЖЕ лежит строка, узнаваемая как режим подключения
-    /// (см. <see cref="LooksLikeMode"/>).</remarks>
+    /// <summary>Точные синонимы; регистр и разделители слов несущественны. Никакого поиска
+    /// по вхождению «connection»: connectionPassword и connectionTimeout — другие поля.</summary>
     private static readonly string[] ModeKeys =
     {
         "connectionMode", "connection_mode", "mode", "plcConnectionMode", "connectionType",
         "connection", "connectionKind", "connectionMethod", "connect", "connectionName",
         "linkMode", "link", "transport", "plcConnection", "plcLink", "interfaceMode",
+        "connectMode", "connectType", "plcConnectionType", "plcConnectionKind", "plcConnectionMethod",
+        "controllerConnectionMode", "controllerConnectionType", "networkConnectionMode", "networkConnectionType",
+        "selectedConnectionMode", "selectedConnectionType", "transportMode", "transportType",
+        "communicationMode", "communicationType", "interfaceType", "linkType", "linkKind",
     };
+
+    internal static string NormalizeName(string name) =>
+        new(name.Where(c => c is not ('_' or '-' or ' ')).Select(char.ToLowerInvariant).ToArray());
+
+    private static bool IsConnectionSection(string name) => NormalizeName(name) is
+        "connection" or "plcconnection" or "controllerconnection" or "networkconnection"
+        or "transport" or "communication" or "plclink" or "link";
+
+    internal static bool IsModeField(JsonObject parent, string key)
+    {
+        // Не ищем настройки подключения внутри учётных данных.
+        for (JsonNode? node = parent; node?.Parent is not null; node = node.Parent)
+            if (node.Parent is JsonArray) return false; // профили в списке не означают активный режим
+            else if (node.Parent is JsonObject container)
+            {
+                var section = container.First(p => ReferenceEquals(p.Value, node)).Key;
+                if (LoaderSettingsSnapshot.IsSensitiveName(section)) return false;
+            }
+        var name = NormalizeName(key);
+        if (name is "type" or "kind" or "method" or "mode")
+        {
+            if (parent.Parent is null) return name == "mode"; // старый плоский формат
+            if (parent.Parent is not JsonObject container) return false;
+            return IsConnectionSection(container.First(p => ReferenceEquals(p.Value, parent)).Key);
+        }
+        return ModeKeys.Any(n => NormalizeName(n) == name);
+    }
+
+    internal static bool CanWriteEmptyMode(string key) => NormalizeName(key) is not
+        ("mode" or "type" or "kind" or "method" or "connection" or "connect" or "connectionname"
+        or "link" or "transport" or "plcconnection" or "plclink");
 
     private static readonly string[] IpKeys =
         { "ipAddress", "ip", "host", "address", "plcIp", "plcAddress", "targetIp" };
@@ -163,29 +198,24 @@ public static class LoaderConnectionSettings
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "SegneticsLoader", "settings.json");
 
-    /// <summary>Разбор значения режима. ПО ВХОЖДЕНИЮ, а не по точному совпадению: наши собственные
-    /// настройки хранят ровно «usb»/«ethernet», а вот чужой settings.json пишет режим так, как ему
-    /// удобно — «UsbRndis», «Ethernet_DHCP», «EthernetStatic». Прежнее точное сравнение на таких
-    /// значениях отвечало «не знаю», то есть мы не понимали даже то, что успели прочитать.
-    ///
-    /// Сначала USB: «UsbRndis» — это USB, хотя RNDIS и является Ethernet-адаптером, и слово
-    /// ethernet в значении тоже может оказаться.</summary>
+    /// <summary>Известные значения enum и их написания с разделителями. Произвольные строки,
+    /// содержащие usb/dhcp (пути, имена адаптеров, пароли), режимом не считаются.</summary>
     public static PlcConnectionMode ParseMode(string? raw)
     {
-        var value = raw?.Trim().ToLowerInvariant();
-        if (string.IsNullOrEmpty(value)) return PlcConnectionMode.Unspecified;
-        if (value.Contains("usb") || value.Contains("rndis")) return PlcConnectionMode.Usb;
-        if (value.Contains("ethernet") || value.Contains("dhcp") || value is "eth" or "lan" or "tcp")
-            return PlcConnectionMode.Ethernet;
-        return PlcConnectionMode.Unspecified;
+        var value = NormalizeName(raw?.Trim() ?? "").Replace("/", "");
+        return value switch
+        {
+            "usb" or "rndis" or "usbrndis" or "usbethernet" or "usbrndisethernet" => PlcConnectionMode.Usb,
+            "ethernet" or "ethernetdhcp" or "ethernetstatic" or "dhcp" or "eth" or "lan" or "tcp" or "tcpip"
+                => PlcConnectionMode.Ethernet,
+            _ => PlcConnectionMode.Unspecified,
+        };
     }
 
-    /// <summary>Похоже ли значение поля на режим подключения. Пустая строка — тоже «похоже»: поле
-    /// есть, его просто ещё не заполнили. Это единственная защита от того, что расширенный список
-    /// имён (<see cref="ModeKeys"/>) попадёт в чужое поле вроде <c>"connection": "192.168.1.10"</c>:
-    /// не узнали значение — не трогаем.</summary>
-    private static bool LooksLikeMode(string? raw) =>
-        string.IsNullOrWhiteSpace(raw) || ParseMode(raw) != PlcConnectionMode.Unspecified;
+    /// <summary>Пустые значения допускаются только у явных имён режима. Общее поле connection
+    /// может хранить адрес, а link — ссылку: без узнаваемого значения такие поля не трогаем.</summary>
+    private static bool LooksLikeMode(string key, string? raw) =>
+        (CanWriteEmptyMode(key) && string.IsNullOrWhiteSpace(raw)) || ParseMode(raw) != PlcConnectionMode.Unspecified;
 
     public static string ModeToConfig(PlcConnectionMode mode) => mode switch
     {
@@ -231,16 +261,19 @@ public static class LoaderConnectionSettings
         PlcConnectionMode mode, string? ip, string? adapter, string? settingsPath = null)
     {
         var applied = Apply(mode, ip, adapter, settingsPath);
-        var state = StateFor(mode, settingsPath);
+        var (inLoader, snapshot) = ReadModeAndSnapshot(settingsPath);
+        applied = applied with { SettingsAfter = snapshot };
+        var state = Describe(mode, inLoader);
 
         // Неудачу переноса НЕЛЬЗЯ терять по дороге: именно она и есть причина, по которой заливка
         // сейчас пойдёт не тем способом, который человек выбрал. Раньше сообщение уходило только
         // строкой в журнал, а состояние об этом не знало — и все экраны продолжали говорить
         // «выбрано Ethernet», как будто выбор действует.
         if (!applied.Applied && mode != PlcConnectionMode.Unspecified
-            && applied.Message is { Length: > 0 } problem
-            && state.Agreement != LoaderConnectionAgreement.Agreed)
+            && applied.Message is { Length: > 0 } problem)
             state = state with { TransferProblem = problem };
+        else if (mode != PlcConnectionMode.Unspecified && state.Agreement != LoaderConnectionAgreement.Agreed)
+            state = state with { TransferProblem = "Не удалось подтвердить выбранный режим повторным чтением settings.json." };
 
         return (applied, state);
     }
@@ -254,10 +287,16 @@ public static class LoaderConnectionSettings
             return LoaderConnectionApplyResult.Skipped();
 
         var path = string.IsNullOrWhiteSpace(settingsPath) ? DefaultSettingsPath : settingsPath!;
+        LoaderSettingsSnapshot? snapshot = null;
+        LoaderConnectionApplyResult Finish(LoaderConnectionApplyResult result) =>
+            result with { SettingsBefore = snapshot };
         if (!File.Exists(path))
-            return LoaderConnectionApplyResult.Skipped(
+        {
+            snapshot = LoaderSettingsSnapshot.Unavailable(path, "Файл не найден.");
+            return Finish(LoaderConnectionApplyResult.Skipped(
                 "Настройки Segnetics Loader ещё не созданы — выберите режим подключения один раз в самом Loader, " +
-                "дальше программа будет переключать его сама.");
+                "дальше программа будет переключать его сама."));
+        }
 
         JsonNode? root;
         string original;
@@ -269,14 +308,16 @@ public static class LoaderConnectionSettings
                 CommentHandling = JsonCommentHandling.Skip,
                 AllowTrailingCommas = true,
             });
+            snapshot = LoaderSettingsSnapshot.FromParsed(path, root);
         }
         catch (Exception ex)
         {
-            return LoaderConnectionApplyResult.Skipped($"Не удалось прочитать настройки Loader: {ex.Message}");
+            snapshot = LoaderSettingsSnapshot.Unavailable(path, ex.GetType().Name);
+            return Finish(LoaderConnectionApplyResult.Skipped("Не удалось прочитать настройки Loader — проверьте доступ к settings.json и формат файла."));
         }
 
         if (root is not JsonObject obj)
-            return LoaderConnectionApplyResult.Skipped("Настройки Loader в неожиданном формате — не трогаем их.");
+            return Finish(LoaderConnectionApplyResult.Skipped("Настройки Loader в неожиданном формате — не трогаем их."));
 
         var changed = new List<string>();
 
@@ -291,10 +332,14 @@ public static class LoaderConnectionSettings
             : SetMode(obj, mode, changed);
 
         if (modeOutcome == FieldOutcome.NotFound)
-            return LoaderConnectionApplyResult.Skipped(
+            return Finish(LoaderConnectionApplyResult.Skipped(
                 "в settings.json самого Loader нет поля режима подключения, которое программа умеет " +
                 "править" + FieldsTail(obj) + " — выберите режим один раз в самом Loader, программа " +
-                "его не переопределяет.");
+                "его не переопределяет."));
+        if (modeOutcome == FieldOutcome.Ambiguous)
+            return Finish(LoaderConnectionApplyResult.Skipped(
+                "в settings.json найдено несколько возможных полей режима подключения, и определить активное " +
+                "безопасно нельзя" + FieldsTail(obj) + " — выберите режим в самом Loader."));
 
         if (!string.IsNullOrWhiteSpace(ip) && mode != PlcConnectionMode.Usb)
             TrySetString(obj, IpKeys, ip!.Trim(), changed);
@@ -303,8 +348,8 @@ public static class LoaderConnectionSettings
 
         // Писать нечего — всё уже стоит как надо. Это УСПЕХ: выбор действует.
         if (changed.Count == 0)
-            return new LoaderConnectionApplyResult(mode != PlcConnectionMode.Unspecified,
-                Array.Empty<string>(), null);
+            return Finish(new LoaderConnectionApplyResult(mode != PlcConnectionMode.Unspecified,
+                Array.Empty<string>(), null));
 
         try
         {
@@ -315,15 +360,12 @@ public static class LoaderConnectionSettings
         }
         catch (Exception ex)
         {
-            return LoaderConnectionApplyResult.Skipped($"Не удалось сохранить настройки Loader: {ex.Message}");
+            return Finish(LoaderConnectionApplyResult.Skipped($"Не удалось сохранить настройки Loader: {ex.Message}"));
         }
 
-        return new LoaderConnectionApplyResult(true, changed, null);
+        return Finish(new LoaderConnectionApplyResult(true, changed, null));
     }
 
-    /// <summary>Ставит значение первому найденному полю из списка синонимов — на любой глубине, но
-    /// только если поле уже существует И сейчас хранит строку (иначе мы не понимаем, что это за поле,
-    /// и правильнее не трогать). Возвращает true, если что-то изменилось.</summary>
     /// <summary>ЧТО НА САМОМ ДЕЛЕ СТОИТ В НАСТРОЙКАХ LOADER.
     ///
     /// Зачем читать, если мы же их и пишем. Потому что пишем мы их УГАДЫВАЯ: подменяется строковое
@@ -337,31 +379,31 @@ public static class LoaderConnectionSettings
     /// <see cref="PlcConnectionMode.Unspecified"/> — «прочитать не удалось»: файла нет, он не
     /// разобрался или знакомого ключа в нём не оказалось. Это НЕ «значит Ethernet» — выводов из
     /// этого делать нельзя, можно только предупредить человека.</summary>
-    public static PlcConnectionMode ReadMode(string? settingsPath = null)
+    public static PlcConnectionMode ReadMode(string? settingsPath = null) => ReadModeAndSnapshot(settingsPath).Mode;
+
+    private static (PlcConnectionMode Mode, LoaderSettingsSnapshot Snapshot) ReadModeAndSnapshot(string? settingsPath)
     {
         var path = string.IsNullOrWhiteSpace(settingsPath) ? DefaultSettingsPath : settingsPath!;
         try
         {
-            if (!File.Exists(path)) return PlcConnectionMode.Unspecified;
+            if (!File.Exists(path)) return (PlcConnectionMode.Unspecified, LoaderSettingsSnapshot.Unavailable(path, "Файл не найден."));
             var root = JsonNode.Parse(File.ReadAllText(path), documentOptions: new JsonDocumentOptions
             {
                 CommentHandling = JsonCommentHandling.Skip,
                 AllowTrailingCommas = true,
             });
-            if (root is not JsonObject obj) return PlcConnectionMode.Unspecified;
+            var snapshot = LoaderSettingsSnapshot.FromParsed(path, root);
+            if (root is not JsonObject obj) return (PlcConnectionMode.Unspecified, snapshot);
 
-            foreach (var (parent, key) in FindStringProperties(obj))
-            {
-                if (!ModeKeys.Any(n => string.Equals(n, key, StringComparison.OrdinalIgnoreCase))) continue;
-                // Поле с подходящим именем, но непонятным значением — это НЕ ответ «не знаю»: имена
-                // мы берём широко («connection», «link»), и попасть можно во что угодно. Такое поле
-                // пропускаем и ищем дальше; раньше первое же совпадение имени обрывало поиск.
-                var found = ParseMode(parent[key]?.GetValue<string>());
-                if (found != PlcConnectionMode.Unspecified) return found;
-            }
+            var fields = FindModeProperties(obj).ToList();
+            if (fields.Count == 1)
+                return (ParseMode(fields[0].Parent[fields[0].Key]?.GetValue<string>()), snapshot);
+            return (PlcConnectionMode.Unspecified, snapshot);
         }
-        catch { /* чужой файл — любые неожиданности здесь означают «не знаем», а не ошибку */ }
-        return PlcConnectionMode.Unspecified;
+        catch (Exception ex)
+        {
+            return (PlcConnectionMode.Unspecified, LoaderSettingsSnapshot.Unavailable(path, ex.GetType().Name));
+        }
     }
 
     private static bool TrySetString(JsonObject obj, string[] names, string value, List<string> changed)
@@ -384,6 +426,9 @@ public static class LoaderConnectionSettings
         /// <summary>Поля нет (или его значение не похоже на режим) — трогать нечего.</summary>
         NotFound,
 
+        /// <summary>Несколько кандидатов: нельзя угадать, какой из них читает Loader.</summary>
+        Ambiguous,
+
         /// <summary>Поле есть, и там уже ровно то, что нужно. Писать не надо, выбор действует.</summary>
         AlreadySet,
 
@@ -397,20 +442,22 @@ public static class LoaderConnectionSettings
     /// попал бы в чужое поле.</summary>
     private static FieldOutcome SetMode(JsonObject obj, PlcConnectionMode mode, List<string> changed)
     {
-        foreach (var (parent, key) in FindStringProperties(obj))
-        {
-            if (!ModeKeys.Any(n => string.Equals(n, key, StringComparison.OrdinalIgnoreCase))) continue;
-            var old = parent[key]?.GetValue<string>();
-            if (!LooksLikeMode(old)) continue;
-            if (ParseMode(old) == mode) return FieldOutcome.AlreadySet;
+        var fields = FindModeProperties(obj).ToList();
+        if (fields.Count == 0) return FieldOutcome.NotFound;
+        if (fields.Count > 1) return FieldOutcome.Ambiguous;
+        var (parent, key) = fields[0];
+        var old = parent[key]?.GetValue<string>();
+        if (ParseMode(old) == mode) return FieldOutcome.AlreadySet;
 
-            var value = ModeToConfig(mode);
-            parent[key] = value;
-            changed.Add(Describe(key, old, value));
-            return FieldOutcome.Changed;
-        }
-        return FieldOutcome.NotFound;
+        var value = ModeToConfig(mode);
+        parent[key] = value;
+        changed.Add(Describe(key, old, value));
+        return FieldOutcome.Changed;
     }
+
+    private static IEnumerable<(JsonObject Parent, string Key)> FindModeProperties(JsonObject obj) =>
+        FindStringProperties(obj).Where(p => IsModeField(p.Parent, p.Key)
+            && LooksLikeMode(p.Key, p.Parent[p.Key]?.GetValue<string>()));
 
     /// <summary>«connectionMode: usb → ethernet». Старое значение в журнале нужно: если Loader
     /// окажется разборчив к написанию («UsbRndis» вместо «usb»), по журналу заливки это будет
