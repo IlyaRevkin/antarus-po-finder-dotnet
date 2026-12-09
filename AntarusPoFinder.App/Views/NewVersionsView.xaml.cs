@@ -125,6 +125,37 @@ public partial class NewVersionsView : UserControl
         if (DataGridClickGuard.IsOverDataRow(e) && RecentGrid.SelectedItem is RecentRow row) EditTags(row);
     }
 
+    private void RejectReleaseButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not RecentRow row) return;
+        try
+        {
+            var group = _services.Db.GetModerationRejectionGroup(row.Item.Ids);
+            foreach (var record in group)
+                if (BusySubjectGuard.Blocked(_services, record.DiskPath, "Отказ в релизе")) return;
+            var title = TitleOf(row.Item);
+            var versions = string.Join(", ", group.Select(r => r.VersionRaw).Distinct());
+            if (AppMessageBox.Show($"Отказать в релизе?\n\n{title}\n\n"
+                    + $"Будут удалены все родственные записи ({group.Count}) и файлы этой сборки. "
+                    + "Выпуска не будет. Номера станут доступны для повторной выдачи.\n\n"
+                    + $"Номера: {versions}\n\n"
+                    + "Это действие нельзя отменить из приложения.",
+                    "Отказ в релизе", MessageBoxButton.YesNo, MessageBoxImage.Warning,
+                    MessageBoxResult.No) != MessageBoxResult.Yes) return;
+
+            var ids = AntarusPoFinder.Core.Services.ModerationRejection.Reject(_services.Db, row.Item.Ids);
+            ConfigSyncService.RecordAndPushModeration(_services, ids, _services.CurrentUserName);
+            _host.ShowStatus($"Отказано в релизе, номера освобождены: {title}",
+                category: NotificationCategory.FirmwareAndParams);
+            LoadData();
+        }
+        catch (Exception ex)
+        {
+            AppMessageBox.Show($"Не удалось отказать в релизе:\n{ex.Message}",
+                "Отказ в релизе", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     /// <summary>Как прошивка называется в заголовках и сообщениях. Подтип берётся из ГЛАВНОЙ записи
     /// (оригинала), а не перечислением: в заголовке окна правки нужен короткий опознавательный
     /// знак, полный состав группы человек видит в самой таблице и в вопросе о выпуске.</summary>

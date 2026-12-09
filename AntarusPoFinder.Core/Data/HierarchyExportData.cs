@@ -426,6 +426,7 @@ public class ExportedHwRewrite
 /// Database.ApplyModerationDecisions).</summary>
 public class ExportedModerationDecision
 {
+    [JsonPropertyName("fw_sync_id")] public string FwSyncId { get; set; } = "";
     [JsonPropertyName("subtype_sync_id")] public string SubtypeSyncId { get; set; } = "";
     [JsonPropertyName("subtype_name")] public string SubtypeName { get; set; } = "";
     [JsonPropertyName("group_name")] public string GroupName { get; set; } = "";
@@ -445,7 +446,7 @@ public class ExportedModerationDecision
     /// разрастался бы копиями. Отметка времени входит в ключ намеренно — два РАЗНЫХ решения по одной
     /// версии (сначала выпустили, потом откатили) обязаны остаться двумя записями.</summary>
     public string DedupKey() =>
-        string.Join("|", SubtypeSyncId, SubtypeName, ControllerSyncId, ControllerName, VersionRaw,
+        string.Join("|", FwSyncId, SubtypeSyncId, SubtypeName, ControllerSyncId, ControllerName, VersionRaw,
             Released, Archived, Status, DeletedAt, Ts);
 }
 

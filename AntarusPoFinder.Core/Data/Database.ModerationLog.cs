@@ -23,7 +23,7 @@ public partial class Database
     public void RecordModerationDecision(int fwVersionId, string author)
     {
         using var r = ExecuteReader("""
-            SELECT fv.version_raw, fv.released, fv.archived, fv.status, fv.deleted_at,
+            SELECT fv.version_raw, fv.released, fv.archived, fv.status, fv.deleted_at, fv.sync_id,
                    eg.name AS group_name, es.name AS subtype_name, es.sync_id AS subtype_sync_id,
                    cm.name AS ctrl_name, cm.sync_id AS controller_sync_id
             FROM fw_versions fv
@@ -36,6 +36,7 @@ public partial class Database
 
         var decision = new ExportedModerationDecision
         {
+            FwSyncId = GetString(r, "sync_id"),
             SubtypeSyncId = GetString(r, "subtype_sync_id"),
             SubtypeName = GetString(r, "subtype_name"),
             GroupName = GetString(r, "group_name"),
@@ -56,10 +57,11 @@ public partial class Database
     private void InsertModerationDecision(ExportedModerationDecision d) =>
         ExecuteNonQuery("""
             INSERT INTO moderation_log(subtype_sync_id, subtype_name, group_name, controller_sync_id,
-                controller_name, version_raw, released, archived, status, deleted_at, ts, author)
-            VALUES(@ss,@sn,@gn,@cs,@cn,@vr,@rel,@arch,@st,@del,@ts,@a)
+                controller_name, version_raw, released, archived, status, deleted_at, ts, author, fw_sync_id)
+            VALUES(@ss,@sn,@gn,@cs,@cn,@vr,@rel,@arch,@st,@del,@ts,@a,@fw)
             """, cmd =>
         {
+            cmd.Parameters.AddWithValue("@fw", d.FwSyncId ?? "");
             cmd.Parameters.AddWithValue("@ss", d.SubtypeSyncId ?? "");
             cmd.Parameters.AddWithValue("@sn", d.SubtypeName ?? "");
             cmd.Parameters.AddWithValue("@gn", d.GroupName ?? "");
@@ -83,12 +85,13 @@ public partial class Database
         var recent = new List<ExportedModerationDecision>();
         using (var r = ExecuteReader("""
             SELECT subtype_sync_id, subtype_name, group_name, controller_sync_id, controller_name,
-                   version_raw, released, archived, status, deleted_at, ts, author
+                   version_raw, released, archived, status, deleted_at, ts, author, fw_sync_id
             FROM moderation_log ORDER BY id DESC LIMIT @lim
             """, cmd => cmd.Parameters.AddWithValue("@lim", limit)))
             while (r.Read())
                 recent.Add(new ExportedModerationDecision
                 {
+                    FwSyncId = GetString(r, "fw_sync_id"),
                     SubtypeSyncId = GetString(r, "subtype_sync_id"),
                     SubtypeName = GetString(r, "subtype_name"),
                     GroupName = GetString(r, "group_name"),

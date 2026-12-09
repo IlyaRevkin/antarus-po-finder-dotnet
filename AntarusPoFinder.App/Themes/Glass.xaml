@@ -145,4 +145,5 @@
     <Color x:Key="PopupBgColor">#FF1B2330</Color>
     <SolidColorBrush x:Key="PopupBgBrush" Color="{StaticResource PopupBgColor}"/>
     <SolidColorBrush x:Key="PopupBorderBrush" Color="{StaticResource GlassEdgeColor}"/>
+    <SolidColorBrush x:Key="ModerationBadgeBrush" Color="#7651A8"/>
 </ResourceDictionary>

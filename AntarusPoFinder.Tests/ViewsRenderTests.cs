@@ -461,6 +461,34 @@ public class ViewsRenderTests
         });
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FirmwareCard_ModerationBadgeAndInlineVersionRender(bool standalone)
+    {
+        Ui.Run(() =>
+        {
+            var card = new FirmwareCard();
+            card.Configure(new HierarchyResult
+            {
+                Name = "НГР XL SMH4", VersionRaw = "2.1.0001.0001",
+                IsOnModeration = standalone,
+                ModerationVersions = standalone ? Array.Empty<string>() : new[] { "2.1.0001.0002" },
+            }, new FirmwareCardFlags());
+            Render(card);
+            var panel = Assert.IsType<StackPanel>(card.FindName("ModerationPanel"));
+            Assert.Equal(Visibility.Visible, panel.Visibility);
+            var pill = Assert.IsType<Border>(panel.Children[0]);
+            Assert.Equal("на модерации", Assert.IsType<TextBlock>(pill.Child).Text);
+            var inline = Assert.IsType<TextBlock>(card.FindName("ModerationVersionsLabel"));
+            Assert.Equal(standalone ? Visibility.Collapsed : Visibility.Visible, inline.Visibility);
+            if (!standalone) Assert.Equal("на модерации: v2.1.0001.0002", inline.Text);
+            // Повторная настройка карточки при фоновом обходе не оставляет устаревшую пометку.
+            card.Configure(new HierarchyResult { Name = "Релиз", VersionRaw = "2.1.0001.0003" }, new FirmwareCardFlags());
+            Assert.Equal(Visibility.Collapsed, panel.Visibility);
+        });
+    }
+
     /// <summary>ПРЕДУПРЕЖДЕНИЕ «конфигурации под исполнение нет» стоит ПРЯМО В ВЫДАЧЕ, на карточке.
     ///
     /// Дословно: «если вышла новая версия, но конфигурации нет, то в поисковой выдаче… просто

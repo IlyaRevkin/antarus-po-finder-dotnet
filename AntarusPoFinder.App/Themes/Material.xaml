@@ -133,4 +133,5 @@
     <Color x:Key="PopupBgColor">#FFFFFF</Color>
     <SolidColorBrush x:Key="PopupBgBrush" Color="{StaticResource PopupBgColor}"/>
     <SolidColorBrush x:Key="PopupBorderBrush" Color="{StaticResource BorderColor}"/>
+    <SolidColorBrush x:Key="ModerationBadgeBrush" Color="#7651A8"/>
 </ResourceDictionary>

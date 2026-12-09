@@ -1531,9 +1531,13 @@ public partial class Database
                 apply, () => counts.ExtensionsSchematicRemoved++, () => counts.ExtensionsSchematicSkippedDelete++);
         }
 
+        // Отказы нужны до резервов: они разрешают новый цикл выдачи прежнего номера.
+        ImportReleaseRejections(data.FwVersions, counts, apply, subtypeSyncToId, controllerSyncToId);
+
         // ── Reservations (natural key = subtype+controller+hw_version+version_raw; status only
         //    ever advances reserved → fulfilled/cancelled, never the other way, so a local reservation
-        //    that's already closed out is left alone even if the incoming copy still says "reserved") ─
+        //    that's already closed out is left alone even if the incoming copy still says "reserved").
+        //    Исключение — новый резерв того же SW ПОСЛЕ явного отказа: это новый цикл выдачи. ─
         foreach (var res in data.Reservations)
         {
             var subId = ResolveId("equipment_subtypes", res.SubtypeSyncId, subtypeSyncToId, "name", res.SubtypeName);
@@ -1547,14 +1551,15 @@ public partial class Database
             }
 
             var localStatus = ExecuteScalar(
-                "SELECT status FROM fw_version_reservations WHERE subtype_id=@s AND controller_id=@c AND hw_version=@h AND version_raw=@v",
+                "SELECT status FROM fw_version_reservations WHERE subtype_id=@s AND controller_id=@c AND hw_version=@h AND version_raw=@v ORDER BY reserved_at DESC, id DESC LIMIT 1",
                 cmd =>
                 {
                     cmd.Parameters.AddWithValue("@s", subId.Value); cmd.Parameters.AddWithValue("@c", ctrlId.Value);
                     cmd.Parameters.AddWithValue("@h", res.HwVersion); cmd.Parameters.AddWithValue("@v", res.VersionRaw);
                 }) as string;
 
-            if (localStatus is null)
+            var reissued = res.Status == "reserved" && CanImportReissuedReservation(subId.Value, ctrlId.Value, res);
+            if (localStatus is null || reissued)
             {
                 counts.ReservationsAdded++;
                 if (apply)
@@ -1569,7 +1574,12 @@ public partial class Database
                         cmd.Parameters.AddWithValue("@at", res.ReservedAt);
                     });
             }
-            else if (localStatus == "reserved" && res.Status != "reserved")
+            else if (localStatus == "reserved" && res.Status != "reserved"
+                && !ReservationNumberWasFreed(new Domain.FwVersionReservation
+                {
+                    SubtypeId = subId.Value, ControllerId = ctrlId.Value, HwVersion = res.HwVersion,
+                    VersionRaw = res.VersionRaw, ReservedAt = res.ReservedAt,
+                }))
             {
                 counts.ReservationsUpdated++;
                 if (apply)
@@ -2789,11 +2799,14 @@ public partial class Database
             using (var r = ExecuteReader("""
                 SELECT id, released, archived, status, deleted_at, disk_path, hmi_path
                 FROM fw_versions WHERE subtype_id=@s AND controller_id=@c AND version_raw=@v
+                  AND ((@sy<>'' AND sync_id=@sy) OR (@sy='' AND
+                    (SELECT COUNT(*) FROM fw_versions WHERE subtype_id=@s AND controller_id=@c AND version_raw=@v)=1))
                 """, cmd =>
             {
                 cmd.Parameters.AddWithValue("@s", subId.Value);
                 cmd.Parameters.AddWithValue("@c", ctrlId.Value);
                 cmd.Parameters.AddWithValue("@v", d.VersionRaw);
+                cmd.Parameters.AddWithValue("@sy", d.FwSyncId ?? "");
             }))
                 if (r.Read())
                     row = (r.GetInt32(0), GetInt(r, "released"), GetInt(r, "archived"),

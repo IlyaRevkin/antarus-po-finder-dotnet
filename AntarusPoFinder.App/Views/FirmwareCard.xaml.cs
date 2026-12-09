@@ -348,6 +348,11 @@ public partial class FirmwareCard : UserControl
             result.VersionRaw, result.IsOpc, result.RequestNum, result.CabinetSn);
 
         VersionLabel.Text = versionText;
+        ModerationPanel.Visibility = result.IsOnModeration || result.ModerationVersions.Count > 0
+            ? Visibility.Visible : Visibility.Collapsed;
+        ModerationVersionsLabel.Text = string.Join("\n", result.ModerationVersions.Select(v => $"на модерации: v{v}"));
+        ModerationVersionsLabel.Visibility = result.ModerationVersions.Count > 0
+            ? Visibility.Visible : Visibility.Collapsed;
         VersionLabel.ToolTip =
             (result.IsOpc
                 ? "Номер версии с метками шкафа: _(номер заявки) и _SN(заводской номер) — ровно так назван файл этой прошивки на диске.\n\n"

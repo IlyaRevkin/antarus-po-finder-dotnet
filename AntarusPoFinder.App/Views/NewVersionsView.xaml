@@ -56,7 +56,7 @@
                      карточки и вопрос в конце, хотя чаще всего править там нечего: теги уже стоят, надо
                      просто подтвердить. Просьба дословно: «во вкладке модерации прошивок добавь
                      сделать релизной без необходимости открывать». -->
-                <DataGridTemplateColumn Header="" Width="230">
+                <DataGridTemplateColumn Header="" Width="360">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <StackPanel Orientation="Horizontal">
@@ -65,6 +65,9 @@
                                 <Button Content="В релиз" Style="{StaticResource SecondaryButton}" Padding="10,3"
                                         Click="ReleaseButton_Click"
                                         ToolTip="Вывести из модерации сразу, не открывая карточку. Решение уедет коллегам"/>
+                                <Button Content="Отказать в релизе" Style="{StaticResource SecondaryButton}"
+                                        Padding="10,3" Margin="6,0,0,0" Click="RejectReleaseButton_Click"
+                                        ToolTip="Удалить всю группу из модерации и освободить её номера для повторной выдачи"/>
                             </StackPanel>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>

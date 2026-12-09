@@ -936,12 +936,12 @@ public partial class Database
             });
 
     /// <summary>ВЫКЛЮЧЕННЫЕ версии (status='disabled', см. FwStatus) считаются наравне с активными —
-    /// номер за ними остаётся занятым. Освобождает номер только ОТКАТ: это его прямой смысл
+    /// номер за ними остаётся занятым. Номер освобождают ОТКАТ и явный ОТКАЗ В РЕЛИЗЕ: смысл
     /// («следующая загрузка получит тот же SW заново»), а выключение всего лишь убирает версию из
     /// выдачи, и выдать её номер кому-то ещё означало бы два разных файла под одним именем папки.
     ///
-    /// Next free sw_version: MAX+1 across BOTH already-uploaded (active) fw_versions AND
-    /// currently-open reservations (see Database.FwVersionReservations.cs) for this exact
+    /// Next free sw_version: сначала освобождённый отказом SW, иначе MAX+1 across BOTH
+    /// already-uploaded fw_versions AND reservations (including cancelled) for this exact
     /// (subtype, controller, hw_version) combo. Including reservations here is what makes the live
     /// preview (before any reservation exists) never suggest a number someone else already locked in.
     ///
@@ -953,8 +953,9 @@ public partial class Database
     /// номером заявки и серийником шкафа, а не одним лишь номером версии (HierarchyService.FwPath).</summary>
     public int GetNextSwVersion(int subtypeId, int controllerId, int hwVersion)
     {
-        var result = ExecuteScalar($"""
-            SELECT MAX(sw_version) FROM fw_versions
+        var occupied = new HashSet<int>();
+        using (var reader = ExecuteReader($"""
+            SELECT DISTINCT sw_version FROM fw_versions
             WHERE subtype_id=@s AND controller_id=@c AND hw_version=@h AND is_opc=0
             AND (status IS NULL OR status<>'{Services.FwStatus.RolledBack}') AND {NotDeleted()}
             """, cmd =>
@@ -962,10 +963,16 @@ public partial class Database
             cmd.Parameters.AddWithValue("@s", subtypeId);
             cmd.Parameters.AddWithValue("@c", controllerId);
             cmd.Parameters.AddWithValue("@h", hwVersion);
-        });
-        int activeMax = result is long l ? (int)l : 0;
-        int reservedMax = GetReservedMaxSwVersion(subtypeId, controllerId, hwVersion);
-        return System.Math.Max(activeMax, reservedMax) + 1;
+        }))
+            while (reader.Read()) occupied.Add(reader.GetInt32(0));
+        var activeMax = occupied.Count == 0 ? 0 : occupied.Max();
+        var reservedMax = GetReservedMaxSwVersion(subtypeId, controllerId, hwVersion, out var reserved);
+        occupied.UnionWith(reserved);
+        // Обычная отмена резерва по-прежнему занимает номер навсегда. Исключение — явный
+        // отказ в релизе: возвращаем наименьший освобождённый SW, даже если MAX уже вырос.
+        foreach (var sw in GetRejectedNumbers(subtypeId, controllerId, hwVersion).Keys.OrderBy(n => n))
+            if (sw > 0 && !occupied.Contains(sw)) return sw;
+        return Math.Max(activeMax, reservedMax) + 1;
     }
 
     public User GetOrCreateUser(string windowsLogin, string name)

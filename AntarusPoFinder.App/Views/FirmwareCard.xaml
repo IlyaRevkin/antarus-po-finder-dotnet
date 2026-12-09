@@ -112,6 +112,15 @@
                  контроллером и датой оно не должно. -->
             <TextBlock x:Name="OpcNumbersLabel" Visibility="Collapsed" Margin="0,3,0,0" TextWrapping="Wrap"
                        FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+            <StackPanel x:Name="ModerationPanel" Visibility="Collapsed" Margin="0,6,0,2">
+                <Border Background="{DynamicResource ModerationBadgeBrush}" CornerRadius="7"
+                        Padding="7,2" HorizontalAlignment="Left">
+                    <TextBlock Text="на модерации" FontSize="11" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextOnAccentBrush}"/>
+                </Border>
+                <TextBlock x:Name="ModerationVersionsLabel" Margin="0,3,0,0" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextBrush}"/>
+            </StackPanel>
             <TextBlock x:Name="MetaLabel" Style="{StaticResource MutedText}" Margin="0,2,0,0" TextWrapping="Wrap"/>
             <!-- Что реально лежит рядом с версией (LFS/PSL/HMI/параметры/документы). Раньше это было
                  видно только по тому, есть ли пункт в меню «Ещё» — то есть «есть ли LFS» приходилось

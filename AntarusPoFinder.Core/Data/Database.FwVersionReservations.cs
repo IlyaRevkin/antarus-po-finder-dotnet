@@ -18,25 +18,13 @@ public partial class Database
     /// status='reserved': a cancelled reservation's number must still never be handed out again
     /// (see CancelReservation — "cancelled numbers are just skipped forever"), and a fulfilled
     /// reservation's number is already covered by its fw_versions row anyway, so including it here
-    /// too is redundant but harmless.</summary>
-    private int GetReservedMaxSwVersion(int subtypeId, int controllerId, int hwVersion)
+    /// too is redundant but harmless. Исключение — номер, освобождённый отказом в релизе:
+    /// резервы, созданные до этого отказа, больше не занимают его. Возвращаем и набор занятых SW:
+    /// он нужен для проверки освобождённых пропусков ниже максимума.</summary>
+    private int GetReservedMaxSwVersion(int subtypeId, int controllerId, int hwVersion, out HashSet<int> occupied)
     {
-        int max = 0;
-        using var reader = ExecuteReader("""
-            SELECT version_raw FROM fw_version_reservations
-            WHERE subtype_id=@s AND controller_id=@c AND hw_version=@h
-            """, cmd =>
-        {
-            cmd.Parameters.AddWithValue("@s", subtypeId);
-            cmd.Parameters.AddWithValue("@c", controllerId);
-            cmd.Parameters.AddWithValue("@h", hwVersion);
-        });
-        while (reader.Read())
-        {
-            var parsed = FwVersionNumber.Parse(GetString(reader, "version_raw"));
-            if (parsed is not null && parsed.SwVersion > max) max = parsed.SwVersion;
-        }
-        return max;
+        occupied = GetBlockingReservedNumbers(subtypeId, controllerId, hwVersion);
+        return occupied.Count == 0 ? 0 : occupied.Max();
     }
 
     /// <summary>Reserves the next sw_version atomically-in-spirit: computed as MAX across both
@@ -54,6 +42,14 @@ public partial class Database
         int nextSw = GetNextSwVersion(subtypeId, controllerId, hwVersion);
         var fwv = FwVersionNumber.Build(eqPrefix, subPrefix, hwVersion, nextSw, includeDate: includeDate);
         var reservedAt = NowIso();
+        if (GetRejectedNumbers(subtypeId, controllerId, hwVersion).TryGetValue(nextSw, out var rejectedAt))
+        {
+            // Повторная выдача может случиться в ту же секунду. Её резерв должен быть строго
+            // новее отказа, иначе он ошибочно считался бы прежним освобождённым резервом.
+            var afterRejection = DateTime.Parse(rejectedAt, System.Globalization.CultureInfo.InvariantCulture).AddTicks(1);
+            reservedAt = (DateTime.Now > afterRejection ? DateTime.Now : afterRejection)
+                .ToString("yyyy-MM-dd HH:mm:ss.fffffff");
+        }
         var expiresAt = ttlHours is > 0 ? IsoPlusHours(reservedAt, ttlHours.Value) : "";
 
         ExecuteNonQuery("""
@@ -86,11 +82,10 @@ public partial class Database
         };
     }
 
-    /// <summary>Must produce the exact same "yyyy-MM-dd HH:mm:ss" format as NowIso() — expiry is
-    /// checked via plain string comparison (expires_at &lt; @now in ExpireStaleReservations), which
-    /// only sorts chronologically if every stored timestamp uses that identical, fixed-width shape.</summary>
+    /// <summary>Срок истечения хранится в формате NowIso (секунды). Сам reserved_at при повторной
+    /// выдаче содержит доли секунды, чтобы отличить новый резерв от освобождённого прежнего.</summary>
     private static string IsoPlusHours(string isoNow, int hours) =>
-        System.DateTime.ParseExact(isoNow, "yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)
+        System.DateTime.Parse(isoNow, System.Globalization.CultureInfo.InvariantCulture)
             .AddHours(hours).ToString("yyyy-MM-dd HH:mm:ss");
 
     /// <summary>Auto-cancels any open reservation past its expires_at — same "number is skipped
@@ -132,7 +127,7 @@ public partial class Database
         });
         while (reader.Read())
             result.Add(ReadReservation(reader));
-        return result;
+        return result.Where(r => !ReservationNumberWasFreed(r)).ToList();
     }
 
     /// <summary>All open reservations across every combo, joined with hierarchy names — feeds the
@@ -158,7 +153,7 @@ public partial class Database
             rec.CtrlName = GetString(reader, "ctrl_name");
             result.Add(rec);
         }
-        return result;
+        return result.Where(r => !ReservationNumberWasFreed(r)).ToList();
     }
 
     /// <summary>Marks a reservation as consumed by an actual upload.</summary>
@@ -170,7 +165,7 @@ public partial class Database
         });
 
     /// <summary>Cancels a reservation. Cancelled numbers are never reused/renumbered — they're
-    /// simply skipped forever, same philosophy as a rolled-back fw_version.</summary>
+    /// simply skipped forever. Отказ в релизе — отдельное явное исключение, см. RejectModerationGroup.</summary>
     public void CancelReservation(int reservationId) =>
         ExecuteNonQuery("UPDATE fw_version_reservations SET status='cancelled' WHERE id=@id",
             cmd => cmd.Parameters.AddWithValue("@id", reservationId));

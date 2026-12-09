@@ -1202,6 +1202,7 @@ public partial class Database : IDisposable
 
         AddColumnsIfMissing("fw_version_reservations",
             ("expires_at", "TEXT NOT NULL DEFAULT ''"));
+        AddColumnsIfMissing("moderation_log", ("fw_sync_id", "TEXT NOT NULL DEFAULT ''"));
 
         AddColumnsIfMissing("hierarchy_sync_watermarks",
             ("last_resolved_incoming_at", "TEXT NOT NULL DEFAULT ''"));

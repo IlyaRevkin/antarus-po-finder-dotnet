@@ -32,6 +32,8 @@ public class HierarchyResult
     public string FirmwareDir { get; init; } = "";
 
     public string VersionRaw { get; init; } = "";
+    public bool IsOnModeration { get; init; }
+    public IReadOnlyList<string> ModerationVersions { get; init; } = Array.Empty<string>();
 
     /// <summary>Имя файла, под которым прошивку принесли на загрузку (fw_versions.source_name).
     /// Пусто у версий, загруженных до появления столбца, и у тех, кто синхронизировался со старой
@@ -216,7 +218,8 @@ public static class SearchService
         var rows = db.SearchFwVersions(tokens, exactWord, filters, UsageKey(query), query, usageThreshold,
             usageMultiplier, showAllVersions, ignoreOnDemandWords);
 
-        return rows.Select((row, idx) => ToHierarchyResult(row.Row, rows.Count - idx, row.UsageCount, localRoot, row.MatchedTokens)).ToList();
+        return rows.Select((row, idx) => ToHierarchyResult(row.Row, rows.Count - idx, row.UsageCount,
+            localRoot, row.MatchedTokens, row.ModerationVersions)).ToList();
     }
 
     /// <summary>Maps a joined fw_versions row (group/subtype/controller names already populated by the
@@ -228,7 +231,8 @@ public static class SearchService
     /// firmware uploaded on a machine that stored the share as "\\ant_srv\Software" opens/downloads on a
     /// machine that mounts it as "Z:\Software" and vice versa. Empty (the default) keeps the stored
     /// paths verbatim — used by callers that only need the Name (e.g. HistoryDialog.LocalName).</summary>
-    public static HierarchyResult ToHierarchyResult(FwVersionRecord row, int score = 0, int usageCount = 0, string localRoot = "", int matchedTokens = 0)
+    public static HierarchyResult ToHierarchyResult(FwVersionRecord row, int score = 0, int usageCount = 0, string localRoot = "", int matchedTokens = 0,
+        IReadOnlyList<FwVersionRecord>? moderationVersions = null)
     {
         var sub = !string.IsNullOrEmpty(row.SubtypeFolder) ? row.SubtypeFolder : row.SubtypeName;
         var name = $"{sub} {row.CtrlName}".Trim();
@@ -255,6 +259,8 @@ public static class SearchService
             HmiExecutableHint = row.HmiExecutableHint,
             FirmwareDir = FirmwarePathLocalizer.Localize(row.DiskPath, localRoot),
             VersionRaw = row.VersionRaw,
+            IsOnModeration = !row.Released,
+            ModerationVersions = moderationVersions?.Select(r => r.VersionRaw).ToArray() ?? Array.Empty<string>(),
             SourceName = row.SourceName,
             AuthorName = row.AuthorName,
             Description = row.Description,

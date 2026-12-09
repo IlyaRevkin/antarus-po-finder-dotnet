@@ -33,7 +33,10 @@ public record FirmwareSearchFilters
 /// в обычном поиске (см. SearchByKeywords). Нужно выдаче, чтобы отделить «совпало всё, что ввели»
 /// от «совпало только одно общее слово» и убрать вторые под «Показать ещё». В точном поиске и в
 /// пустом запросе с фильтрами число одинаково у всех строк — там сворачивать нечего.</summary>
-public record ScoredFwVersion(FwVersionRecord Row, int Score, int UsageCount, int Weight = 0, int MatchedTokens = 0);
+public record ScoredFwVersion(FwVersionRecord Row, int Score, int UsageCount, int Weight = 0, int MatchedTokens = 0)
+{
+    public IReadOnlyList<FwVersionRecord> ModerationVersions { get; init; } = Array.Empty<FwVersionRecord>();
+}
 
 public partial class Database
 {
@@ -266,7 +269,7 @@ public partial class Database
             trace.MatchedQuery = rows.Count;
             return Shown(trace, Deduplicate(
                 rows.Select(r => new ScoredFwVersion(r, 0, UsesOf(r, usage), WeightOf(r, usage))),
-                usageThreshold, usageMultiplier, showAllVersions, trace));
+                usageThreshold, usageMultiplier, showAllVersions, trace, rows));
         }
 
         // Два принципиально разных режима, а не одно матчирование с флажком:
@@ -282,7 +285,7 @@ public partial class Database
             : SearchByKeywords(rows, RepairMixedLayout(qTokens, rows), phrase, usage);
         trace.MatchedQuery = scored.Count;
 
-        return Shown(trace, Deduplicate(scored, usageThreshold, usageMultiplier, showAllVersions, trace));
+        return Shown(trace, Deduplicate(scored, usageThreshold, usageMultiplier, showAllVersions, trace, rows));
     }
 
     /// <summary>РАЗБОР ПОСЛЕДНЕГО ПОИСКА — на каком шаге и почему строка выпала из выдачи
@@ -669,9 +672,9 @@ public partial class Database
     /// <param name="trace">Куда записать, кто при схлопывании выбыл и почему (см.
     /// <see cref="SearchTrace"/>). null — не записывать.</param>
     private static List<ScoredFwVersion> Deduplicate(IEnumerable<ScoredFwVersion> scored, int usageThreshold,
-        double usageMultiplier, bool showAllVersions = false, SearchTrace? trace = null)
+        double usageMultiplier, bool showAllVersions = false, SearchTrace? trace = null,
+        List<FwVersionRecord>? available = null)
     {
-        if (showAllVersions) return SortByRank(scored, usageThreshold, usageMultiplier);
 
         // Ключ сравнивается ТОЧНО (Ordinal), без игнора регистра: исполнение сверяется и в SQL
         // (Database.NotSuperseded), где COLLATE NOCASE по-русски всё равно не работает, — разъехавшись,
@@ -705,8 +708,33 @@ public partial class Database
         }
 
         var picked = new List<ScoredFwVersion>();
+        var availableByFirmware = (available ?? new()).Where(r => !r.IsOpc)
+            .ToLookup(r => (r.SubtypeId, r.ControllerId, FwExecution.Normalize(r.Execution)));
         foreach (var group in groups.Values)
         {
+            var pending = group.Where(e => !e.Row.Released).ToList();
+            var released = group.Where(e => e.Row.Released).ToList();
+            var first = group[0];
+            var family = first.Row.IsOpc ? new List<FwVersionRecord>()
+                : availableByFirmware[(first.Row.SubtypeId, first.Row.ControllerId,
+                    FwExecution.Normalize(first.Row.Execution))].ToList();
+            // Даже запрос по тегу новой сборки показывает её под существующим релизом.
+            // Предшественник берётся из строк, уже прошедших фильтры поиска.
+            if (pending.Count > 0 && released.Count == 0 && !pending[0].Row.IsOpc && available is not null)
+            {
+                var match = pending[0];
+                released = family.Where(r => r.Released)
+                    .Select(r => match with { Row = r }).ToList();
+            }
+            // Поиск по старому тегу релиза тоже должен сообщить, что новая сборка уже проверяется.
+            if (released.Count > 0 && !first.Row.IsOpc)
+                pending = family.Where(r => !r.Released).Select(r => first with { Row = r }).ToList();
+            if (showAllVersions && released.Count == 0)
+            {
+                picked.AddRange(pending);
+                continue;
+            }
+            var candidates = released.Count > 0 ? released : pending;
             ScoredFwVersion? best = null;
             var bestRank = 0;
             // Кого из группы вообще рассматривали. Остальные выбыли «заменена более свежей» — и
@@ -719,7 +747,7 @@ public partial class Database
 
             // Из шкафа выбираем ТОЛЬКО среди ещё актуальных версий (StillCurrent). Ранг решает уже
             // внутри них: между конфигурациями одной версии и между линейками разного железа.
-            foreach (var entry in StillCurrent(group))
+            foreach (var entry in StillCurrent(candidates))
             {
                 considered?.Add(entry);
                 var rank = Rank(entry, usageThreshold, usageMultiplier);
@@ -731,8 +759,17 @@ public partial class Database
                 }
             }
 
-            if (best is not null) picked.Add(best);
-            if (trace is not null && best is not null) NoteCollapsed(trace, group, best, considered!);
+            if (best is not null)
+            {
+                var inline = released.Count == 0 ? Array.Empty<FwVersionRecord>()
+                    : pending.Select(e => e.Row).DistinctBy(r => r.VersionRaw).ToArray();
+                if (showAllVersions)
+                    picked.AddRange(released.Select(e => ReferenceEquals(e, best)
+                        ? e with { ModerationVersions = inline } : e));
+                else picked.Add(best with { ModerationVersions = inline });
+            }
+            if (trace is not null && best is not null && !showAllVersions)
+                NoteCollapsed(trace, candidates, best, considered!);
         }
 
         return SortByRank(picked, usageThreshold, usageMultiplier);
