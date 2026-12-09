@@ -622,6 +622,24 @@ public class ViewsRenderTests
         });
     }
 
+    [Theory]
+    [InlineData("STEND-01", "123456789", "Машина: STEND-01 (RustDesk ID: 123456789)")]
+    [InlineData("", "", "Машина: неизвестна (RustDesk ID: не указан)")]
+    [InlineData("STEND-01", "", "Машина: STEND-01 (RustDesk ID: не указан)")]
+    [InlineData("", "123456789", "Машина: неизвестна (RustDesk ID: 123456789)")]
+    public void TicketDetailDialog_ShowsOriginMachineAndRustDeskId(string machine, string id, string expected)
+    {
+        Ui.Run(() =>
+        {
+            var ticket = new Ticket { MachineName = machine, RustDeskId = id };
+            var dialog = new TicketDetailDialog(ticket, root: null);
+            Render(dialog);
+
+            var meta = Assert.IsType<TextBlock>(dialog.FindName("MetaText"));
+            Assert.Contains(expected, meta.Text);
+        });
+    }
+
     /// <summary>Окно правки таблицы параметров строится, и столбец «Назначение» в нём есть.
     ///
     /// Столбец объявлен в разметке скрытым и открывается кодом при построении окна, поэтому

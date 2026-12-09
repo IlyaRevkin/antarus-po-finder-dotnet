@@ -470,7 +470,8 @@ public partial class Database : IDisposable
                  severity         TEXT    NOT NULL DEFAULT '',
                  fw_sync_id       TEXT    NOT NULL DEFAULT '',
                  fw_label         TEXT    NOT NULL DEFAULT '',
-                 rustdesk_id      TEXT    NOT NULL DEFAULT ''
+                 rustdesk_id      TEXT    NOT NULL DEFAULT '',
+                 machine_name     TEXT    NOT NULL DEFAULT ''
              );
 
              -- Переписка по тикету. Реплики только добавляются: править и удалять их нельзя, и
@@ -1062,7 +1063,8 @@ public partial class Database : IDisposable
             ("severity", "TEXT NOT NULL DEFAULT ''"),
             ("fw_sync_id", "TEXT NOT NULL DEFAULT ''"),
             ("fw_label", "TEXT NOT NULL DEFAULT ''"),
-            ("rustdesk_id", "TEXT NOT NULL DEFAULT ''"));
+            ("rustdesk_id", "TEXT NOT NULL DEFAULT ''"),
+            ("machine_name", "TEXT NOT NULL DEFAULT ''"));
 
         // status_changed_at: КОГДА в последний раз меняли состояние версии (откат или его отмена).
         // Без отметки времени перенос состояния между машинами был односторонним: откат уезжал ко

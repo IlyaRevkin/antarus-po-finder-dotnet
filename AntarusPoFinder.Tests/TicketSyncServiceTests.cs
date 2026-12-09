@@ -17,6 +17,54 @@ namespace AntarusPoFinder.Tests;
 public class TicketSyncServiceTests
 {
     [Theory]
+    [InlineData(TicketType.Bug)]
+    [InlineData(TicketType.FwBug)]
+    public void MachineName_IsCapturedAtCreationAndPersisted(string type)
+    {
+        using var machines = new TwoMachines();
+        machines.SetSharedRoot();
+        var previousFiles = RustDeskService.FileExistsOverride;
+        var previousFolder = RustDeskService.ConfigFolderOverride;
+        try
+        {
+            RustDeskService.FileExistsOverride = _ => false;
+            RustDeskService.ConfigFolderOverride = Path.Combine(machines.Root.Path, "missing-config");
+
+            var ticket = TicketSyncService.CreateTicket(machines.SvcA, type, "Machine identity");
+
+            Assert.Equal(Environment.MachineName, ticket.MachineName);
+            Assert.Equal(Environment.MachineName, Assert.Single(machines.DbA.GetTickets()).MachineName);
+            Assert.Equal(1, TicketSyncService.PullNewEvents(machines.SvcB, machines.Root.Path));
+            Assert.Equal(Environment.MachineName, Assert.Single(machines.DbB.GetTickets()).MachineName);
+        }
+        finally
+        {
+            RustDeskService.FileExistsOverride = previousFiles;
+            RustDeskService.ConfigFolderOverride = previousFolder;
+        }
+    }
+
+    [Theory]
+    [InlineData("STEND-REMOTE")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void MachineName_CreateEventPreservesOriginAndAcceptsLegacyPayload(string? machineName)
+    {
+        using var machines = new TwoMachines();
+        machines.SetSharedRoot();
+        var ticket = new Ticket { Id = "remote-origin", MachineName = machineName ?? "" };
+        var (filename, payload) = TicketSyncService.BuildCreateEvent(ticket);
+        var json = System.Text.Json.Nodes.JsonNode.Parse(payload)!;
+        Assert.Equal(machineName ?? "", json["MachineName"]!.GetValue<string>());
+        if (machineName is null) json.AsObject().Remove("MachineName");
+        Directory.CreateDirectory(TicketSyncService.TicketsDir(machines.Root.Path));
+        File.WriteAllText(Path.Combine(TicketSyncService.TicketsDir(machines.Root.Path), filename), json.ToJsonString());
+
+        Assert.Equal(1, TicketSyncService.PullNewEvents(machines.SvcB, machines.Root.Path));
+        Assert.Equal(machineName ?? "", Assert.Single(machines.DbB.GetTickets()).MachineName);
+    }
+
+    [Theory]
     [InlineData("123456789", "123456789")]
     [InlineData(null, "")]
     public void RustDeskId_IsCapturedAtCreationAndSyncedWithoutProbingAgain(string? probeOutput, string expectedId)

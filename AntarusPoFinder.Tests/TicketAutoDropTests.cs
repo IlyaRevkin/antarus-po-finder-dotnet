@@ -36,6 +36,21 @@ public class TicketAutoDropTests
         Assert.Equal(ticket.RustDeskId, document.RootElement.GetProperty("rustDeskId").GetString());
     }
 
+    [Fact]
+    public void MachineName_IsIncludedInSupportIntakePayload()
+    {
+        using var dir = new TempDir();
+        var ticket = Sample();
+        ticket.MachineName = "STEND-01";
+        var path = TicketAutoDrop.Enqueue(dir.Path, Entry(ticket));
+
+        Assert.NotNull(path);
+        using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path!));
+        Assert.Equal(ticket.MachineName, document.RootElement.GetProperty("machineName").GetString());
+        // Событие может отправить другая машина: источник тикета сохраняется отдельно.
+        Assert.Equal("stend-1", document.RootElement.GetProperty("machine").GetString());
+    }
+
     private sealed class TempDir : IDisposable
     {
         public string Path { get; } =

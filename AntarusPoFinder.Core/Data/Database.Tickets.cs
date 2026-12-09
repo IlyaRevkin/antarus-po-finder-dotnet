@@ -21,18 +21,25 @@ public partial class Database
                     cmd.Parameters.AddWithValue("@rustdesk", t.RustDeskId);
                     cmd.Parameters.AddWithValue("@id", t.Id);
                 });
+            if (!string.IsNullOrEmpty(t.MachineName))
+                ExecuteNonQuery("UPDATE tickets SET machine_name=@machine WHERE id=@id AND machine_name=''", cmd =>
+                {
+                    cmd.Parameters.AddWithValue("@machine", t.MachineName);
+                    cmd.Parameters.AddWithValue("@id", t.Id);
+                });
             return;
         }
         ExecuteNonQuery("""
             INSERT INTO tickets(id, ticket_type, text, status, created_by, created_by_role, created_at, updated_at,
-                                severity, fw_sync_id, fw_label, rustdesk_id)
-            VALUES(@id, @type, @text, @status, @by, @role, @created, @updated, @sev, @fwsync, @fwlabel, @rustdesk)
+                                severity, fw_sync_id, fw_label, rustdesk_id, machine_name)
+            VALUES(@id, @type, @text, @status, @by, @role, @created, @updated, @sev, @fwsync, @fwlabel, @rustdesk, @machine)
             """, cmd =>
         {
             cmd.Parameters.AddWithValue("@sev", FwBugSeverity.Normalize(t.Severity));
             cmd.Parameters.AddWithValue("@fwsync", t.FwSyncId ?? "");
             cmd.Parameters.AddWithValue("@fwlabel", t.FwLabel ?? "");
             cmd.Parameters.AddWithValue("@rustdesk", t.RustDeskId ?? "");
+            cmd.Parameters.AddWithValue("@machine", t.MachineName ?? "");
             cmd.Parameters.AddWithValue("@id", t.Id);
             cmd.Parameters.AddWithValue("@type", t.Type);
             cmd.Parameters.AddWithValue("@text", t.Text);
@@ -68,7 +75,7 @@ public partial class Database
     public List<Ticket> GetTickets()
     {
         var result = new List<Ticket>();
-        using var r = ExecuteReader("SELECT id, ticket_type, text, status, created_by, created_by_role, created_at, updated_at, severity, fw_sync_id, fw_label, rustdesk_id FROM tickets ORDER BY created_at DESC");
+        using var r = ExecuteReader("SELECT id, ticket_type, text, status, created_by, created_by_role, created_at, updated_at, severity, fw_sync_id, fw_label, rustdesk_id, machine_name FROM tickets ORDER BY created_at DESC");
         while (r.Read())
             result.Add(new Ticket
             {
@@ -84,6 +91,7 @@ public partial class Database
                 FwSyncId = GetString(r, "fw_sync_id"),
                 FwLabel = GetString(r, "fw_label"),
                 RustDeskId = GetString(r, "rustdesk_id"),
+                MachineName = GetString(r, "machine_name"),
             });
         return result;
     }
@@ -95,6 +103,8 @@ public partial class Database
     /// тикет после создания правят одним-единственным способом — сменой статуса (то же правило, что
     /// у журнала на сетевом диске, см. InsertTicketIfMissing). Приедь сюда чужой текст — на двух
     /// машинах разошлись бы две редакции одной жалобы, и «кто прав» решал бы порядок обмена.
+    /// Имя машины и RustDesk ID дополняются независимо от статуса: пустое значение не затирает
+    /// известное, а непустое заполняет пропуск даже из более старой записи.
     ///
     /// Возвращает true, если у нас что-то поменялось, — по этому счёту показывается «получено».</summary>
     public bool ApplyRemoteTicket(Ticket t)
@@ -126,7 +136,23 @@ public partial class Database
             }
         }
 
-        if (!newer) return rustDeskIdChanged;
+        var machineNameChanged = false;
+        if (!string.IsNullOrEmpty(t.MachineName))
+        {
+            var storedName = ExecuteScalar("SELECT machine_name FROM tickets WHERE id=@id",
+                cmd => cmd.Parameters.AddWithValue("@id", t.Id)) as string ?? "";
+            if ((newer || storedName.Length == 0) && !string.Equals(storedName, t.MachineName, StringComparison.Ordinal))
+            {
+                ExecuteNonQuery("UPDATE tickets SET machine_name=@machine WHERE id=@id", cmd =>
+                {
+                    cmd.Parameters.AddWithValue("@machine", t.MachineName);
+                    cmd.Parameters.AddWithValue("@id", t.Id);
+                });
+                machineNameChanged = true;
+            }
+        }
+
+        if (!newer) return rustDeskIdChanged || machineNameChanged;
 
         var status = ExecuteScalar("SELECT status FROM tickets WHERE id=@id",
             cmd => cmd.Parameters.AddWithValue("@id", t.Id)) as string ?? "";
@@ -138,7 +164,7 @@ public partial class Database
         });
         // Отметка времени подвинулась, а статус тот же (обмен по кругу, повторная выкладка) — для
         // человека не поменялось ничего, и в счётчик «получено» это попадать не должно.
-        return rustDeskIdChanged || !string.Equals(status, t.Status, StringComparison.Ordinal);
+        return rustDeskIdChanged || machineNameChanged || !string.Equals(status, t.Status, StringComparison.Ordinal);
     }
 
     // ── Sync bookkeeping ─────────────────────────────────────────────────────

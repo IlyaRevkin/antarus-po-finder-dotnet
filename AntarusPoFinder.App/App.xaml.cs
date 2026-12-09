@@ -365,6 +365,7 @@ public partial class App : Application
                 CreatedAt = now,
                 UpdatedAt = now,
                 RustDeskId = RustDeskService.ReadLocalId() ?? "",
+                MachineName = Environment.MachineName,
             };
             _services.Db.InsertTicketIfMissing(ticket);
 

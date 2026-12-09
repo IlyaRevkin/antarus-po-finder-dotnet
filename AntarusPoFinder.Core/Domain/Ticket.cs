@@ -22,6 +22,7 @@ public class Ticket
     public string CreatedAt { get; set; } = "";
     public string UpdatedAt { get; set; } = "";
     public string RustDeskId { get; set; } = "";
+    public string MachineName { get; set; } = "";
 
     /// <summary>Критичность — только у тикетов про баг В ПРОШИВКЕ (<see cref="TicketType.FwBug"/>),
     /// у остальных пусто. Наладчик, нашедший баг на объекте, единственный, кто может сказать,

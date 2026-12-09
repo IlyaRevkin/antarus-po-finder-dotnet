@@ -38,6 +38,8 @@ public partial class TicketDetailDialog : Window
             : $"{TicketType.Label(ticket.Type)} — {TicketStatus.Label(ticket.Status)}";
         var created = DateTime.TryParse(ticket.CreatedAt, out var dt) ? dt.ToString("dd.MM.yyyy HH:mm") : ticket.CreatedAt;
         MetaText.Text = $"Автор: {ticket.CreatedBy} ({RolesConfig.RoleLabel(ticket.CreatedByRole)}) · Создан: {created}";
+        MetaText.Text += "\n" + $"Машина: {(string.IsNullOrWhiteSpace(ticket.MachineName) ? "неизвестна" : ticket.MachineName)}" +
+            $" (RustDesk ID: {(string.IsNullOrWhiteSpace(ticket.RustDeskId) ? "не указан" : ticket.RustDeskId)})";
         // Подпись прошивки — слепок на момент жалобы (см. FwBugLabel), поэтому показывается как есть,
         // а не пересобирается по текущему состоянию базы. Прошивки может на этой машине и не быть.
         if (!string.IsNullOrWhiteSpace(ticket.FwLabel))

@@ -19,7 +19,8 @@ public record TicketEvent(
     string CreatedBy, string CreatedByRole, string At,
     // Критичность и ссылка на прошивку — только у багов прошивок. Со значениями по умолчанию,
     // чтобы события, лежащие на диске с прошлой версии, разбирались по-прежнему, а не терялись целиком.
-    string? Severity = null, string? FwSyncId = null, string? FwLabel = null, string? RustDeskId = null);
+    string? Severity = null, string? FwSyncId = null, string? FwLabel = null, string? RustDeskId = null,
+    string? MachineName = null);
 
 /// <summary>Синхронизация тикетов между машинами через тот же сетевой «Конфиг» канал, что и
 /// ConfigSyncService, но отдельным механизмом: ConfigSyncService каждый раз перезаписывает единый
@@ -46,7 +47,7 @@ public static class TicketSyncService
     public static (string Filename, string Payload) BuildCreateEvent(Ticket t)
     {
         var ev = new TicketEvent(Guid.NewGuid().ToString(), t.Id, "create", t.Type, t.Text, t.Status, t.CreatedBy, t.CreatedByRole, t.CreatedAt,
-            t.Severity, t.FwSyncId, t.FwLabel, t.RustDeskId);
+            t.Severity, t.FwSyncId, t.FwLabel, t.RustDeskId, t.MachineName);
         return (FileNameFor(ev), JsonSerializer.Serialize(ev));
     }
 
@@ -87,6 +88,7 @@ public static class TicketSyncService
             CreatedAt = now,
             UpdatedAt = now,
             RustDeskId = RustDeskService.ReadLocalId() ?? "",
+            MachineName = Environment.MachineName,
         };
         services.Db.InsertTicketIfMissing(ticket);
 
@@ -238,6 +240,7 @@ public static class TicketSyncService
                 FwSyncId = ev.FwSyncId ?? "",
                 FwLabel = ev.FwLabel ?? "",
                 RustDeskId = ev.RustDeskId ?? "",
+                MachineName = ev.MachineName ?? "",
             });
             services.Db.MarkTicketSyncFileApplied(name);
             knownTicketIds.Add(ev.TicketId);

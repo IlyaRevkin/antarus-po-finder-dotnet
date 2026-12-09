@@ -117,6 +117,118 @@ public class TicketTests
         Assert.False(db.ApplyRemoteTicket(remote));
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("STEND-01")]
+    public void MachineName_RoundTripsThroughDatabase(string machineName)
+    {
+        using var file = new TempDb();
+        using (var db = new Database(file.Path))
+        {
+            var ticket = NewTicket("remote-assist");
+            ticket.MachineName = machineName;
+            db.InsertTicketIfMissing(ticket);
+            Assert.Equal(machineName, Assert.Single(db.GetTickets()).MachineName);
+        }
+
+        using var reopened = new Database(file.Path);
+        Assert.Equal(machineName, Assert.Single(reopened.GetTickets()).MachineName);
+    }
+
+    [Fact]
+    public void MachineName_DuplicateCreateFillsMissingNameAndPreservesKnownName()
+    {
+        using var file = new TempDb();
+        using var db = new Database(file.Path);
+        var ticket = NewTicket("remote-assist");
+        db.InsertTicketIfMissing(ticket);
+        ticket.MachineName = "STEND-01";
+        db.InsertTicketIfMissing(ticket);
+        ticket.MachineName = "";
+        db.InsertTicketIfMissing(ticket);
+        ticket.MachineName = "STEND-02";
+        db.InsertTicketIfMissing(ticket);
+
+        Assert.Equal("STEND-01", Assert.Single(db.GetTickets()).MachineName);
+    }
+
+    [Fact]
+    public void MachineName_MigratesOldDatabaseAndPreservesTickets()
+    {
+        using var file = new TempDb();
+        using (var connection = new SqliteConnection($"Data Source={file.Path}"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TABLE tickets (
+                    id TEXT PRIMARY KEY, ticket_type TEXT NOT NULL DEFAULT 'other',
+                    text TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open',
+                    created_by TEXT NOT NULL DEFAULT '', created_by_role TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '',
+                    rustdesk_id TEXT NOT NULL DEFAULT ''
+                );
+                INSERT INTO tickets(id, text, rustdesk_id) VALUES('legacy', 'Existing ticket', '123456789');
+                """;
+            command.ExecuteNonQuery();
+        }
+
+        using (var db = new Database(file.Path))
+        {
+            var ticket = Assert.Single(db.GetTickets());
+            Assert.Equal("legacy", ticket.Id);
+            Assert.Equal("Existing ticket", ticket.Text);
+            Assert.Equal("", ticket.MachineName);
+            Assert.Equal("123456789", ticket.RustDeskId);
+            using var connection = new SqliteConnection($"Data Source={file.Path}");
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT type, \"notnull\", dflt_value FROM pragma_table_info('tickets') WHERE name='machine_name'";
+            using var reader = command.ExecuteReader();
+            Assert.True(reader.Read());
+            Assert.Equal("TEXT", reader.GetString(0));
+            Assert.Equal(1, reader.GetInt32(1));
+            Assert.Equal("''", reader.GetString(2));
+            Assert.False(reader.Read());
+            ticket.MachineName = "STEND-01";
+            db.InsertTicketIfMissing(ticket);
+        }
+
+        using var reopened = new Database(file.Path);
+        var preserved = Assert.Single(reopened.GetTickets());
+        Assert.Equal("STEND-01", preserved.MachineName);
+        Assert.Equal("123456789", preserved.RustDeskId);
+    }
+
+    [Theory]
+    [InlineData("STEND-01", "", "2026-07-20T11:00:00.000", "STEND-01", TicketStatus.Closed)]
+    [InlineData("STEND-01", "", "2026-07-20T10:00:00.000", "STEND-01", TicketStatus.Open)]
+    [InlineData("STEND-01", "", "2026-07-20T09:00:00.000", "STEND-01", TicketStatus.Open)]
+    [InlineData("", "STEND-02", "2026-07-20T10:00:00.000", "STEND-02", TicketStatus.Open)]
+    [InlineData("", "STEND-02", "2026-07-20T09:00:00.000", "STEND-02", TicketStatus.Open)]
+    [InlineData("STEND-01", "STEND-02", "2026-07-20T09:00:00.000", "STEND-01", TicketStatus.Open)]
+    [InlineData("STEND-01", "STEND-02", "2026-07-20T11:00:00.000", "STEND-02", TicketStatus.Closed)]
+    public void ApplyRemoteTicket_MergesMachineNameWithoutLosingKnownValue(
+        string localName, string remoteName, string remoteAt, string expectedName, string expectedStatus)
+    {
+        using var file = new TempDb();
+        using var db = new Database(file.Path);
+        var local = NewTicket("remote-assist");
+        local.MachineName = localName;
+        db.InsertTicketIfMissing(local);
+        var remote = NewTicket(local.Id, TicketStatus.Closed, remoteAt);
+        remote.MachineName = remoteName;
+
+        var changed = db.ApplyRemoteTicket(remote);
+
+        var merged = Assert.Single(db.GetTickets());
+        Assert.Equal(expectedName, merged.MachineName);
+        Assert.Equal(expectedStatus, merged.Status);
+        Assert.Equal(string.CompareOrdinal(remoteAt, local.UpdatedAt) > 0 ? remoteAt : local.UpdatedAt, merged.UpdatedAt);
+        Assert.Equal(expectedName != localName || expectedStatus != local.Status, changed);
+        Assert.False(db.ApplyRemoteTicket(remote));
+    }
+
     private static string NewTempDb() => Path.Combine(Path.GetTempPath(), $"antarus_ticket_test_{Guid.NewGuid():N}.db");
 
     private static void Cleanup(params string[] dbPaths)

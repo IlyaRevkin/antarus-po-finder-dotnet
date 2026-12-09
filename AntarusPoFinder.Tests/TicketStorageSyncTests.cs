@@ -94,6 +94,77 @@ public class TicketStorageSyncTests
         Assert.True((await TicketStorageSync.RunAsync(machines.DbA, storage)).Quiet);
     }
 
+    [Fact]
+    public void MachineName_SerializesAndDeserializesStoragePayload()
+    {
+        var ticket = NewTicket("remote-assist");
+        ticket.MachineName = "STEND-01";
+
+        var json = TicketStorageSync.Serialize(ticket);
+
+        using var document = System.Text.Json.JsonDocument.Parse(json);
+        Assert.Equal(ticket.MachineName, document.RootElement.GetProperty("machineName").GetString());
+        Assert.Equal(ticket.MachineName, TicketStorageSync.TryParse(json)!.MachineName);
+        Assert.Equal("STEND-02", TicketStorageSync.TryParse("""
+            { "id": "external", "machineName": "STEND-02" }
+            """)!.MachineName);
+        Assert.Equal("", TicketStorageSync.TryParse("""{ "id": "legacy" }""")!.MachineName);
+        Assert.Equal("", TicketStorageSync.TryParse("""{ "id": "legacy", "machineName": null }""")!.MachineName);
+    }
+
+    [Fact]
+    public async Task MachineName_TravelsBothWaysBetweenMachines()
+    {
+        using var machines = new TwoMachines();
+        var storage = new FakeStorage();
+        var a = NewTicket("from-a");
+        a.MachineName = "STEND-01";
+        var b = NewTicket("from-b");
+        b.MachineName = "STEND-02";
+        machines.DbA.InsertTicketIfMissing(a);
+        machines.DbB.InsertTicketIfMissing(b);
+
+        await TicketStorageSync.RunAsync(machines.DbA, storage);
+        await TicketStorageSync.RunAsync(machines.DbB, storage);
+        await TicketStorageSync.RunAsync(machines.DbA, storage);
+
+        foreach (var db in new[] { machines.DbA, machines.DbB })
+        {
+            Assert.Equal(a.MachineName, db.GetTickets().Single(t => t.Id == a.Id).MachineName);
+            Assert.Equal(b.MachineName, db.GetTickets().Single(t => t.Id == b.Id).MachineName);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MachineName_EmptyRemoteValuePreservesAndRepublishesKnownName(bool failFirstUpload)
+    {
+        using var machines = new TwoMachines();
+        var storage = new FakeStorage();
+        var ticket = NewTicket("remote-assist");
+        ticket.MachineName = "STEND-01";
+        machines.DbA.InsertTicketIfMissing(ticket);
+        await TicketStorageSync.RunAsync(machines.DbA, storage);
+
+        storage.Seed(StateKey(ticket.Id), TicketStorageSync.Serialize(
+            NewTicket(ticket.Id, status: TicketStatus.Closed, at: "2026-09-10T11:00:00.000")));
+        if (failFirstUpload)
+        {
+            storage.PutError = "Upload failed";
+            Assert.Equal(1, (await TicketStorageSync.RunAsync(machines.DbA, storage)).Failed);
+            storage.PutError = null;
+        }
+        await TicketStorageSync.RunAsync(machines.DbA, storage);
+        await TicketStorageSync.RunAsync(machines.DbB, storage);
+
+        Assert.Equal(ticket.MachineName, Assert.Single(machines.DbA.GetTickets()).MachineName);
+        Assert.Equal(ticket.MachineName, Assert.Single(machines.DbB.GetTickets()).MachineName);
+        Assert.Equal(TicketStatus.Closed, Assert.Single(machines.DbB.GetTickets()).Status);
+        Assert.Equal(ticket.MachineName, TicketStorageSync.TryParse(storage.Objects[StateKey(ticket.Id)])!.MachineName);
+        Assert.True((await TicketStorageSync.RunAsync(machines.DbA, storage)).Quiet);
+    }
+
     // ── Подставное хранилище ─────────────────────────────────────────────────
 
     /// <summary>Бакет в памяти. Считает запросы: «не скачивать то, что не менялось» — это
