@@ -32,7 +32,10 @@ Write-Host "== Чат по фаиндеру ==" -ForegroundColor Cyan
 Write-Host "Папка: $repo"
 
 Write-Host "Подтягиваю свежий код..." -ForegroundColor DarkGray
-try { git pull --quiet 2>$null } catch { Write-Host "git pull не прошёл — открою на локальном состоянии." -ForegroundColor Yellow }
+$git = (Get-Command git -ErrorAction SilentlyContinue).Source
+if (-not $git) { foreach ($p in @('C:\Program Files\Git\cmd\git.exe','C:\Program Files\Git\bin\git.exe')) { if (Test-Path $p) { $git = $p; break } } }
+if ($git) { try { & $git pull --quiet 2>$null } catch { Write-Host "git pull не прошёл — открою на локальном состоянии." -ForegroundColor Yellow } }
+else { Write-Host "git не найден — открою на локальном состоянии." -ForegroundColor Yellow }
 
 if (Test-Path (Join-Path $repo 'docs\finder-chat-context.md')) {
     Write-Host "Контекст: docs/finder-chat-context.md" -ForegroundColor DarkGray
