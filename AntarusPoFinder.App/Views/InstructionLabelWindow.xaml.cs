@@ -462,10 +462,10 @@ public partial class InstructionLabelWindow : Window
     ///
     /// Жалоба дословно: «нажал на кнопку, так как комп обрабатывал процесс, окно печати сразу не
     /// вылезло — он нажал вторую, и напечаталось 2 этикетки». Между нажатием и появлением окна
-    /// печати проходит заметное время, и всё это время кнопка выглядит живой. Трёх секунд хватает,
+    /// печати проходит заметное время, и всё это время кнопка выглядит живой. Пяти секунд хватает,
     /// чтобы человек увидел результат первого нажатия; больше — начнёт мешать тому, кому наклейка
     /// нужна во втором экземпляре.</summary>
-    private static readonly TimeSpan PrintCooldown = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan PrintCooldown = TimeSpan.FromSeconds(5);
 
     private void Print_Click(object sender, RoutedEventArgs e)
     {
