@@ -8,6 +8,8 @@ using AntarusPoFinder.Core.Domain;
 
 namespace AntarusPoFinder.Core.Services;
 
+public enum ParamTableExportFormat { Csv, Txt }
+
 /// <summary>Выложить таблицу параметров файлом — для переноса, а не для хранения.
 ///
 /// <b>Зачем.</b> В бете параметры живут таблицей, а не файлом: «мы отказываемся от файлов, в бете
@@ -22,6 +24,9 @@ namespace AntarusPoFinder.Core.Services;
 /// таблицу и читают. Разделитель «точка с запятой», а не запятая: в значениях и описаниях запятая
 /// встречается постоянно (десятичная, перечисление), и русский Excel ждёт именно её.
 ///
+/// TXT содержит те же колонки через табы, без CSV-кавычек. Внутри ячейки таб заменяется пробелом,
+/// а перенос строки — « / », чтобы одна запись оставалась одной строкой.
+///
 /// Кодировка — UTF-8 С BOM. Без BOM тот же русский Excel открывает кириллицу кракозябрами, и это
 /// первое, на что жалуются; лишние три байта того не стоят.</summary>
 public static class ParamTableExport
@@ -30,31 +35,36 @@ public static class ParamTableExport
     public const char Separator = ';';
 
     public const string Extension = ".csv";
+    public const string TextExtension = ".txt";
 
     /// <summary>Имя файла для таблицы: её название, очищенное от того, что Windows в именах не
     /// разрешает. Пустое название — не повод отказать: человек всё равно поймёт, что выгрузил.</summary>
-    public static string FileNameFor(ParamTable table)
+    public static string FileNameFor(ParamTable table, ParamTableExportFormat format = ParamTableExportFormat.Csv)
     {
         var name = (table?.Name ?? "").Trim();
         if (name.Length == 0) name = "Таблица параметров";
         foreach (var bad in Path.GetInvalidFileNameChars()) name = name.Replace(bad, ' ');
         name = name.Trim();
-        return (name.Length == 0 ? "Таблица параметров" : name) + Extension;
+        return (name.Length == 0 ? "Таблица параметров" : name)
+            + (format == ParamTableExportFormat.Txt ? TextExtension : Extension);
     }
 
     /// <summary>Собрать содержимое файла. Отдельно от записи на диск — чтобы это можно было
     /// проверить тестом, не трогая файловую систему.</summary>
-    public static string Build(ParamTable table, IEnumerable<ParamTableRow> rows)
+    public static string Build(ParamTable table, IEnumerable<ParamTableRow> rows,
+        ParamTableExportFormat format = ParamTableExportFormat.Csv)
     {
         var sb = new StringBuilder();
 
         // Шапка с названием документа: лист, вырванный из контекста, без неё превращается в
         // «какие-то числа», а переносят таблицу именно поодиночке.
-        if (!string.IsNullOrWhiteSpace(table?.Name)) sb.Append("# ").Append(table!.Name).Append('\n');
-        if (!string.IsNullOrWhiteSpace(table?.Manufacturer)) sb.Append("# ").Append(table!.Manufacturer).Append('\n');
+        if (!string.IsNullOrWhiteSpace(table?.Name))
+            sb.Append("# ").Append(format == ParamTableExportFormat.Txt ? TextCell(table!.Name) : table!.Name).Append('\n');
+        if (!string.IsNullOrWhiteSpace(table?.Manufacturer))
+            sb.Append("# ").Append(format == ParamTableExportFormat.Txt ? TextCell(table!.Manufacturer) : table!.Manufacturer).Append('\n');
         sb.Append("# Выгружено ").Append(DateTime.Now.ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture)).Append('\n');
 
-        Line(sb, "Группа", "Код", "Параметр", "Значение", "Заводское", "Ед.", "Назначение", "Применимость", "Условие", "Описание");
+        Line(sb, format, "Группа", "Код", "Параметр", "Значение", "Заводское", "Ед.", "Назначение", "Применимость", "Условие", "Описание");
 
         foreach (var row in rows ?? Enumerable.Empty<ParamTableRow>())
         {
@@ -62,11 +72,11 @@ public static class ParamTableExport
             // значит сбить тому, кто читает, ритм столбцов. Отдаём как есть, в столбце описания.
             if (string.Equals(row.Kind, ParamRowKind.Note, StringComparison.Ordinal))
             {
-                Line(sb, row.GroupName, "", "", "", "", "", "", row.Applicability, row.AppliesWhen, row.Description);
+                Line(sb, format, row.GroupName, "", "", "", "", "", "", row.Applicability, row.AppliesWhen, row.Description);
                 continue;
             }
 
-            Line(sb, row.GroupName, row.Code, row.Title, ValueOf(row), row.Factory, row.Unit,
+            Line(sb, format, row.GroupName, row.Code, row.Title, ValueOf(row), row.Factory, row.Unit,
                 ParamPurposes.Label(row.Purpose), row.Applicability, row.AppliesWhen, row.Description);
         }
 
@@ -74,12 +84,13 @@ public static class ParamTableExport
     }
 
     /// <summary>Записать файл в выбранную папку и вернуть полный путь.</summary>
-    public static string Write(string folder, ParamTable table, IEnumerable<ParamTableRow> rows)
+    public static string Write(string folder, ParamTable table, IEnumerable<ParamTableRow> rows,
+        ParamTableExportFormat format = ParamTableExportFormat.Csv)
     {
         Directory.CreateDirectory(folder);
-        var path = Path.Combine(folder, FileNameFor(table));
+        var path = Path.Combine(folder, FileNameFor(table, format));
         // UTF-8 именно с BOM — см. пояснение к классу.
-        File.WriteAllText(path, Build(table, rows), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        File.WriteAllText(path, Build(table, rows, format), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
         return path;
     }
 
@@ -92,10 +103,16 @@ public static class ParamTableExport
             : string.Equals(row.ValueState, ParamValueState.Ask, StringComparison.Ordinal) ? "уточнить"
             : row.Value;
 
-    private static void Line(StringBuilder sb, params string[] cells)
+    private static void Line(StringBuilder sb, ParamTableExportFormat format, params string[] cells)
     {
-        sb.Append(string.Join(Separator, cells.Select(Escape))).Append('\n');
+        sb.Append(format == ParamTableExportFormat.Txt
+            ? string.Join('\t', cells.Select(TextCell))
+            : string.Join(Separator, cells.Select(Escape))).Append('\n');
     }
+
+    // В TXT одна запись занимает одну строку; табы внутри ячейки не создают лишних колонок.
+    private static string TextCell(string? cell) => (cell ?? "")
+        .Replace("\r\n", " / ").Replace("\r", " / ").Replace("\n", " / ").Replace('\t', ' ');
 
     /// <summary>Экранирование по правилам CSV: кавычки удваиваются, а ячейка берётся в кавычки, если
     /// внутри есть разделитель, кавычка или перенос строки. Без этого описание с точкой с запятой

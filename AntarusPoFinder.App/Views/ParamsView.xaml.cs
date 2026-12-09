@@ -57,7 +57,7 @@ public partial class ParamsView : UserControl
         // Карточки файлов нет совсем. Раньше она оставалась «прежним порядком» на тот случай, если
         // .par понадобится вынести наружу, — но сам по себе список файлов на экране означал, что
         // порядка два, и человек честно спрашивал, который из них нынешний. Теперь ответ один:
-        // параметры — это таблица, а файл собирается по требованию кнопкой «Выгрузить в папку…»
+        // параметры — это таблица, а файл собирается по требованию кнопками экспорта
         // и живёт ровно столько, сколько нужно, чтобы его донести.
         FilesCard.Visibility = Visibility.Collapsed;
         Loaded += (_, _) => ReloadTables();
@@ -720,9 +720,13 @@ public partial class ParamsView : UserControl
     /// вкладывают в письмо. Поэтому ничего не записывается в базу, путь не запоминается, и
     /// выгрузка не делает таблицу «файловой» обратно.
     ///
-    /// Формат — CSV, разделитель «точка с запятой», UTF-8 с BOM (почему именно так —
+    /// CSV — с разделителем «точка с запятой», TXT — с табами, оба UTF-8 с BOM (см.
     /// Core/Services/ParamTableExport).</summary>
-    private void ExportTable_Click(object sender, RoutedEventArgs e)
+    private void ExportTable_Click(object sender, RoutedEventArgs e) => ExportTable(ParamTableExportFormat.Csv);
+
+    private void ExportTableText_Click(object sender, RoutedEventArgs e) => ExportTable(ParamTableExportFormat.Txt);
+
+    private void ExportTable(ParamTableExportFormat format)
     {
         if (TablesGrid.SelectedItem is not ParamTableRow row || row.Source.Id is null)
         {
@@ -740,7 +744,7 @@ public partial class ParamsView : UserControl
 
         var picker = new Microsoft.Win32.OpenFolderDialog
         {
-            Title = "Куда положить файл с таблицей",
+            Title = $"Куда положить файл с таблицей ({format.ToString().ToUpperInvariant()})",
             Multiselect = false,
         };
         if (picker.ShowDialog() != true) return;
@@ -748,7 +752,7 @@ public partial class ParamsView : UserControl
         try
         {
             var rows = _services.Db.GetParamTableRows(current.Id.Value);
-            var path = ParamTableExport.Write(picker.FolderName, row.Source, rows);
+            var path = ParamTableExport.Write(picker.FolderName, row.Source, rows, format);
             _host.ShowStatus($"Таблица выгружена: {path}");
         }
         catch (Exception ex)

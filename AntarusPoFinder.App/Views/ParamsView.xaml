@@ -134,6 +134,7 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
                     <TextBlock Grid.Row="0" Text="ТАБЛИЦЫ ПАРАМЕТРОВ" Style="{StaticResource MutedText}" FontWeight="SemiBold" Margin="0,0,0,10"/>
@@ -170,7 +171,14 @@
                         <TextBlock x:Name="TablesCountLabel" Text="Таблиц: 0" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="16,0,0,0"/>
                     </StackPanel>
 
-                    <DataGrid Grid.Row="2" x:Name="TablesGrid" SelectionMode="Single" SelectionUnit="FullRow"
+                    <WrapPanel Grid.Row="2" Margin="0,0,0,10">
+                        <Button x:Name="ExportTableBtn" Content="Экспорт в CSV" Style="{StaticResource CompactSecondaryButton}" Click="ExportTable_Click"
+                                ToolTip="Выгрузить последнюю сохранённую ревизию выбранной таблицы в CSV (UTF-8) в выбранную папку"/>
+                        <Button x:Name="ExportTableTextBtn" Content="Экспорт в TXT" Style="{StaticResource CompactSecondaryButton}" Margin="8,0,0,0" Click="ExportTableText_Click"
+                                ToolTip="Выгрузить те же данные в простой текст (UTF-8): колонки через табы, переносы внутри ячеек через /"/>
+                    </WrapPanel>
+
+                    <DataGrid Grid.Row="3" x:Name="TablesGrid" SelectionMode="Single" SelectionUnit="FullRow"
                               Height="360" AutoGenerateColumns="False" IsReadOnly="True"
                               Style="{StaticResource RoomyDataGrid}" CanUserResizeColumns="True"
                               MouseDoubleClick="TablesGrid_MouseDoubleClick">
@@ -200,7 +208,7 @@
                          ничего нет»: первым делом человек жмёт «Обновить» и ждёт. Поверх сетки, а не
                          вместо неё, — заголовки столбцов остаются видны, и сразу понятно, что
                          появится в списке. -->
-                    <TextBlock Grid.Row="2" x:Name="TablesEmptyHint" Visibility="Collapsed"
+                    <TextBlock Grid.Row="3" x:Name="TablesEmptyHint" Visibility="Collapsed"
                                Style="{StaticResource MutedText}" TextAlignment="Center" TextWrapping="Wrap"
                                HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420" Margin="0,40,0,0"
                                Text="Таблиц пока нет. «Новая таблица…» заведёт пустую — строки набиваются вручную, файл для этого не нужен."/>
@@ -213,7 +221,7 @@
                  so the table always shows several rows without needing to maximize the window. -->
             <!-- В бете этой карточки нет вовсе (см. ParamsView: FilesCard.Visibility). Файл
                  перестал быть способом хранить параметры и остался способом их ПЕРЕНЕСТИ — его
-                 собирают по требованию кнопкой «Выгрузить в папку…» на карточке таблиц. -->
+                 собирают по требованию кнопками экспорта на карточке таблиц. -->
             <Border x:Name="FilesCard" Grid.Row="2" Style="{StaticResource CardBorder}">
                 <Grid>
                     <Grid.RowDefinitions>
@@ -247,8 +255,6 @@
                              сразу за открытием: с файлом параметров работают не «открывая» его
                              (это проприетарная выгрузка конфигуратора вендора), а сверяясь с
                              заданием на настройку. -->
-                        <Button x:Name="ExportTableBtn" Content="Выгрузить в папку…" Style="{StaticResource CompactSecondaryButton}" Margin="8,0,0,0" Click="ExportTable_Click"
-                                ToolTip="Собрать файл с этой таблицей и положить в выбранную папку — чтобы отдать, переслать или унести на флешке"/>
                         <Button x:Name="ParamTableBtn" Content="Таблица параметров" Style="{StaticResource CompactSecondaryButton}" Margin="8,0,0,0" Click="ParamTable_Click" Visibility="Collapsed"
                                 ToolTip="Что выставлять на этом ПЧ/УПП: значения, заводские, применимость к конкретному аппарату — и что менялось от редакции к редакции"/>
                         <!-- Разовый перенос всего накопленного: до этого документ заводился только
