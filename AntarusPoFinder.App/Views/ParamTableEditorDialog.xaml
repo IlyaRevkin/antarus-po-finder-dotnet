@@ -5,7 +5,7 @@
         Title="Таблица параметров"
         Width="1180" Height="720" MinWidth="860" MinHeight="520"
         Background="{DynamicResource BgBrush}"
-        WindowStartupLocation="CenterOwner">
+        WindowStartupLocation="CenterOwner" ResizeMode="CanResize">
     <!-- Иконка задана абсолютным pack-URI, а не коротким «/Assets/icon.ico», как в остальных
          диалогах: короткий адрес WPF разрешает относительно ВХОДНОЙ сборки процесса, и под
          тестовым хостом иконка не находится — окно не строится вовсе, а проверять его сборку
@@ -59,7 +59,8 @@
 
         <DataGrid Grid.Row="3" x:Name="RowsGrid" AutoGenerateColumns="False" IsReadOnly="False"
                   CanUserAddRows="False" CanUserResizeColumns="True" SelectionMode="Single" SelectionUnit="FullRow"
-                  Style="{StaticResource RoomyDataGrid}">
+                  Style="{StaticResource RoomyDataGrid}"
+                  HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
             <DataGrid.Columns>
                 <DataGridTemplateColumn Header="Группа" Width="Auto" MinWidth="150">
                     <DataGridTemplateColumn.CellTemplate>

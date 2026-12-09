@@ -5,7 +5,7 @@
         Title="Таблица параметров"
         Width="1180" Height="720" MinWidth="900" MinHeight="540"
         Background="{DynamicResource BgBrush}"
-        WindowStartupLocation="CenterOwner">
+        WindowStartupLocation="CenterOwner" ResizeMode="CanResize">
     <Window.Resources>
         <!-- ⚠️ Отступ ячейки задаётся ЗДЕСЬ, а не общим DataGridCell.Padding: шаблон ячейки в этой
              теме Padding до содержимого не доносит (проверено линейкой по снимку — текст начинался
@@ -227,7 +227,7 @@
                           CanUserResizeColumns="True" SelectionMode="Single" SelectionUnit="FullRow"
                           Style="{StaticResource WrappingDataGrid}"
                           GridLinesVisibility="Horizontal" MinRowHeight="24" ColumnHeaderHeight="30"
-                          HorizontalScrollBarVisibility="Auto">
+                          HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
                     <!-- Разделы таблицы отбиты строкой через всю ширину — как «=========[Настройка
                          ШУ]» в исходном txt. До этого группа была обычным значением первой колонки,
                          повторявшимся из строки в строку: и читалось хуже, и место занимало зря.
