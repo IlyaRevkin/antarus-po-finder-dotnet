@@ -3,6 +3,7 @@ using System.IO;
 using System.Text.Json;
 using AntarusPoFinder.Core.Domain;
 using AntarusPoFinder.Core.Services;
+using AntarusPoFinder.Core.Services.RemoteAssist;
 
 namespace AntarusPoFinder.App.Services;
 
@@ -18,7 +19,7 @@ public record TicketEvent(
     string CreatedBy, string CreatedByRole, string At,
     // Критичность и ссылка на прошивку — только у багов прошивок. Со значениями по умолчанию,
     // чтобы события, лежащие на диске с прошлой версии, разбирались по-прежнему, а не терялись целиком.
-    string? Severity = null, string? FwSyncId = null, string? FwLabel = null);
+    string? Severity = null, string? FwSyncId = null, string? FwLabel = null, string? RustDeskId = null);
 
 /// <summary>Синхронизация тикетов между машинами через тот же сетевой «Конфиг» канал, что и
 /// ConfigSyncService, но отдельным механизмом: ConfigSyncService каждый раз перезаписывает единый
@@ -45,7 +46,7 @@ public static class TicketSyncService
     public static (string Filename, string Payload) BuildCreateEvent(Ticket t)
     {
         var ev = new TicketEvent(Guid.NewGuid().ToString(), t.Id, "create", t.Type, t.Text, t.Status, t.CreatedBy, t.CreatedByRole, t.CreatedAt,
-            t.Severity, t.FwSyncId, t.FwLabel);
+            t.Severity, t.FwSyncId, t.FwLabel, t.RustDeskId);
         return (FileNameFor(ev), JsonSerializer.Serialize(ev));
     }
 
@@ -85,6 +86,7 @@ public static class TicketSyncService
             CreatedByRole = services.Cfg.CurrentRole(),
             CreatedAt = now,
             UpdatedAt = now,
+            RustDeskId = RustDeskService.ReadLocalId() ?? "",
         };
         services.Db.InsertTicketIfMissing(ticket);
 
@@ -235,6 +237,7 @@ public static class TicketSyncService
                 Severity = FwBugSeverity.Normalize(ev.Severity),
                 FwSyncId = ev.FwSyncId ?? "",
                 FwLabel = ev.FwLabel ?? "",
+                RustDeskId = ev.RustDeskId ?? "",
             });
             services.Db.MarkTicketSyncFileApplied(name);
             knownTicketIds.Add(ev.TicketId);

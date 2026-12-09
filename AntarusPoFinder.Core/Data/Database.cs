@@ -469,7 +469,8 @@ public partial class Database : IDisposable
                  -- Критичность и ссылка на прошивку — только у багов прошивок, см. EnsureColumnsExist ниже.
                  severity         TEXT    NOT NULL DEFAULT '',
                  fw_sync_id       TEXT    NOT NULL DEFAULT '',
-                 fw_label         TEXT    NOT NULL DEFAULT ''
+                 fw_label         TEXT    NOT NULL DEFAULT '',
+                 rustdesk_id      TEXT    NOT NULL DEFAULT ''
              );
 
              -- Переписка по тикету. Реплики только добавляются: править и удалять их нельзя, и
@@ -1060,7 +1061,8 @@ public partial class Database : IDisposable
         AddColumnsIfMissing("tickets",
             ("severity", "TEXT NOT NULL DEFAULT ''"),
             ("fw_sync_id", "TEXT NOT NULL DEFAULT ''"),
-            ("fw_label", "TEXT NOT NULL DEFAULT ''"));
+            ("fw_label", "TEXT NOT NULL DEFAULT ''"),
+            ("rustdesk_id", "TEXT NOT NULL DEFAULT ''"));
 
         // status_changed_at: КОГДА в последний раз меняли состояние версии (откат или его отмена).
         // Без отметки времени перенос состояния между машинами был односторонним: откат уезжал ко

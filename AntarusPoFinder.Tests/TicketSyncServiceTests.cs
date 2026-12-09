@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using AntarusPoFinder.App.Services;
 using AntarusPoFinder.Core.Domain;
+using AntarusPoFinder.Core.Services.RemoteAssist;
 using AntarusPoFinder.Tests.TestHelpers;
 using Xunit;
 
@@ -15,6 +16,45 @@ namespace AntarusPoFinder.Tests;
 /// reported back to the caller instead of vanishing into a bare `catch { }`.</summary>
 public class TicketSyncServiceTests
 {
+    [Theory]
+    [InlineData("123456789", "123456789")]
+    [InlineData(null, "")]
+    public void RustDeskId_IsCapturedAtCreationAndSyncedWithoutProbingAgain(string? probeOutput, string expectedId)
+    {
+        using var machines = new TwoMachines();
+        machines.SetSharedRoot();
+        var previousFiles = RustDeskService.FileExistsOverride;
+        var previousFolder = RustDeskService.ConfigFolderOverride;
+        var previousProbe = RustDeskService.GetIdProbeOverride;
+        var probes = 0;
+        try
+        {
+            RustDeskService.FileExistsOverride = _ => true;
+            RustDeskService.ConfigFolderOverride = Path.Combine(machines.Root.Path, "missing-config");
+            RustDeskService.GetIdProbeOverride = _ => { probes++; return probeOutput; };
+
+            var ticket = TicketSyncService.CreateTicket(machines.SvcA, TicketType.Bug, "Remote assist");
+            Assert.Equal(expectedId, ticket.RustDeskId);
+            Assert.Equal(expectedId, Assert.Single(machines.DbA.GetTickets()).RustDeskId);
+            Assert.Equal(1, probes);
+            Assert.Equal(1, TicketSyncService.PullNewEvents(machines.SvcB, machines.Root.Path));
+            Assert.Equal(expectedId, Assert.Single(machines.DbB.GetTickets()).RustDeskId);
+
+            var reply = TicketSyncService.CreateTicket(machines.SvcB, TicketType.FwBug, "Firmware issue", "major", "fw", "Firmware");
+            Assert.Equal(expectedId, reply.RustDeskId);
+            TicketSyncService.PullNewEvents(machines.SvcA, machines.Root.Path);
+            TicketSyncService.PullNewEvents(machines.SvcB, machines.Root.Path);
+            Assert.Equal(expectedId, machines.DbA.GetTickets().Find(t => t.Id == reply.Id)!.RustDeskId);
+            Assert.Equal(2, probes);
+        }
+        finally
+        {
+            RustDeskService.FileExistsOverride = previousFiles;
+            RustDeskService.ConfigFolderOverride = previousFolder;
+            RustDeskService.GetIdProbeOverride = previousProbe;
+        }
+    }
+
     [Fact]
     public void FlushOutbox_FileCannotBeWritten_CountsFailureButLeavesEventQueued()
     {

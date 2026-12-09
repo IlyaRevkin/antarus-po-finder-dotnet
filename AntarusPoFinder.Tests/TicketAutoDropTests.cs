@@ -23,6 +23,19 @@ namespace AntarusPoFinder.Tests;
 /// В сеть тесты не ходят: страница приёма подставная (см. FakeDrop).</summary>
 public class TicketAutoDropTests
 {
+    [Fact]
+    public void RustDeskId_IsIncludedInSupportIntakePayload()
+    {
+        using var dir = new TempDir();
+        var ticket = Sample();
+        ticket.RustDeskId = "123456789";
+        var path = TicketAutoDrop.Enqueue(dir.Path, Entry(ticket));
+
+        Assert.NotNull(path);
+        using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path!));
+        Assert.Equal(ticket.RustDeskId, document.RootElement.GetProperty("rustDeskId").GetString());
+    }
+
     private sealed class TempDir : IDisposable
     {
         public string Path { get; } =

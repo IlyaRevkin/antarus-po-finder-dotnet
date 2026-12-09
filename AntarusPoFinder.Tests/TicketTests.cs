@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using AntarusPoFinder.Core.Data;
 using AntarusPoFinder.Core.Domain;
+using AntarusPoFinder.Tests.TestHelpers;
+using Microsoft.Data.Sqlite;
 using Xunit;
 
 namespace AntarusPoFinder.Tests;
@@ -13,6 +15,108 @@ namespace AntarusPoFinder.Tests;
 /// idempotent "create", and last-writer-wins "status change" by timestamp.</summary>
 public class TicketTests
 {
+    [Theory]
+    [InlineData("")]
+    [InlineData("123456789")]
+    public void RustDeskId_RoundTripsThroughDatabase(string rustDeskId)
+    {
+        using var file = new TempDb();
+        using (var db = new Database(file.Path))
+        {
+            var ticket = NewTicket("remote-assist");
+            ticket.RustDeskId = rustDeskId;
+            db.InsertTicketIfMissing(ticket);
+            Assert.Equal(rustDeskId, Assert.Single(db.GetTickets()).RustDeskId);
+        }
+
+        using var reopened = new Database(file.Path);
+        Assert.Equal(rustDeskId, Assert.Single(reopened.GetTickets()).RustDeskId);
+    }
+
+    [Fact]
+    public void RustDeskId_DuplicateCreateFillsMissingIdAndPreservesKnownId()
+    {
+        using var file = new TempDb();
+        using var db = new Database(file.Path);
+        var ticket = NewTicket("remote-assist");
+        db.InsertTicketIfMissing(ticket);
+        ticket.RustDeskId = "123456789";
+        db.InsertTicketIfMissing(ticket);
+        ticket.RustDeskId = "";
+        db.InsertTicketIfMissing(ticket);
+        ticket.RustDeskId = "987654321";
+        db.InsertTicketIfMissing(ticket);
+
+        Assert.Equal("123456789", Assert.Single(db.GetTickets()).RustDeskId);
+    }
+
+    [Fact]
+    public void RustDeskId_MigratesOldDatabaseAndPreservesTickets()
+    {
+        using var file = new TempDb();
+        using (var connection = new SqliteConnection($"Data Source={file.Path}"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TABLE tickets (
+                    id TEXT PRIMARY KEY, ticket_type TEXT NOT NULL DEFAULT 'other',
+                    text TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open',
+                    created_by TEXT NOT NULL DEFAULT '', created_by_role TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT ''
+                );
+                INSERT INTO tickets(id, text) VALUES('legacy', 'Existing ticket');
+                """;
+            command.ExecuteNonQuery();
+        }
+
+        using (var db = new Database(file.Path))
+        {
+            var ticket = Assert.Single(db.GetTickets());
+            Assert.Equal("legacy", ticket.Id);
+            Assert.Equal("Existing ticket", ticket.Text);
+            Assert.Equal("", ticket.RustDeskId);
+            using var connection = new SqliteConnection($"Data Source={file.Path}");
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA table_info(tickets)";
+            using var reader = command.ExecuteReader();
+            var columns = new System.Collections.Generic.List<string>();
+            while (reader.Read()) columns.Add(reader.GetString(1));
+            Assert.Contains("rustdesk_id", columns);
+        }
+
+        using var reopened = new Database(file.Path);
+        Assert.Equal("", Assert.Single(reopened.GetTickets()).RustDeskId);
+    }
+
+    [Theory]
+    [InlineData("123456789", "", "2026-07-20T11:00:00.000", "123456789", TicketStatus.Closed)]
+    [InlineData("", "987654321", "2026-07-20T10:00:00.000", "987654321", TicketStatus.Open)]
+    [InlineData("", "987654321", "2026-07-20T09:00:00.000", "987654321", TicketStatus.Open)]
+    [InlineData("123456789", "987654321", "2026-07-20T09:00:00.000", "123456789", TicketStatus.Open)]
+    [InlineData("123456789", "987654321", "2026-07-20T11:00:00.000", "987654321", TicketStatus.Closed)]
+    public void ApplyRemoteTicket_MergesRustDeskIdWithoutLosingKnownValue(
+        string localId, string remoteId, string remoteAt, string expectedId, string expectedStatus)
+    {
+        using var file = new TempDb();
+        using var db = new Database(file.Path);
+        var local = NewTicket("remote-assist");
+        local.RustDeskId = localId;
+        db.InsertTicketIfMissing(local);
+        var remote = NewTicket(local.Id, TicketStatus.Closed, remoteAt);
+        remote.RustDeskId = remoteId;
+
+        var changed = db.ApplyRemoteTicket(remote);
+
+        var merged = Assert.Single(db.GetTickets());
+        Assert.Equal(expectedId, merged.RustDeskId);
+        Assert.Equal(expectedStatus, merged.Status);
+        Assert.Equal(string.CompareOrdinal(remoteAt, local.UpdatedAt) > 0 ? remoteAt : local.UpdatedAt, merged.UpdatedAt);
+        Assert.Equal(expectedId != localId || expectedStatus != local.Status, changed);
+        Assert.False(db.ApplyRemoteTicket(remote));
+    }
+
     private static string NewTempDb() => Path.Combine(Path.GetTempPath(), $"antarus_ticket_test_{Guid.NewGuid():N}.db");
 
     private static void Cleanup(params string[] dbPaths)

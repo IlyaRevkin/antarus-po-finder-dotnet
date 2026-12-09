@@ -79,6 +79,7 @@ public static class TicketAutoDrop
         [JsonPropertyName("appVersion")] public string AppVersion { get; init; } = "";
 
         [JsonPropertyName("ticketId")] public string TicketId { get; init; } = "";
+        [JsonPropertyName("rustDeskId")] public string RustDeskId { get; init; } = "";
         [JsonPropertyName("type")] public string Type { get; init; } = "";
         [JsonPropertyName("typeLabel")] public string TypeLabel { get; init; } = "";
         [JsonPropertyName("status")] public string Status { get; init; } = "";
@@ -108,6 +109,7 @@ public static class TicketAutoDrop
             Role = role,
             AppVersion = appVersion,
             TicketId = ticket.Id,
+            RustDeskId = ticket.RustDeskId,
             Type = ticket.Type,
             TypeLabel = TicketType.Label(ticket.Type),
             Status = ticket.Status,

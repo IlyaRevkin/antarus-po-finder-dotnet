@@ -112,7 +112,7 @@ public static class TicketStorageSync
         int Schema, string Id, string Type, string Text, string Status,
         string CreatedBy, string CreatedByRole, string CreatedAt, string UpdatedAt,
         List<CommentPayload>? Comments = null,
-        string? Severity = null, string? FwSyncId = null, string? FwLabel = null);
+        string? Severity = null, string? FwSyncId = null, string? FwLabel = null, string? RustDeskId = null);
 
     /// <summary>Реплика переписки внутри объекта тикета. Отдельным объектом в хранилище реплики не
     /// лежат намеренно: их всегда читают вместе с тикетом, а один объект вместо десятка — это и
@@ -140,7 +140,8 @@ public static class TicketStorageSync
             // так же, как до появления багов прошивок: файлы читают глазами и правят руками.
             string.IsNullOrEmpty(t.Severity) ? null : t.Severity,
             string.IsNullOrEmpty(t.FwSyncId) ? null : t.FwSyncId,
-            string.IsNullOrEmpty(t.FwLabel) ? null : t.FwLabel),
+            string.IsNullOrEmpty(t.FwLabel) ? null : t.FwLabel,
+            string.IsNullOrEmpty(t.RustDeskId) ? null : t.RustDeskId),
         JsonOptions);
 
     /// <summary>Разбор объекта из хранилища. Терпимый: незнакомые поля игнорируются, отсутствующий
@@ -169,6 +170,7 @@ public static class TicketStorageSync
                 Severity = FwBugSeverity.Normalize(p.Severity),
                 FwSyncId = (p.FwSyncId ?? "").Trim(),
                 FwLabel = (p.FwLabel ?? "").Trim(),
+                RustDeskId = p.RustDeskId ?? "",
             };
         }
         catch (JsonException) { return null; }
@@ -257,6 +259,7 @@ public static class TicketStorageSync
             if (IsTicketObject(entry.Key)) remote[entry.Key] = entry;
 
         int pulled = 0, pushed = 0, failed = 0;
+        var missingRemoteRustDeskIds = new HashSet<string>(StringComparer.Ordinal);
 
         // ── Приём ───────────────────────────────────────────────────────────
         foreach (var key in remote.Keys.OrderBy(k => k, StringComparer.Ordinal))
@@ -280,6 +283,7 @@ public static class TicketStorageSync
             if (ticket is null) { failed++; continue; }
 
             var changed = db.ApplyRemoteTicket(ticket);
+            if (string.IsNullOrEmpty(ticket.RustDeskId)) missingRemoteRustDeskIds.Add(key);
             // Переписка приезжает ВСЕГДА, даже если сам тикет не изменился: реплику могли добавить
             // к тикету, у которого больше ничего не поменялось, и отбрасывать её вместе с «тикет
             // прежний» значило бы терять ровно то, ради чего переписка и заводилась.
@@ -300,15 +304,23 @@ public static class TicketStorageSync
 
             var key = RelativeKeyFor(t);
             var seen = db.GetTicketStorageSeen(key);
+            var needsRustDeskId = missingRemoteRustDeskIds.Contains(key) && !string.IsNullOrEmpty(t.RustDeskId);
             // Выкладываем, если объекта в бакете нет вовсе (в том числе первый обмен этой машины —
             // так же доезжают все накопленные до появления канала тикеты) или если наше состояние
             // новее того, которое мы в бакете видели.
             var upToDate = seen is not null && remote.ContainsKey(key) &&
-                           string.CompareOrdinal(t.UpdatedAt, seen.RemoteUpdatedAt) <= 0;
+                           string.CompareOrdinal(t.UpdatedAt, seen.RemoteUpdatedAt) <= 0 &&
+                           !needsRustDeskId;
             if (upToDate) continue;
 
             var error = await storage.PutAsync(key, Serialize(t, db.GetTicketComments(t.Id)), ct);
-            if (error is not null) { failed++; continue; }
+            if (error is not null)
+            {
+                failed++;
+                if (needsRustDeskId)
+                    db.SaveTicketStorageSeen(key, t.Id, seen?.RemoteUpdatedAt ?? "", "");
+                continue;
+            }
 
             pushed++;
             // Отпечаток нового объекта нам неизвестен (PUT его не возвращает), поэтому пустой: на

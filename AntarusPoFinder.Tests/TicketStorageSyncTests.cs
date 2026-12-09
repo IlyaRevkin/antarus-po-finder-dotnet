@@ -23,6 +23,77 @@ namespace AntarusPoFinder.Tests;
 /// впустую. Настоящего бакета и настоящих ключей тут нет и быть не должно — хранилище подставное.</summary>
 public class TicketStorageSyncTests
 {
+    [Fact]
+    public void RustDeskId_SerializesAndDeserializesStoragePayload()
+    {
+        var ticket = NewTicket("remote-assist");
+        ticket.RustDeskId = "123456789";
+
+        var json = TicketStorageSync.Serialize(ticket);
+
+        using var document = System.Text.Json.JsonDocument.Parse(json);
+        Assert.Equal(ticket.RustDeskId, document.RootElement.GetProperty("rustDeskId").GetString());
+        Assert.Equal(ticket.RustDeskId, TicketStorageSync.TryParse(json)!.RustDeskId);
+        Assert.Equal("987654321", TicketStorageSync.TryParse("""
+            { "id": "external", "rustDeskId": "987654321" }
+            """)!.RustDeskId);
+        Assert.Equal("", TicketStorageSync.TryParse("""{ "id": "legacy" }""")!.RustDeskId);
+        Assert.Equal("", TicketStorageSync.TryParse("""{ "id": "legacy", "rustDeskId": null }""")!.RustDeskId);
+    }
+
+    [Fact]
+    public async Task RustDeskId_TravelsBothWaysBetweenMachines()
+    {
+        using var machines = new TwoMachines();
+        var storage = new FakeStorage();
+        var a = NewTicket("from-a");
+        a.RustDeskId = "123456789";
+        var b = NewTicket("from-b");
+        b.RustDeskId = "987654321";
+        machines.DbA.InsertTicketIfMissing(a);
+        machines.DbB.InsertTicketIfMissing(b);
+
+        await TicketStorageSync.RunAsync(machines.DbA, storage);
+        await TicketStorageSync.RunAsync(machines.DbB, storage);
+        await TicketStorageSync.RunAsync(machines.DbA, storage);
+
+        foreach (var db in new[] { machines.DbA, machines.DbB })
+        {
+            Assert.Equal(a.RustDeskId, db.GetTickets().Single(t => t.Id == a.Id).RustDeskId);
+            Assert.Equal(b.RustDeskId, db.GetTickets().Single(t => t.Id == b.Id).RustDeskId);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RustDeskId_EmptyRemoteValuePreservesAndRepublishesKnownId(bool failFirstUpload)
+    {
+        using var machines = new TwoMachines();
+        var storage = new FakeStorage();
+        var ticket = NewTicket("remote-assist");
+        ticket.RustDeskId = "123456789";
+        machines.DbA.InsertTicketIfMissing(ticket);
+        await TicketStorageSync.RunAsync(machines.DbA, storage);
+
+        storage.Seed(StateKey(ticket.Id), TicketStorageSync.Serialize(
+            NewTicket(ticket.Id, status: TicketStatus.Closed, at: "2026-09-10T11:00:00.000")));
+        if (failFirstUpload)
+        {
+            storage.PutError = "Upload failed";
+            Assert.Equal(1, (await TicketStorageSync.RunAsync(machines.DbA, storage)).Failed);
+            storage.PutError = null;
+        }
+        await TicketStorageSync.RunAsync(machines.DbA, storage);
+        await TicketStorageSync.RunAsync(machines.DbB, storage);
+
+        Assert.Equal(ticket.RustDeskId, Assert.Single(machines.DbA.GetTickets()).RustDeskId);
+        Assert.Equal(ticket.RustDeskId, Assert.Single(machines.DbB.GetTickets()).RustDeskId);
+        Assert.Equal(TicketStatus.Closed, Assert.Single(machines.DbB.GetTickets()).Status);
+        Assert.Equal(ticket.RustDeskId, TicketStorageSync.TryParse(storage.Objects[StateKey(ticket.Id)])!.RustDeskId);
+        Assert.True((await TicketStorageSync.RunAsync(machines.DbA, storage)).Quiet);
+    }
+
     // ── Подставное хранилище ─────────────────────────────────────────────────
 
     /// <summary>Бакет в памяти. Считает запросы: «не скачивать то, что не менялось» — это

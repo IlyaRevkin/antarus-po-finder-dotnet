@@ -13,16 +13,26 @@ public partial class Database
     /// earlier pull). Tickets never change type/text/author after creation, only status.</summary>
     public void InsertTicketIfMissing(Ticket t)
     {
-        if (TicketExists(t.Id)) return;
+        if (TicketExists(t.Id))
+        {
+            if (!string.IsNullOrEmpty(t.RustDeskId))
+                ExecuteNonQuery("UPDATE tickets SET rustdesk_id=@rustdesk WHERE id=@id AND rustdesk_id=''", cmd =>
+                {
+                    cmd.Parameters.AddWithValue("@rustdesk", t.RustDeskId);
+                    cmd.Parameters.AddWithValue("@id", t.Id);
+                });
+            return;
+        }
         ExecuteNonQuery("""
             INSERT INTO tickets(id, ticket_type, text, status, created_by, created_by_role, created_at, updated_at,
-                                severity, fw_sync_id, fw_label)
-            VALUES(@id, @type, @text, @status, @by, @role, @created, @updated, @sev, @fwsync, @fwlabel)
+                                severity, fw_sync_id, fw_label, rustdesk_id)
+            VALUES(@id, @type, @text, @status, @by, @role, @created, @updated, @sev, @fwsync, @fwlabel, @rustdesk)
             """, cmd =>
         {
             cmd.Parameters.AddWithValue("@sev", FwBugSeverity.Normalize(t.Severity));
             cmd.Parameters.AddWithValue("@fwsync", t.FwSyncId ?? "");
             cmd.Parameters.AddWithValue("@fwlabel", t.FwLabel ?? "");
+            cmd.Parameters.AddWithValue("@rustdesk", t.RustDeskId ?? "");
             cmd.Parameters.AddWithValue("@id", t.Id);
             cmd.Parameters.AddWithValue("@type", t.Type);
             cmd.Parameters.AddWithValue("@text", t.Text);
@@ -58,7 +68,7 @@ public partial class Database
     public List<Ticket> GetTickets()
     {
         var result = new List<Ticket>();
-        using var r = ExecuteReader("SELECT id, ticket_type, text, status, created_by, created_by_role, created_at, updated_at, severity, fw_sync_id, fw_label FROM tickets ORDER BY created_at DESC");
+        using var r = ExecuteReader("SELECT id, ticket_type, text, status, created_by, created_by_role, created_at, updated_at, severity, fw_sync_id, fw_label, rustdesk_id FROM tickets ORDER BY created_at DESC");
         while (r.Read())
             result.Add(new Ticket
             {
@@ -73,6 +83,7 @@ public partial class Database
                 Severity = GetString(r, "severity"),
                 FwSyncId = GetString(r, "fw_sync_id"),
                 FwLabel = GetString(r, "fw_label"),
+                RustDeskId = GetString(r, "rustdesk_id"),
             });
         return result;
     }
@@ -98,7 +109,24 @@ public partial class Database
             return true;
         }
 
-        if (string.CompareOrdinal(t.UpdatedAt, current) <= 0) return false;
+        var newer = string.CompareOrdinal(t.UpdatedAt, current) > 0;
+        var rustDeskIdChanged = false;
+        if (!string.IsNullOrEmpty(t.RustDeskId))
+        {
+            var storedId = ExecuteScalar("SELECT rustdesk_id FROM tickets WHERE id=@id",
+                cmd => cmd.Parameters.AddWithValue("@id", t.Id)) as string ?? "";
+            if ((newer || storedId.Length == 0) && !string.Equals(storedId, t.RustDeskId, StringComparison.Ordinal))
+            {
+                ExecuteNonQuery("UPDATE tickets SET rustdesk_id=@rustdesk WHERE id=@id", cmd =>
+                {
+                    cmd.Parameters.AddWithValue("@rustdesk", t.RustDeskId);
+                    cmd.Parameters.AddWithValue("@id", t.Id);
+                });
+                rustDeskIdChanged = true;
+            }
+        }
+
+        if (!newer) return rustDeskIdChanged;
 
         var status = ExecuteScalar("SELECT status FROM tickets WHERE id=@id",
             cmd => cmd.Parameters.AddWithValue("@id", t.Id)) as string ?? "";
@@ -110,7 +138,7 @@ public partial class Database
         });
         // Отметка времени подвинулась, а статус тот же (обмен по кругу, повторная выкладка) — для
         // человека не поменялось ничего, и в счётчик «получено» это попадать не должно.
-        return !string.Equals(status, t.Status, StringComparison.Ordinal);
+        return rustDeskIdChanged || !string.Equals(status, t.Status, StringComparison.Ordinal);
     }
 
     // ── Sync bookkeeping ─────────────────────────────────────────────────────

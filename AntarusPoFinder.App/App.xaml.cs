@@ -6,6 +6,7 @@ using AntarusPoFinder.App.Services;
 using AntarusPoFinder.App.Views;
 using AntarusPoFinder.Core.Domain;
 using AntarusPoFinder.Core.Services;
+using AntarusPoFinder.Core.Services.RemoteAssist;
 
 namespace AntarusPoFinder.App;
 
@@ -363,6 +364,7 @@ public partial class App : Application
                 CreatedByRole = TicketAutoReports.SystemRole,
                 CreatedAt = now,
                 UpdatedAt = now,
+                RustDeskId = RustDeskService.ReadLocalId() ?? "",
             };
             _services.Db.InsertTicketIfMissing(ticket);
 
