@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Threading.Tasks;
 using System.Windows.Threading;
 using System.Windows;
 using System.Windows.Input;
@@ -8,6 +9,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Navigation;
 using AntarusPoFinder.App.ViewModels;
+using AntarusPoFinder.App.Services;
 using AntarusPoFinder.App.Views;
 using AntarusPoFinder.Core.Services;
 
@@ -86,6 +88,11 @@ public partial class MainWindow : Window
             // Уборка давно закрытых сеансов — здесь же, на старте: один запрос по дате, а делать
             // её по таймеру значило бы заводить таймер ради того, что успевает устареть за сутки.
             services.Db.PruneOldSessions(DateTime.Now);
+            _ = Task.Run(() =>
+            {
+                try { ConfigSyncService.PushOwnSessions(services, services.Cfg.RootPath()); }
+                catch { }
+            });
         }
         catch
         {
@@ -367,7 +374,15 @@ public partial class MainWindow : Window
         // обычный выход — это тоже конец сеанса, и без этой строки он висел бы «работает» ещё
         // полчаса, до протухания отметки (AppSessions.StaleAfter). Протухание — страховка на случай
         // «выключили по питанию», а не обычный путь.
-        try { _services.Db.CloseSession(_services.SessionId); }
+        try
+        {
+            _services.Db.CloseSession(_services.SessionId);
+            _ = Task.Run(() =>
+            {
+                try { ConfigSyncService.PushOwnSessions(_services, _services.Cfg.RootPath()); }
+                catch { }
+            });
+        }
         catch { /* программа всё равно закрывается — падать на этом нечего */ }
     }
 

@@ -4688,8 +4688,34 @@ public partial class SettingsView : UserControl
     /// поверх него, а не поверх всей базы: иначе наладчик, выбрав чужую машину в списке, узнал бы
     /// из пустоты ровно то, что ему знать не полагалось.</summary>
     private List<Core.Domain.AppSession> _sessionsData = new();
+    private bool _sessionsPullRunning;
 
     private void LoadSessionsTab()
+    {
+        if (!_sessionsPullRunning) _ = PullSessionsTabAsync();
+        ReloadSessionsTab();
+    }
+
+    private async Task PullSessionsTabAsync()
+    {
+        _sessionsPullRunning = true;
+        try
+        {
+            await Task.Run(() =>
+            {
+                try { ConfigSyncService.PullForeignSessions(_services, _services.Cfg.RootPath()); }
+                catch { }
+            });
+            // Перечитываем только локальный список: повторный запуск SMB-чтения зациклит reload.
+            await Dispatcher.InvokeAsync(ReloadSessionsTab);
+        }
+        finally
+        {
+            _sessionsPullRunning = false;
+        }
+    }
+
+    private void ReloadSessionsTab()
     {
         var role = _services.Cfg.CurrentRole();
         var isSuperAdmin = Core.Services.AppSessions.IsSuperAdmin(role);

@@ -1070,8 +1070,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         // приём конфига выключается настройкой (sync_interval_min = 0), и на такой машине сеанс
         // перестал бы отмечаться вовсе — то есть в списке у администратора вечно висел бы «не
         // отвечает» ровно у тех, кого он и собирался отключить. Интервал при этом того же порядка
-        // (минуты): чаще бессмысленно — отметка всё равно доедет до чужой машины не раньше
-        // ближайшего обмена конфигом.
+        // (минуты): отметки доставляются отдельным лёгким файлом, не затрагивая общий конфиг.
         //
         // Запись идёт в SQLite на потоке интерфейса, как и соседние тики: это один UPDATE по
         // первичному ключу, уходить ради него в фон не за чем.
@@ -1108,6 +1107,16 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         try
         {
             _services.Db.HeartbeatSession(_services.SessionId, _services.CurrentUserName);
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    var root = _services.Cfg.RootPath();
+                    ConfigSyncService.PushOwnSessions(_services, root);
+                    ConfigSyncService.PullForeignSessions(_services, root);
+                }
+                catch { }
+            });
 
             var mine = _services.Db.FindSession(_services.SessionId);
             if (mine is null || string.IsNullOrEmpty(mine.EndedAt) || !string.IsNullOrEmpty(mine.ClosedAt))
@@ -1127,6 +1136,11 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             // записанный момент. А вот наоборот — положиться только на обработчик закрытия —
             // значило бы потерять факт выхода, если программу в этот момент снимут жёстко.
             _services.Db.CloseSession(_services.SessionId);
+            _ = Task.Run(() =>
+            {
+                try { ConfigSyncService.PushOwnSessions(_services, _services.Cfg.RootPath()); }
+                catch { }
+            });
 
             AppLog.Info(AppLog.AreaSync,
                 $"сеанс завершён администратором ({mine.EndedBy}) — выходим");

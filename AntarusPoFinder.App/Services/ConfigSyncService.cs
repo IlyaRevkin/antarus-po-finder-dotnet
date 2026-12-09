@@ -1081,6 +1081,93 @@ public static class ConfigSyncService
         FileSystemHelpers.ProtectFromExternalEdits(path);
     }
 
+    /// <summary>Имя файла узкого канала сеансов в общей папке «Конфиг».</summary>
+    private const string SessionsFileName = "sessions.json";
+
+    /// <summary>Лёгкий канал сеансов не меняет общий конфиг и его маркер ревизии, чтобы каждая
+    /// отметка жизни не заставляла коллег заново читать всю иерархию по SMB. Файл можно создавать
+    /// с нуля: без иерархии в нём нет риска удалить справочники у получателя.</summary>
+    public static void PushOwnSessions(AppServices services, string root)
+    {
+        if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return;
+
+        var configDir = Path.Combine(root, "Конфиг");
+        Directory.CreateDirectory(configDir);
+        var path = Path.Combine(configDir, SessionsFileName);
+
+        var myOrigin = services.Db.UsageOriginId();
+        // Каждая машина заменяет только свои строки, сохраняя прочитанные чужие. Одновременный
+        // read-modify-write с последней победившей записью может потерять очередную отметку жизни;
+        // следующий тик через 3 минуты восстановит её, как в соседних узких каналах.
+        var others = ReadSessionsFile(path).Where(s => s.OriginId != myOrigin);
+        var mine = services.Db.GetSessions().Where(s => s.OriginId == myOrigin).Select(ToExportedSession);
+
+        // Прунинг, чтобы файл не рос: по той же отметке жизни и порогу, что Database.PruneOldSessions.
+        // Формат heartbeat_at — "yyyy-MM-dd HH:mm:ss", сравнение строк лексикографически корректно.
+        var cutoff = DateTime.Now.Subtract(Core.Services.AppSessions.KeepClosedFor)
+            .ToString("yyyy-MM-dd HH:mm:ss");
+
+        var merged = others.Concat(mine)
+            .Where(s => !string.IsNullOrWhiteSpace(s.SessionId))
+            .Where(s => string.IsNullOrEmpty(s.HeartbeatAt) || string.CompareOrdinal(s.HeartbeatAt, cutoff) >= 0)
+            .ToList();
+
+        var rootNode = new JsonObject
+        {
+            ["sessions"] = JsonSerializer.SerializeToNode(merged),
+            ["exported_at"] = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss"),
+        };
+
+        FileSystemHelpers.UnprotectForOwnWrite(path);
+        File.WriteAllBytes(path, ConfigFileCrypto.Encrypt(rootNode.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
+        FileSystemHelpers.ProtectFromExternalEdits(path);
+    }
+
+    /// <summary>ПОДХВАТИТЬ ЧУЖИЕ СЕАНСЫ из sessions.json в свою базу. Построчное слияние делает
+    /// Database.MergeSessions (липкие поля завершения, отметка жизни — максимум). best-effort: нет
+    /// файла или он недочитан другой машиной — просто выходим, следующий тик подхватит.</summary>
+    public static void PullForeignSessions(AppServices services, string root)
+    {
+        if (string.IsNullOrEmpty(root)) return;
+        var path = Path.Combine(root, "Конфиг", SessionsFileName);
+        if (!File.Exists(path)) return;
+
+        var rows = ReadSessionsFile(path);
+        if (rows.Count == 0) return;
+
+        services.Db.MergeSessions(rows.Select(s => new Core.Domain.AppSession
+        {
+            SessionId = s.SessionId, OriginId = s.OriginId, MachineName = s.MachineName,
+            UserLogin = s.UserLogin, AppVersion = s.AppVersion, Channel = s.Channel,
+            StartedAt = s.StartedAt, HeartbeatAt = s.HeartbeatAt,
+            EndedAt = s.EndedAt, EndedBy = s.EndedBy, ClosedAt = s.ClosedAt,
+        }));
+    }
+
+    /// <summary>Прочитать массив sessions из зашифрованного файла. Любая ошибка (нет файла, битый
+    /// или недописанный контент) — пустой список: канал best-effort, следующий тик перечитает.</summary>
+    private static List<ExportedSession> ReadSessionsFile(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return new List<ExportedSession>();
+            var bytes = File.ReadAllBytes(path);
+            var text = ConfigFileCrypto.TryDecrypt(bytes) ?? Encoding.UTF8.GetString(bytes);
+            var arr = JsonNode.Parse(text)?.AsObject()?["sessions"];
+            if (arr is null) return new List<ExportedSession>();
+            return JsonSerializer.Deserialize<List<ExportedSession>>(arr.ToJsonString()) ?? new List<ExportedSession>();
+        }
+        catch { return new List<ExportedSession>(); }
+    }
+
+    private static ExportedSession ToExportedSession(Core.Domain.AppSession s) => new()
+    {
+        SessionId = s.SessionId, OriginId = s.OriginId, MachineName = s.MachineName,
+        UserLogin = s.UserLogin, AppVersion = s.AppVersion, Channel = s.Channel,
+        StartedAt = s.StartedAt, HeartbeatAt = s.HeartbeatAt,
+        EndedAt = s.EndedAt, EndedBy = s.EndedBy, ClosedAt = s.ClosedAt,
+    };
+
     /// <summary>Сколько последних решений модерации живёт в общем конфиге. Ограничение того же рода,
     /// что MaxChangelogEntries: секция не должна расти в файле бесконечно, а машина, отставшая больше
     /// чем на столько решений, получит верное состояние из самих строк fw_versions снимка.</summary>
