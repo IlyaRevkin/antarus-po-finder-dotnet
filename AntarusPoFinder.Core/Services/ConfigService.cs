@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using AntarusPoFinder.Core.Data;
 using AntarusPoFinder.Core.Domain;
 using AntarusPoFinder.Core.Infrastructure;
+using AntarusPoFinder.Core.Services.RemoteAssist;
 
 namespace AntarusPoFinder.Core.Services;
 
@@ -443,6 +444,49 @@ public class ConfigService
         Set("s3_secret_key", value.Length == 0
             ? ""
             : EncryptedPrefix + Convert.ToBase64String(ConfigFileCrypto.Encrypt(value)));
+    }
+
+    public string RustDeskRendezvousServer() => Get("rustdesk_rendezvous_server");
+    public void SetRustDeskRendezvousServer(string server) => Set("rustdesk_rendezvous_server", (server ?? "").Trim());
+
+    public string RustDeskRelayServer() => Get("rustdesk_relay_server");
+    public void SetRustDeskRelayServer(string server) => Set("rustdesk_relay_server", (server ?? "").Trim());
+
+    public string RustDeskKey()
+    {
+        var stored = Get("rustdesk_key");
+        if (!stored.StartsWith(EncryptedPrefix, StringComparison.Ordinal)) return "";
+
+        try
+        {
+            return ConfigFileCrypto.TryDecrypt(Convert.FromBase64String(stored[EncryptedPrefix.Length..])) ?? "";
+        }
+        catch (FormatException) { return ""; }
+    }
+
+    public void SetRustDeskKey(string secret)
+    {
+        var value = (secret ?? "").Trim();
+        Set("rustdesk_key", value.Length == 0
+            ? ""
+            : EncryptedPrefix + Convert.ToBase64String(ConfigFileCrypto.Encrypt(value)));
+    }
+
+    public bool HasRustDeskSettings() =>
+        !string.IsNullOrWhiteSpace(RustDeskRendezvousServer()) &&
+        !string.IsNullOrWhiteSpace(RustDeskRelayServer()) &&
+        !string.IsNullOrWhiteSpace(RustDeskKey());
+
+    public void ApplyRustDeskConfigToThisMachine()
+    {
+        var rendezvousServer = RustDeskRendezvousServer();
+        var relayServer = RustDeskRelayServer();
+        var key = RustDeskKey();
+        if (string.IsNullOrWhiteSpace(rendezvousServer) ||
+            string.IsNullOrWhiteSpace(relayServer) ||
+            string.IsNullOrWhiteSpace(key)) return;
+
+        RustDeskService.ApplyConfig(rendezvousServer, relayServer, key);
     }
 
     // ── Почта (бета) ────────────────────────────────────────────────────
