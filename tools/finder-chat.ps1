@@ -1,34 +1,65 @@
-# Лаунчер чата по фаиндеру. Открывает сессию Claude (оркестратор) прямо в папке проекта,
-# где уже лежат CLAUDE.md, docs/finder-chat-context.md и память — контекст подхватывается сам.
+# Лаунчер чата по фаиндеру. Открывает сессию прямо в папке проекта, где уже лежат CLAUDE.md,
+# docs/finder-chat-context.md и память — контекст подхватывается сам.
 #
-# Логика ролей: по умолчанию поднимается Claude (оркестратор). Если у Claude кончились лимиты,
-# запускай с -Codex — тогда откроется Codex-исполнитель в той же папке с тем же брифом.
+# Роли: по умолчанию поднимается Claude (оркестратор). Нет Claude на этой машине или кончились
+# лимиты — поднимается Codex (исполнитель). Принудительно: -Claude или -Codex.
 #
-# Перед стартом подтягиваем свежий код: дома и на рабочем ПК репозиторий общий, и чат должен
-# открываться на последнем состоянии, а не на вчерашнем.
+# Важно: ищем инструмент не только в PATH, но и в обычных местах установки — у ярлыка PATH бывает
+# куцый, и голый `claude`/`codex` не находится, хотя сам инструмент стоит.
 
-param([switch]$Codex)
+param([switch]$Codex, [switch]$Claude)
 
 $ErrorActionPreference = 'Continue'
 $repo = Split-Path -Parent $PSScriptRoot
 Set-Location $repo
 
+function Resolve-Tool([string]$name) {
+    $cmd = Get-Command $name -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    $probes = @(
+        (Join-Path $HOME ".local\bin\$name.exe"),
+        (Join-Path $HOME ".local\bin\$name.cmd"),
+        (Join-Path $HOME ".local\bin\$name"),
+        (Join-Path $HOME "AppData\Roaming\npm\$name.cmd"),
+        (Join-Path $HOME "AppData\Roaming\npm\$name"),
+        (Join-Path $HOME "AppData\Local\Programs\$name\$name.exe")
+    )
+    foreach ($p in $probes) { if (Test-Path $p) { return $p } }
+    return $null
+}
+
 Write-Host "== Чат по фаиндеру ==" -ForegroundColor Cyan
 Write-Host "Папка: $repo"
 
-# Свежий код (best-effort: нет сети — не беда, откроемся на локальном).
 Write-Host "Подтягиваю свежий код..." -ForegroundColor DarkGray
-try { git pull --quiet 2>$null } catch { Write-Host "git pull не прошёл — открываю на локальном состоянии." -ForegroundColor Yellow }
+try { git pull --quiet 2>$null } catch { Write-Host "git pull не прошёл — открою на локальном состоянии." -ForegroundColor Yellow }
 
-$brief = Join-Path $repo 'docs\finder-chat-context.md'
-if (Test-Path $brief) {
-    Write-Host "Контекст: docs/finder-chat-context.md (роль, документация, правила)" -ForegroundColor DarkGray
+if (Test-Path (Join-Path $repo 'docs\finder-chat-context.md')) {
+    Write-Host "Контекст: docs/finder-chat-context.md" -ForegroundColor DarkGray
 }
 
-if ($Codex) {
-    Write-Host "Режим: Codex-исполнитель (Claude вне лимитов)." -ForegroundColor Yellow
-    codex
+$claudePath = Resolve-Tool 'claude'
+$codexPath  = Resolve-Tool 'codex'
+
+# Какой инструмент поднимать.
+$useCodex = $false
+if ($Codex)       { $useCodex = $true }
+elseif ($Claude)  { $useCodex = $false }
+elseif (-not $claudePath -and $codexPath) { $useCodex = $true }  # Claude нет — исполнитель
+
+if ($useCodex) {
+    if (-not $codexPath) {
+        Write-Host "Codex на этой машине не найден. Установи его или запусти ярлык с -Claude." -ForegroundColor Red
+        Write-Host "Нажми любую клавишу, чтобы закрыть." ; [void][System.Console]::ReadKey($true) ; return
+    }
+    Write-Host "Режим: Codex-исполнитель ($codexPath)" -ForegroundColor Yellow
+    & $codexPath
 } else {
-    Write-Host "Режим: Claude-оркестратор. Нет лимитов — работает он; кончились — перезапусти с -Codex." -ForegroundColor Green
-    claude
+    if (-not $claudePath) {
+        Write-Host "Claude на этой машине не найден." -ForegroundColor Red
+        if ($codexPath) { Write-Host "Запускаю Codex-исполнителя вместо него ($codexPath)." -ForegroundColor Yellow ; & $codexPath ; return }
+        Write-Host "И Codex тоже не найден. Поставь claude или codex. Нажми любую клавишу." ; [void][System.Console]::ReadKey($true) ; return
+    }
+    Write-Host "Режим: Claude-оркестратор ($claudePath). Кончились лимиты — перезапусти с -Codex." -ForegroundColor Green
+    & $claudePath
 }
