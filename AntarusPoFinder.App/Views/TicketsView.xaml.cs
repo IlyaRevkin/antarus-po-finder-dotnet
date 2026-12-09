@@ -8,6 +8,7 @@ using AntarusPoFinder.App.Services;
 using AntarusPoFinder.App.ViewModels;
 using AntarusPoFinder.Core.Domain;
 using AntarusPoFinder.Core.Services;
+using AntarusPoFinder.Core.Services.RemoteAssist;
 
 namespace AntarusPoFinder.App.Views;
 
@@ -20,6 +21,7 @@ public partial class TicketsView : UserControl
     private class TicketRow
     {
         public required Ticket Ticket { get; init; }
+        public bool CanConnectRemote => TicketBoard.CanConnectRemote(Ticket);
         public string TypeLabel => TicketType.Label(Ticket.Type);
 
         /// <summary>Критичность словом — пусто у всего, кроме багов прошивок.</summary>
@@ -428,6 +430,32 @@ ApplyScopeHint();
 
     private void TicketsGrid_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateActionButtons();
 
+    private void ConnectRustDesk_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not FrameworkElement { DataContext: TicketRow row } ||
+            !TicketBoard.CanConnectRemote(row.Ticket)) return;
+
+        try
+        {
+            var exe = RustDeskService.ResolveExe(null);
+            if (exe is null)
+            {
+                AppMessageBox.Show("RustDesk на этом компьютере не найден. Установите его, чтобы подключаться к машинам наладчиков.", "RustDesk", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            Process.Start(new ProcessStartInfo(exe, RustDeskService.BuildConnectArguments(row.Ticket.RustDeskId))
+            {
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            AppMessageBox.Show($"Не удалось запустить RustDesk.\n{ex.Message}", "RustDesk", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
     private void UpdateActionButtons()
     {
         var selected = (TicketsGrid.SelectedItem as TicketRow)?.Ticket;
@@ -692,7 +720,16 @@ ApplyScopeHint();
     // ── Detail view (full text + attachments) ────────────────────────────────
 
     private void ShowDetail_Click(object sender, RoutedEventArgs e) => OpenDetailForSelected();
-    private void TicketsGrid_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e) => OpenDetailForSelected();
+    private void TicketsGrid_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        var source = e.OriginalSource as DependencyObject;
+        while (source is System.Windows.Media.Visual && source != TicketsGrid)
+        {
+            if (source is Button) return;
+            source = System.Windows.Media.VisualTreeHelper.GetParent(source);
+        }
+        OpenDetailForSelected();
+    }
 
     /// <summary>Enter на выделенной строке открывает тикет — замена кнопке «Подробнее», которой
     /// больше нет (ApplyPageLayout). Иначе единственным входом в тикет остался бы двойной щелчок,
@@ -704,6 +741,7 @@ ApplyScopeHint();
     {
         if (!IsInitialized) return;
         if (e.Key != System.Windows.Input.Key.Enter) return;
+        if (e.OriginalSource is Button) return;
         if (TicketsGrid.SelectedItem is not TicketRow) return;
 
         e.Handled = true;

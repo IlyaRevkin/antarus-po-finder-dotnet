@@ -159,6 +159,24 @@
                 </Style>
             </DataGrid.CellStyle>
             <DataGrid.Columns>
+                <DataGridTemplateColumn Header="RustDesk" Width="Auto" CanUserSort="False">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <Button Content="Подключиться" Click="ConnectRustDesk_Click" Padding="8,4">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding CanConnectRemote}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
                 <DataGridTextColumn x:Name="TypeColumn" Header="Тип" Binding="{Binding TypeLabel}" Width="110"/>
                 <DataGridTextColumn x:Name="SeverityColumn" Header="Критичность" Binding="{Binding SeverityLabel}" SortMemberPath="SeverityOrder" Width="120"/>
                 <DataGridTextColumn x:Name="FwColumn" Header="Прошивка" Binding="{Binding FwLabel}" Width="180">
