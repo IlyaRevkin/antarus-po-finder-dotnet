@@ -230,6 +230,51 @@ public class ViewsRenderTests
         });
     }
 
+    [Theory]
+    [InlineData("administrator", true)]
+    [InlineData("programmer", false)]
+    [InlineData("naladchik", false)]
+    public void RemoteAccessTab_IsAdministratorOnly_AndClosesWhenRoleChanges(string role, bool allowed)
+    {
+        Ui.Run(() =>
+        {
+            var services = Services();
+            var before = services.Cfg.CurrentRole();
+            try
+            {
+                services.Cfg.SetRole(role);
+                var view = new SettingsView(services, new MainWindowViewModel(services));
+                Assert.Equal(Visibility.Collapsed, view.RemoteAccessTab.Visibility);
+                Assert.Equal(Visibility.Collapsed, view.TabBtnRemoteAccess.Visibility);
+                Assert.Empty(view.TabsMissingFromSidebar());
+
+                view.ApplyRoleVisibility();
+                Assert.Equal(allowed ? Visibility.Visible : Visibility.Collapsed, view.TabBtnRemoteAccess.Visibility);
+                // Даже вызов события скрытой кнопки не должен открыть доступ другой роли.
+                view.TabBtnRemoteAccess.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(allowed ? Visibility.Visible : Visibility.Collapsed, view.RemoteAccessTab.Visibility);
+                if (allowed)
+                {
+                    Render(view.RemoteAccessTab);
+                    Assert.Contains("RustDesk", view.RemoteAccessStatusText.Text);
+                    Assert.Equal(services.Cfg.HasRemoteTarget(), view.ConnectRemoteBtn.IsEnabled);
+                }
+
+                services.Cfg.SetRole("programmer");
+                view.ApplyRoleVisibility();
+                Assert.Equal(Visibility.Collapsed, view.TabBtnRemoteAccess.Visibility);
+                Assert.Equal(Visibility.Collapsed, view.RemoteAccessTab.Visibility);
+                Assert.False(view.ConnectRemoteBtn.IsEnabled);
+                Assert.Empty(view.RemoteAccessStatusText.Text);
+                Assert.Null(view.TabBtnRemoteAccess.Tag);
+            }
+            finally
+            {
+                services.Cfg.SetRole(before);
+            }
+        });
+    }
+
     /// <summary>ТЕКСТ В ПОЛЕ ВВОДА ВИДЕН И НЕ УЕЗЖАЕТ.
     ///
     /// Поля ввода в этой программе почти везде с заданной высотой (32–38) — так они выстраиваются в

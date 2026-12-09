@@ -97,6 +97,10 @@
             <Button x:Name="TabBtnSessions" Style="{StaticResource NavButton}" Padding="16,8" Margin="0,0,4,0" Click="Tab_Click">
                 <TextBlock Text="Сеансы" Style="{StaticResource NavButtonContentText}"/>
             </Button>
+            <Button x:Name="TabBtnRemoteAccess" Style="{StaticResource NavButton}" Padding="16,8" Margin="0,0,4,0"
+                    Visibility="Collapsed" Click="Tab_Click">
+                <TextBlock Text="Удалённый доступ" Style="{StaticResource NavButtonContentText}"/>
+            </Button>
             <!-- «Чистка диска» была отдельным пунктом бокового меню и переехала сюда намеренно:
                  это разовая уборка общего диска, а не рабочий экран. Вкладка последняя в полосе и
                  видна только администратору (ApplyRoleVisibility) — ровно как раньше пункт меню. -->
@@ -1975,6 +1979,36 @@
                 <Button Content="Забыть машину" Style="{StaticResource SecondaryButton}" Click="ForgetConnection_Click"
                         ToolTip="Убрать строку из списка. Машина появится снова при ближайшей своей синхронизации — это уборка списка, а не запрет."/>
             </StackPanel>
+        </Grid>
+
+        <!-- ═══════════════════════ УДАЛЁННЫЙ ДОСТУП ═══════════════════════ -->
+        <Grid x:Name="RemoteAccessTab" Visibility="Collapsed">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,12"
+                               Text="Перетащите файл с настройками доступа к рабочему ПК. Программа применит сервер RustDesk, запомнит ID машины и пароль. Подключаться можно в любой момент — пароль остаётся сохранённым."/>
+                    <Border Style="{StaticResource CardBorder}">
+                        <StackPanel>
+                            <Border x:Name="RemoteAccessDropZone" Style="{StaticResource DropZoneBorder}" Height="78" Cursor="Hand"
+                                    Margin="0,0,0,10" AllowDrop="True"
+                                    Drop="RemoteAccess_Drop" DragOver="RemoteAccess_DragOver" MouseLeftButtonUp="RemoteAccess_Click">
+                                <TextBlock Style="{StaticResource MutedText}" TextAlignment="Center" TextWrapping="Wrap"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" Margin="12,0"
+                                           Text="Перетащите файл с настройками доступа или нажмите, чтобы выбрать."/>
+                            </Border>
+                            <Button Content="Выбрать файл…" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left"
+                                    Margin="0,0,0,12" Click="PickRemoteAccessFile_Click"/>
+                            <TextBlock x:Name="RemoteAccessStatusText" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                            <Label Content="Пароль (если не задан в файле)" Target="{Binding ElementName=RemoteAccessPasswordBox}"
+                                   Foreground="{DynamicResource TextBrush}" Padding="0" Margin="0,0,0,4"/>
+                            <PasswordBox x:Name="RemoteAccessPasswordBox" Height="34" MaxWidth="360" HorizontalAlignment="Stretch"
+                                         Margin="0,0,0,12"/>
+                            <Button x:Name="ConnectRemoteBtn" Content="Подключиться к рабочему ПК" Style="{StaticResource PrimaryButton}"
+                                    HorizontalAlignment="Left" IsEnabled="False" Click="ConnectRemote_Click"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
         </Grid>
 
         <!-- ═══════════════════════ СЕАНСЫ РАБОТЫ ═══════════════════════ -->

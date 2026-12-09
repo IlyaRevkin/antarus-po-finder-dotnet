@@ -15,6 +15,7 @@ using AntarusPoFinder.Core.Domain;
 using AntarusPoFinder.Core.Infrastructure;
 using AntarusPoFinder.Core.Loader;
 using AntarusPoFinder.Core.Services;
+using AntarusPoFinder.Core.Services.RemoteAssist;
 
 namespace AntarusPoFinder.App.Views;
 
@@ -374,7 +375,7 @@ public partial class SettingsView : UserControl
     {
         TabBtnGeneral, TabBtnHierarchy, TabBtnFirmware, TabBtnModeration, TabBtnReservations,
         TabBtnTags, TabBtnTickets, TabBtnHosting, TabBtnEmail, TabBtnQuickApps, TabBtnLoader, TabBtnConnection, TabBtnPrinting, TabBtnUsers,
-        TabBtnSessions, TabBtnCleanup,
+        TabBtnSessions, TabBtnRemoteAccess, TabBtnCleanup,
     };
 
     /// <summary>РАЗДЕЛЫ НАСТРОЕК ПО СМЫСЛУ — порядок и группировка бокового списка в бете.
@@ -401,6 +402,7 @@ public partial class SettingsView : UserControl
         // завершает только администратор (AppSessions.Visible / TerminationRefusal). Поэтому не в
         // «АДМИНИСТРИРОВАНИИ»: иначе у наладчика висел бы заголовок ради одной строки.
         ("", TabBtnSessions),
+        ("", TabBtnRemoteAccess),
         ("ОБОРУДОВАНИЕ", TabBtnLoader),
         ("", TabBtnConnection),
         ("", TabBtnPrinting),
@@ -579,6 +581,9 @@ public partial class SettingsView : UserControl
 
     private void Tab_Click(object sender, RoutedEventArgs e)
     {
+        if (sender == TabBtnRemoteAccess && !Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole()))
+            return;
+
         foreach (var btn in AllTabButtons())
             btn.Tag = null;
         ((Button)sender).Tag = "Active";
@@ -595,6 +600,7 @@ public partial class SettingsView : UserControl
         QuickAppsTab.Visibility = Visibility.Collapsed;
         ConnectionsTab.Visibility = Visibility.Collapsed;
         SessionsTab.Visibility = Visibility.Collapsed;
+        RemoteAccessTab.Visibility = Visibility.Collapsed;
         UsersTab.Visibility = Visibility.Collapsed;
         LoaderTab.Visibility = Visibility.Collapsed;
         ConnectionTab.Visibility = Visibility.Collapsed;
@@ -619,6 +625,7 @@ public partial class SettingsView : UserControl
         else if (sender == TabBtnQuickApps) QuickAppsTab.Visibility = Visibility.Visible;
         else if (sender == TabBtnConnections) { ConnectionsTab.Visibility = Visibility.Visible; LoadConnectionsTab(); }
         else if (sender == TabBtnSessions) { SessionsTab.Visibility = Visibility.Visible; LoadSessionsTab(); }
+        else if (sender == TabBtnRemoteAccess) { RemoteAccessTab.Visibility = Visibility.Visible; RefreshRemoteAccessState(); }
         else if (sender == TabBtnUsers) { UsersTab.Visibility = Visibility.Visible; LoadUsersTab(); }
     }
 
@@ -669,6 +676,15 @@ public partial class SettingsView : UserControl
         // надёжнее, чем прятать вход, — спрятанный вход пришлось бы повторять в каждом новом месте,
         // откуда на страницу можно попасть.
         TabBtnSessions.Visibility = Visibility.Visible;
+        var remoteAccessAllowed = Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole());
+        TabBtnRemoteAccess.Visibility = remoteAccessAllowed ? Visibility.Visible : Visibility.Collapsed;
+        if (!remoteAccessAllowed)
+        {
+            RemoteAccessTab.Visibility = Visibility.Collapsed;
+            RemoteAccessPasswordBox.Clear();
+            RemoteAccessStatusText.Text = "";
+            ConnectRemoteBtn.IsEnabled = false;
+        }
         EndSessionBtn.Visibility = isAdmin ? Visibility.Visible : Visibility.Collapsed;
         TabBtnUsers.Visibility = isAdmin ? Visibility.Visible : Visibility.Collapsed;
         // «Чистка диска» переименовывает, переносит и безвозвратно удаляет файлы на общем диске, то
@@ -5663,6 +5679,157 @@ public partial class SettingsView : UserControl
         EmailScheduleStatusText.Text = text;
         EmailScheduleStatusText.Foreground = (System.Windows.Media.Brush)FindResource(
             complaints is { Count: > 0 } ? "WarningBrush" : "TextMutedBrush");
+    }
+
+    // ── Удалённый доступ к рабочему ПК ────────────────────────────────
+
+    private void RefreshRemoteAccessState()
+    {
+        if (!Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole())) return;
+
+        var hasTarget = _services.Cfg.HasRemoteTarget();
+        ConnectRemoteBtn.IsEnabled = hasTarget;
+        var target = hasTarget
+            ? $"Рабочий ПК: ID {_services.Cfg.RustDeskTargetId()}."
+            : "Сначала перетащите файл с настройками.";
+        var installation = RustDeskService.ResolveExe(null) is not null
+            ? "RustDesk установлен."
+            : "RustDesk на этом компьютере не найден. Установите его, чтобы подключаться.";
+        var password = string.IsNullOrEmpty(_services.Cfg.RustDeskTargetPassword())
+            ? "Пароль не сохранён."
+            : "Пароль сохранён.";
+        RemoteAccessStatusText.Text = $"{target}\n{installation}\n{password}";
+    }
+
+    private void RemoteAccess_Click(object sender, MouseButtonEventArgs e) => PickRemoteAccessFile();
+
+    private void PickRemoteAccessFile_Click(object sender, RoutedEventArgs e) => PickRemoteAccessFile();
+
+    private void RemoteAccess_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole()) &&
+                    e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void RemoteAccess_Drop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } paths)
+            ApplyRemoteAccessFile(paths[0]);
+        e.Handled = true;
+    }
+
+    private void PickRemoteAccessFile()
+    {
+        if (!Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole())) return;
+
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Выбрать файл с настройками удалённого доступа",
+            Filter = "Все файлы (*.*)|*.*|Файлы настроек (*.txt;*.json;*.env;*.ini;*.cfg;*.csv)|*.txt;*.json;*.env;*.ini;*.cfg;*.csv",
+        };
+        if (dlg.ShowDialog() == true) ApplyRemoteAccessFile(dlg.FileName);
+    }
+
+    /// <summary>Ошибки чтения и применения остаются в строке состояния; содержимое файла с
+    /// паролем и ключом не попадает ни в сообщения об исключениях, ни в журнал.</summary>
+    private void ApplyRemoteAccessFile(string path)
+    {
+        if (!Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole())) return;
+
+        string content;
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                RemoteAccessStatusText.Text = "Это папка. Нужен сам файл с настройками удалённого доступа.";
+                return;
+            }
+            var info = new FileInfo(path);
+            if (!info.Exists)
+            {
+                RemoteAccessStatusText.Text = "Файл не найден.";
+                return;
+            }
+            if (info.Length > RemoteAccessConfigFile.MaxReasonableBytes)
+            {
+                RemoteAccessStatusText.Text = "Файл слишком большой для настроек удалённого доступа — похоже, это не он.";
+                return;
+            }
+            content = File.ReadAllText(path);
+        }
+        catch (Exception)
+        {
+            RemoteAccessStatusText.Text = "Не удалось прочитать файл. Возможно, он занят или нет прав доступа.";
+            return;
+        }
+
+        try
+        {
+            var parsed = RemoteAccessConfigFile.Parse(content);
+            if (!parsed.Ok)
+            {
+                RemoteAccessStatusText.Text = parsed.Error!;
+                return;
+            }
+
+            // Ручной пароль предыдущей машины не должен перекрыть пароль новой цели.
+            RemoteAccessPasswordBox.Clear();
+            _services.Cfg.ApplyRemoteAccessConfig(parsed);
+            RefreshRemoteAccessState();
+            RemoteAccessStatusText.Text = "Настройки применены.\n" + RemoteAccessStatusText.Text;
+        }
+        catch (Exception)
+        {
+            // Применение могло успеть сохранить цель до ошибки записи конфига RustDesk.
+            RefreshRemoteAccessState();
+            RemoteAccessStatusText.Text = "Не удалось применить настройки удалённого доступа. Проверьте файл и права доступа.\n" +
+                                          RemoteAccessStatusText.Text;
+        }
+    }
+
+    private void ConnectRemote_Click(object sender, RoutedEventArgs e)
+    {
+        if (!Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole())) return;
+
+        if (!_services.Cfg.HasRemoteTarget())
+        {
+            RemoteAccessStatusText.Text = "Сначала перетащите файл с настройками";
+            return;
+        }
+        var exe = RustDeskService.ResolveExe(null);
+        if (exe is null)
+        {
+            RemoteAccessStatusText.Text = "RustDesk на этом компьютере не найден. Установите его, чтобы подключаться.";
+            return;
+        }
+
+        try
+        {
+            var id = _services.Cfg.RustDeskTargetId();
+            var manualPassword = RemoteAccessPasswordBox.Password;
+            var password = !string.IsNullOrEmpty(manualPassword) ? manualPassword : _services.Cfg.RustDeskTargetPassword();
+            var arguments = RustDeskService.BuildConnectArguments(id, password);
+            // Запоминаем ручной пароль только после проверки допустимых символов.
+            if (!string.IsNullOrEmpty(manualPassword)) _services.Cfg.SetRustDeskTargetPassword(manualPassword);
+            using var process = Process.Start(new ProcessStartInfo(exe, arguments) { UseShellExecute = true });
+            if (process is null)
+            {
+                RemoteAccessStatusText.Text = "Не удалось запустить RustDesk.";
+                return;
+            }
+            RemoteAccessPasswordBox.Clear();
+            RefreshRemoteAccessState();
+            RemoteAccessStatusText.Text = "RustDesk запущен.\n" + RemoteAccessStatusText.Text;
+        }
+        catch (ArgumentException)
+        {
+            RemoteAccessStatusText.Text = "Недопустимые символы в ID или пароле";
+        }
+        catch (Exception)
+        {
+            RemoteAccessStatusText.Text = "Не удалось запустить RustDesk.";
+        }
     }
 
     // ── Реквизиты почты файлом ────────────────────────────────────────
