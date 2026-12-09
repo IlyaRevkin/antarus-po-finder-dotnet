@@ -1469,7 +1469,10 @@
                                   Fill="{TemplateBinding Foreground}"
                                   RenderTransformOrigin="0.5,0.5">
                                 <Path.RenderTransform>
-                                    <ScaleTransform ScaleX="1" ScaleY="1"/>
+                                    <TransformGroup>
+                                        <ScaleTransform x:Name="GlyphScale" ScaleX="1" ScaleY="1"/>
+                                        <RotateTransform x:Name="GlyphRotate" Angle="0"/>
+                                    </TransformGroup>
                                 </Path.RenderTransform>
                             </Path>
                         </Grid>
@@ -1523,18 +1526,8 @@
                                     </Rectangle.Fill>
                                 </Rectangle>
 
-                                <!-- СТРУИ ОБРЕЗАНЫ ПО ВОДЕ. Раньше холст со струями шёл во всю трубу,
-                                     и косые чёрточки было видно ЗА краем заливки — на пустой части.
-                                     Жалоба дословно: «какие-то стрелочки на 75% всегда активны»: на
-                                     четверти пустой трубы они и правда стояли, показывая поток там,
-                                     где ничего не течёт. Белый цвет, как предполагалось раньше, их не
-                                     прячет — на светлом фоне он виден отлично.
-
-                                     Ширина обёртки привязана к PART_Indicator — к самой заливке, —
-                                     поэтому струи живут ровно в налитой части и исчезают из пустой
-                                     сами, без отдельного пересчёта на каждое изменение значения. -->
                                 <Border x:Name="JetsClip" HorizontalAlignment="Left" ClipToBounds="True"
-                                        Width="{Binding ActualWidth, ElementName=PART_Indicator}">
+                                        Width="{Binding ActualWidth, ElementName=PART_Track}">
                                 <Canvas x:Name="Jets" IsHitTestVisible="False" ClipToBounds="True"
                                         Height="12" VerticalAlignment="Center" HorizontalAlignment="Left">
                                     <Canvas.RenderTransform>
@@ -1553,14 +1546,30 @@
                     </Grid>
 
                     <ControlTemplate.Triggers>
+                        <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                            <BeginStoryboard x:Name="FlowRunLoaded">
+                                <Storyboard RepeatBehavior="Forever">
+                                    <DoubleAnimation Storyboard.TargetName="GlyphRotate"
+                                                     Storyboard.TargetProperty="Angle"
+                                                     From="0" To="360" Duration="0:0:1.1"/>
+                                    <DoubleAnimation Storyboard.TargetName="Jets"
+                                                     Storyboard.TargetProperty="RenderTransform.X"
+                                                     From="-16" To="0" Duration="0:0:0.75"/>
+                                </Storyboard>
+                            </BeginStoryboard>
+                        </EventTrigger>
+
                         <!-- Движение по умолчанию: вентиль крутится, вода идёт ровно. -->
                         <Trigger Property="IsVisible" Value="True">
                             <Trigger.EnterActions>
                                 <BeginStoryboard x:Name="FlowRun">
                                     <Storyboard RepeatBehavior="Forever">
-                                        <DoubleAnimation Storyboard.TargetName="Glyph"
-                                                         Storyboard.TargetProperty="RenderTransform.ScaleY"
+                                        <DoubleAnimation Storyboard.TargetName="GlyphScale"
+                                                         Storyboard.TargetProperty="ScaleY"
                                                          From="0.88" To="1.06" Duration="0:0:0.9" AutoReverse="True"/>
+                                        <DoubleAnimation Storyboard.TargetName="GlyphRotate"
+                                                         Storyboard.TargetProperty="Angle"
+                                                         From="0" To="360" Duration="0:0:1.1"/>
                                         <!-- Шаг струй — 12 пикселей: ровно период рисунка, поэтому
                                              на стыке цикла вода не дёргается. -->
                                         <DoubleAnimation Storyboard.TargetName="Jets"
@@ -1571,6 +1580,7 @@
                             </Trigger.EnterActions>
                             <Trigger.ExitActions>
                                 <StopStoryboard BeginStoryboardName="FlowRun"/>
+                                <StopStoryboard BeginStoryboardName="FlowRunLoaded"/>
                             </Trigger.ExitActions>
                         </Trigger>
 
@@ -1578,11 +1588,16 @@
                              струёй: именно это отличает «качают» от «течёт само». -->
                         <Trigger Property="Tag" Value="hand">
                             <Trigger.EnterActions>
+                                <StopStoryboard BeginStoryboardName="FlowRun"/>
+                                <StopStoryboard BeginStoryboardName="FlowRunLoaded"/>
                                 <BeginStoryboard x:Name="HandRun">
                                     <Storyboard RepeatBehavior="Forever" AutoReverse="True">
-                                        <DoubleAnimation Storyboard.TargetName="Glyph"
-                                                         Storyboard.TargetProperty="RenderTransform.ScaleY"
+                                        <DoubleAnimation Storyboard.TargetName="GlyphScale"
+                                                         Storyboard.TargetProperty="ScaleY"
                                                          From="0.8" To="1.12" Duration="0:0:0.75"/>
+                                        <DoubleAnimation Storyboard.TargetName="GlyphRotate"
+                                                         Storyboard.TargetProperty="Angle"
+                                                         From="0" To="360" Duration="0:0:1.3"/>
                                         <DoubleAnimation Storyboard.TargetName="Jets"
                                                          Storyboard.TargetProperty="RenderTransform.X"
                                                          From="-16" To="0" Duration="0:0:0.9"/>
@@ -1618,8 +1633,8 @@
                             <Trigger.EnterActions>
                                 <BeginStoryboard x:Name="ValveRun">
                                     <Storyboard RepeatBehavior="Forever">
-                                        <DoubleAnimation Storyboard.TargetName="Glyph"
-                                                         Storyboard.TargetProperty="RenderTransform.ScaleX"
+                                        <DoubleAnimation Storyboard.TargetName="GlyphScale"
+                                                         Storyboard.TargetProperty="ScaleX"
                                                          From="0.92" To="1.08" Duration="0:0:1.6" AutoReverse="True"/>
                                     </Storyboard>
                                 </BeginStoryboard>
@@ -1639,11 +1654,16 @@
                                  КАРТОЧКЕ, а не тут. -->
                             <Setter TargetName="Glyph" Property="Data" Value="{DynamicResource Icon.HydrantSymbol}"/>
                             <Trigger.EnterActions>
+                                <StopStoryboard BeginStoryboardName="FlowRun"/>
+                                <StopStoryboard BeginStoryboardName="FlowRunLoaded"/>
                                 <BeginStoryboard x:Name="FireRun">
                                     <Storyboard RepeatBehavior="Forever">
-                                        <DoubleAnimation Storyboard.TargetName="Glyph"
-                                                         Storyboard.TargetProperty="RenderTransform.ScaleY"
+                                        <DoubleAnimation Storyboard.TargetName="GlyphScale"
+                                                         Storyboard.TargetProperty="ScaleY"
                                                          From="0.82" To="1.12" Duration="0:0:0.45" AutoReverse="True"/>
+                                        <DoubleAnimation Storyboard.TargetName="GlyphRotate"
+                                                         Storyboard.TargetProperty="Angle"
+                                                         From="0" To="360" Duration="0:0:1.3"/>
                                         <DoubleAnimation Storyboard.TargetName="Fire"
                                                          Storyboard.TargetProperty="Opacity"
                                                          From="0.65" To="1" Duration="0:0:0.35" AutoReverse="True"/>
