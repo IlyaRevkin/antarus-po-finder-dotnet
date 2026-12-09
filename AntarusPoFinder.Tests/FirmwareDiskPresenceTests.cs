@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using AntarusPoFinder.Core.Services;
 using AntarusPoFinder.Tests.TestHelpers;
 using Xunit;
@@ -30,7 +30,7 @@ public class FirmwareDiskPresenceTests
         var raw = "1.1.4.36.20260716_0848";
         var dir = SeedVersionFolder(root, raw);
 
-        Assert.True(FirmwareDiskPresence.VersionPresentOnDisk(dir, raw));
+        Assert.Equal(FirmwareDiskPresence.VersionDiskState.Present, FirmwareDiskPresence.VersionPresentOnDisk(dir, raw));
     }
 
     [Fact]
@@ -43,7 +43,7 @@ public class FirmwareDiskPresenceTests
         var stalePath = Path.Combine(CtrlDir(root), raw);
 
         Assert.False(Directory.Exists(stalePath));
-        Assert.True(FirmwareDiskPresence.VersionPresentOnDisk(stalePath, raw));
+        Assert.Equal(FirmwareDiskPresence.VersionDiskState.Present, FirmwareDiskPresence.VersionPresentOnDisk(stalePath, raw));
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public class FirmwareDiskPresenceTests
         SeedVersionFolder(root, "1.1.4.38.20260801_0900");
         var stalePath = Path.Combine(CtrlDir(root), "1.1.4.38.20260716_1814");
 
-        Assert.True(FirmwareDiskPresence.VersionPresentOnDisk(stalePath, "1.1.4.38.20260716_1814"));
+        Assert.Equal(FirmwareDiskPresence.VersionDiskState.Present, FirmwareDiskPresence.VersionPresentOnDisk(stalePath, "1.1.4.38.20260716_1814"));
     }
 
     [Fact]
@@ -65,7 +65,7 @@ public class FirmwareDiskPresenceTests
         SeedVersionFolder(root, "1.1.4.40.20260801_0900");
         var deleted = Path.Combine(CtrlDir(root), "1.1.4.99.20260101_0000");
 
-        Assert.False(FirmwareDiskPresence.VersionPresentOnDisk(deleted, "1.1.4.99.20260101_0000"));
+        Assert.Equal(FirmwareDiskPresence.VersionDiskState.Absent, FirmwareDiskPresence.VersionPresentOnDisk(deleted, "1.1.4.99.20260101_0000"));
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public class FirmwareDiskPresenceTests
         SeedVersionFolder(root, "1.1.5.38.20260716_1814");
         var stalePath = Path.Combine(CtrlDir(root), "1.1.4.38.20260716_1814");
 
-        Assert.True(FirmwareDiskPresence.VersionPresentOnDisk(stalePath, "1.1.4.38.20260716_1814"));
+        Assert.Equal(FirmwareDiskPresence.VersionDiskState.Present, FirmwareDiskPresence.VersionPresentOnDisk(stalePath, "1.1.4.38.20260716_1814"));
     }
 
     [Fact]
@@ -90,7 +90,7 @@ public class FirmwareDiskPresenceTests
         SeedVersionFolder(root, "1.1.5.38.20260801_0900");
         var stalePath = Path.Combine(CtrlDir(root), "1.1.4.38.20260716_1814");
 
-        Assert.False(FirmwareDiskPresence.VersionPresentOnDisk(stalePath, "1.1.4.38.20260716_1814"));
+        Assert.Equal(FirmwareDiskPresence.VersionDiskState.Absent, FirmwareDiskPresence.VersionPresentOnDisk(stalePath, "1.1.4.38.20260716_1814"));
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public class FirmwareDiskPresenceTests
         Directory.CreateDirectory(Path.Combine(CtrlDir(root), "1.1.4.38.20260716_1814_ОТКАТАНО"));
         var stalePath = Path.Combine(CtrlDir(root), "1.1.4.38.20260716_1814");
 
-        Assert.False(FirmwareDiskPresence.VersionPresentOnDisk(stalePath, "1.1.4.38.20260716_1814"));
+        Assert.Equal(FirmwareDiskPresence.VersionDiskState.Absent, FirmwareDiskPresence.VersionPresentOnDisk(stalePath, "1.1.4.38.20260716_1814"));
     }
 
     [Fact]
@@ -110,14 +110,14 @@ public class FirmwareDiskPresenceTests
         using var root = new TempRoot();
         var stalePath = Path.Combine(CtrlDir(root), "1.1.4.38.20260716_1814");
 
-        Assert.False(FirmwareDiskPresence.VersionPresentOnDisk(stalePath, "1.1.4.38.20260716_1814"));
+        Assert.Equal(FirmwareDiskPresence.VersionDiskState.Absent, FirmwareDiskPresence.VersionPresentOnDisk(stalePath, "1.1.4.38.20260716_1814"));
     }
 
     [Fact]
     public void EmptyFirmwareDir_IsAbsent()
     {
-        Assert.False(FirmwareDiskPresence.VersionPresentOnDisk("", "1.1.4.38.20260716_1814"));
-        Assert.False(FirmwareDiskPresence.VersionPresentOnDisk(null, "1.1.4.38.20260716_1814"));
+        Assert.Equal(FirmwareDiskPresence.VersionDiskState.Absent, FirmwareDiskPresence.VersionPresentOnDisk("", "1.1.4.38.20260716_1814"));
+        Assert.Equal(FirmwareDiskPresence.VersionDiskState.Absent, FirmwareDiskPresence.VersionPresentOnDisk(null, "1.1.4.38.20260716_1814"));
     }
 
     // ── ResolveVersionDir: РЕАЛЬНАЯ папка для открытия/копирования ─────────────
@@ -155,6 +155,48 @@ public class FirmwareDiskPresenceTests
         var stalePath = Path.Combine(CtrlDir(root), "1.1.4.38.20260716_1814");
 
         Assert.Equal(real, FirmwareDiskPresence.ResolveVersionDir(stalePath, "1.1.4.38.20260716_1814"));
+    }
+
+    /// <summary>Соседняя сборка не должна подменять запрошенную, даже когда её имя идёт
+    /// по алфавиту РАНЬШЕ. Прежний код брал первую подходящую папку по порядку обхода каталога,
+    /// а Windows отдаёт их по алфавиту — поэтому «не та» сборка с меньшим номером выигрывала
+    /// молча, и наладчик увозил комплект от чужой сборки под именем нужной. Условие совпадения
+    /// было «номер ИЛИ дата», и обе папки ему удовлетворяли.</summary>
+    [Fact]
+    public void Resolve_SiblingSortedFirst_DoesNotWinOverRequestedBuild()
+    {
+        var requested = "1.1.4.38.20260801_0900";
+        var requestedFolder = requested + "_RENAMED";
+        var wrongBuild = "1.1.4.38.20260716_1814";
+
+        using var root = new TempRoot();
+        var stalePath = Path.Combine(CtrlDir(root), requested);
+        SeedVersionFolder(root, wrongBuild);
+        SeedVersionFolder(root, requestedFolder);
+
+        Assert.Equal(
+            Path.Combine(CtrlDir(root), requestedFolder),
+            FirmwareDiskPresence.ResolveVersionDir(stalePath, requested));
+    }
+
+    [Fact]
+    public void Resolve_TwoSameHardwareBuilds_PrefersRequestedStampRegardlessOfCreationOrder()
+    {
+        var requested = "1.1.4.38.20260716_1814";
+        var requestedFolder = requested + "_RENAMED";
+        var other = "1.1.4.38.20260801_0900";
+
+        foreach (var order in new[] { new[] { requestedFolder, other }, new[] { other, requestedFolder } })
+        {
+            using var root = new TempRoot();
+            var stalePath = Path.Combine(CtrlDir(root), requested);
+            foreach (var folder in order)
+                SeedVersionFolder(root, folder);
+
+            Assert.Equal(
+                Path.Combine(CtrlDir(root), requestedFolder),
+                FirmwareDiskPresence.ResolveVersionDir(stalePath, requested));
+        }
     }
 
     [Fact]

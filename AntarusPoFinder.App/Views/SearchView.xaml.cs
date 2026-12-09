@@ -1012,8 +1012,13 @@ public partial class SearchView : UserControl
         // версии (и, если ту переименовали, соседей), а раньше делалась на потоке интерфейса сразу
         // после await, на каждую карточку. Условия и их порядок — ровно те же, что были там, включая
         // короткое замыкание: дорогой VersionPresentOnDisk не вызывается, пока не сошлись дешёвые.
+        // «Удалили с диска» — ТОЛЬКО когда присутствие опровергнуто (Absent). Недоступную папку
+        // (нет прав, отвалилась шара) за отсутствие не считаем: это ровно жалоба «не все актуальные
+        // файлы находятся локально» — файлы есть, просто прочитать их не удалось, и прятать карточку
+        // в этом случае нельзя. Пока недоступно — показываем как есть.
         var diskMissing = netReachable && !hasLocal && !networkAlive
-            && !FirmwareDiskPresence.VersionPresentOnDisk(result.FirmwareDir, result.VersionRaw)
+            && FirmwareDiskPresence.VersionPresentOnDisk(result.FirmwareDir, result.VersionRaw)
+                == FirmwareDiskPresence.VersionDiskState.Absent
             && PathCheckableHere(result, root);
 
         // Какие исполнения в этой версии реально собраны. Считается здесь, в фоне, и только когда у

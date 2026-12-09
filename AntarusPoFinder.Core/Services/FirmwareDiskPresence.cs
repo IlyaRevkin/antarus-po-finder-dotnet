@@ -12,17 +12,32 @@ namespace AntarusPoFinder.Core.Services;
 /// нельзя: это ровно жалоба «прошивка есть на диске, а поиск пишет, что её нет, и прячет».</summary>
 public static class FirmwareDiskPresence
 {
+    public enum VersionDiskState { Absent, Present, Inaccessible }
+    public readonly record struct VersionDirResolution(VersionDiskState State, string? Directory);
     /// <summary>True, если файлы версии реально есть на диске: либо прямо в <paramref name="firmwareDir"/>,
     /// либо в соседней папке того же контроллера, которая опознаётся как ТА ЖЕ сборка — по совпадению
     /// НОМЕРА версии (eq.sub.hw.sw) ИЛИ метки даты-времени сборки (yyyyMMdd_HHmm) в имени. Пустая
     /// строка/недоступная папка — false: присутствие мы не подтвердили (решение о показе принимает
     /// вызывающий по остальным признакам — локальной копии, доступности диска, «наш ли это корень»).</summary>
-    public static bool VersionPresentOnDisk(string? firmwareDir, string versionRaw)
+    public static VersionDiskState VersionPresentOnDisk(string? firmwareDir, string versionRaw)
     {
-        if (string.IsNullOrEmpty(firmwareDir)) return false;
-        if (HasFiles(firmwareDir)) return true;
+        return ResolveVersionDirState(firmwareDir, versionRaw).State;
+    }
+
+    public static VersionDirResolution ResolveVersionDirState(string? firmwareDir, string versionRaw)
+    {
+        if (string.IsNullOrEmpty(firmwareDir)) return new(VersionDiskState.Absent, null);
+        var exact = HasFiles(firmwareDir);
+        if (exact == FolderContent.Files) return new(VersionDiskState.Present, firmwareDir);
+        if (exact == FolderContent.Inaccessible) return new(VersionDiskState.Inaccessible, null);
         // Точной папки с файлами нет — но, может, её просто переименовали. Ищем соседа той же сборки.
-        return FindSiblingBuildDir(firmwareDir, versionRaw) is not null;
+        var sibling = FindSiblingBuildDir(firmwareDir, versionRaw);
+        return sibling.State switch
+        {
+            FolderContent.Files => new(VersionDiskState.Present, sibling.Directory),
+            FolderContent.Inaccessible => new(VersionDiskState.Inaccessible, null),
+            _ => new(VersionDiskState.Absent, null)
+        };
     }
 
     /// <summary>Реальная папка версии на диске — то, что надо ОТКРЫВАТЬ и КОПИРОВАТЬ, а не просто
@@ -38,8 +53,15 @@ public static class FirmwareDiskPresence
     public static string? ResolveVersionDir(string? firmwareDir, string versionRaw)
     {
         if (string.IsNullOrEmpty(firmwareDir)) return null;
+        // ⚠️ Здесь достаточно СУЩЕСТВОВАНИЯ точной папки, файлы внутри не обязательны — этим метод и
+        // отличается от VersionPresentOnDisk (см. комментарий выше). Считать пустую папку
+        // отсутствующей нельзя: именно сюда приходит раскладка папок версии, которой надо разложить
+        // ещё пустую версию по подпапкам, и открытие, которому пустую папку показать полезнее, чем
+        // соврать «не найдено». Через общее состояние это не проводится: там пустая папка —
+        // законное «отсутствует».
         if (Directory.Exists(firmwareDir)) return firmwareDir;
-        return FindSiblingBuildDir(firmwareDir, versionRaw);
+        var sibling = FindSiblingBuildDir(firmwareDir, versionRaw);
+        return sibling.State == FolderContent.Files ? sibling.Directory : null;
     }
 
     /// <summary>Сосед в папке контроллера (родителе папки версии), опознаваемый как ТА ЖЕ сборка — по
@@ -48,27 +70,49 @@ public static class FirmwareDiskPresence
     /// сборки. Совпадение по номеру ловит перезалив с другой датой (тот же eq.sub.hw.sw), по метке —
     /// правку hw/sw прямо на диске (номер в имени переписали, а дату-время — нет). Настоящее удаление
     /// не даёт ни того, ни другого: соседи — ДРУГИЕ сборки, с другим номером И другой датой.</summary>
-    private static string? FindSiblingBuildDir(string firmwareDir, string versionRaw)
+    private static (FolderContent State, string? Directory) FindSiblingBuildDir(string firmwareDir, string versionRaw)
     {
         var parent = Path.GetDirectoryName(firmwareDir);
-        if (string.IsNullOrEmpty(parent) || !Directory.Exists(parent)) return null;
+        if (string.IsNullOrEmpty(parent) || !Directory.Exists(parent)) return (FolderContent.Empty, null);
 
         var core = VersionCore(versionRaw);
         var stamp = VersionStamp(versionRaw);
-        if (core is null && stamp is null) return null;
+        if (core is null && stamp is null) return (FolderContent.Empty, null);
 
         try
         {
-            foreach (var dir in Directory.EnumerateDirectories(parent))
+            // ⚠️ Сначала отбор по ИМЕНИ, и только потом заглядывание внутрь. Порядок здесь не
+            // косметика: HasFiles рекурсивно обходит все подпапки, и если звать его до отбора,
+            // поиск переименованной версии перелопатит КАЖДУЮ соседнюю папку контроллера, включая
+            // заведомо чужие сборки. На сетевом диске с десятками версий это та самая задумчивость
+            // на ровном месте, от которой в этом коде уходили не раз.
+            var matches = Directory.EnumerateDirectories(parent)
+                .Select(dir =>
+                {
+                    var name = Path.GetFileName(dir);
+                    var sameNumber = core is not null && core == VersionCore(name);
+                    var sameBuild = stamp is not null && name.Contains(stamp, StringComparison.OrdinalIgnoreCase);
+                    return (dir, sameNumber, sameBuild);
+                })
+                .Where(x => x.sameNumber || x.sameBuild)
+                // Совпадение по МЕТКЕ сборки вперёд совпадения по номеру: метка уникальна для
+                // конкретной сборки, номер же повторяется у перезаливов. Дальше — по алфавиту, чтобы
+                // выбор не зависел от порядка, в котором файловая система отдала каталоги.
+                .OrderBy(x => x.sameBuild ? 0 : 1)
+                .ThenBy(x => x.dir, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var inaccessible = false;
+            foreach (var m in matches)
             {
-                var name = Path.GetFileName(dir);
-                var sameNumber = core is not null && core == VersionCore(name);
-                var sameBuild = stamp is not null && name.Contains(stamp, System.StringComparison.OrdinalIgnoreCase);
-                if ((sameNumber || sameBuild) && HasFiles(dir)) return dir;
+                var files = HasFiles(m.dir);
+                if (files == FolderContent.Files) return (FolderContent.Files, m.dir);
+                if (files == FolderContent.Inaccessible) inaccessible = true;
             }
+            return inaccessible ? (FolderContent.Inaccessible, null) : (FolderContent.Empty, null);
         }
-        catch { /* недоступная папка — соседа не подтверждаем, но и не отрицаем */ }
-        return null;
+        catch (IOException) { return (FolderContent.Inaccessible, null); }
+        catch (UnauthorizedAccessException) { return (FolderContent.Inaccessible, null); }
     }
 
     private static readonly Regex BuildStamp = new(@"\d{8}_\d{4,6}", RegexOptions.Compiled);
@@ -83,10 +127,32 @@ public static class FirmwareDiskPresence
         return m.Success ? m.Value : null;
     }
 
-    private static bool HasFiles(string dir)
+    internal enum FolderContent
     {
-        try { return Directory.Exists(dir) && Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Any(); }
-        catch { return false; }
+        Empty,
+        Files,
+        Inaccessible
+    }
+
+    internal static Func<string, FolderContent>? ContentProbeOverride { get; set; }
+
+    private static FolderContent HasFiles(string dir)
+    {
+        if (ContentProbeOverride is not null) return ContentProbeOverride(dir);
+        try
+        {
+            // Нет папки — это НЕ «недоступно», а «пусто»: точную папку версии чаще всего
+            // переименовали прямо на диске, и дальше по коду запускается поиск соседа той же
+            // сборки. Если бы несуществующая папка считалась недоступной, весь смысл класса
+            // (найти переименованную версию) пропадал бы — сосед не искался бы вовсе.
+            // Inaccessible остаётся только за настоящим отказом доступа — исключением ниже.
+            if (!Directory.Exists(dir)) return FolderContent.Empty;
+            return Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Any()
+                ? FolderContent.Files
+                : FolderContent.Empty;
+        }
+        catch (IOException) { return FolderContent.Inaccessible; }
+        catch (UnauthorizedAccessException) { return FolderContent.Inaccessible; }
     }
 
     /// <summary>Номер версии — первые четыре сегмента «eq.sub.hw.sw» строки версии или имени папки,
