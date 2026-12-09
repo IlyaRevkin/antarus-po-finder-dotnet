@@ -219,7 +219,7 @@ public partial class TicketsView : UserControl
     /// переключаться ей не на что.</summary>
     private readonly bool _fwBugsOnly;
 
-    private bool IsAdmin => _services.Cfg.CurrentRole() == "administrator";
+    private bool IsAdmin => Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole());
 
     private void ApplyScopeHint()
     {
@@ -233,7 +233,7 @@ public partial class TicketsView : UserControl
             }
             : _services.Cfg.CurrentRole() switch
             {
-                TicketVisibility.Administrator => "Жалобы и предложения по самой программе. Видны все, можно менять статус.",
+                _ when IsAdmin => "Жалобы и предложения по самой программе. Видны все, можно менять статус.",
                 _ => "Жалобы и предложения по самой программе. Видны только созданные вами на любом из компьютеров (по имени пользователя Windows).",
             };
     }

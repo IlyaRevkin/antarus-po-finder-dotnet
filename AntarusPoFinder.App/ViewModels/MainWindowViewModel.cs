@@ -408,7 +408,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             // секция закрыта.
             RecomputeSectionBadges();
 
-            if (CurrentRole == "administrator" && _lastModerationCount.HasValue && count > _lastModerationCount.Value)
+            if (Core.Services.AppSessions.IsAdmin(CurrentRole) && _lastModerationCount.HasValue && count > _lastModerationCount.Value)
                 ShowStatus($"Новая прошивка ожидает модерации (всего в очереди: {count})", 8000, NotificationCategory.FirmwareAndParams);
             _lastModerationCount = count;
         }
@@ -630,7 +630,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         try
         {
             var me = _services.CurrentUserName;
-            var isAdmin = CurrentRole == "administrator";
+            var isAdmin = Core.Services.AppSessions.IsAdmin(CurrentRole);
             var newest = _services.Db.GetTickets()
                 .Where(t => isAdmin || string.Equals(t.CreatedBy, me, StringComparison.OrdinalIgnoreCase))
                 .Select(t => t.UpdatedAt)
@@ -1900,7 +1900,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
     [RelayCommand]
     private async Task SendPendingChangesNow()
     {
-        if (CurrentRole != "administrator")
+        if (!Core.Services.AppSessions.IsAdmin(CurrentRole))
         {
             // Полный экспорт — привилегия администратора (см. PushCatalogChangeAsync ниже за тем же
             // объяснением), и правки справочника у остальных ролей по-прежнему ждут его экспорта.
@@ -2527,7 +2527,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
     {
         _configPushTimer?.Stop();
         _configPushTimer = null;
-        if (CurrentRole != "administrator") return;
+        if (!Core.Services.AppSessions.IsAdmin(CurrentRole)) return;
 
         var minutes = _services.Cfg.ConfigPushIntervalMin();
         if (minutes <= 0) return; // 0 = auto-push disabled — see footnote in NetworkSyncView
@@ -2593,7 +2593,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
 
         // Полный экспорт разрешён только администратору (см. SendPendingChangesNow) — остальным
         // ролям обещать отправку нельзя, у них правка так и останется локальной.
-        ShowStatus(CurrentRole == "administrator"
+        ShowStatus(Core.Services.AppSessions.IsAdmin(CurrentRole)
             ? $"{what}. Чтобы изменение увидели коллеги — «Отправить всё» на плашке сверху"
             : what, category: category);
     }

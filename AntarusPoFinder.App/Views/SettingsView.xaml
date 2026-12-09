@@ -356,19 +356,24 @@
                                 <TextBlock Text="ПАРОЛИ ДОСТУПА" Style="{StaticResource MutedText}" FontWeight="SemiBold" Margin="0,0,0,6"/>
                                 <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="160"/>
+                                        <ColumnDefinition Width="210"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto"/>
                                         <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
-                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Администратор:" VerticalAlignment="Center" Margin="0,0,8,8"/>
-                                    <PasswordBox Grid.Row="0" Grid.Column="1" x:Name="AdminPwdInput" Height="34" Margin="0,0,0,8"
+                                    <TextBlock Grid.Row="0" Grid.Column="0" x:Name="SuperAdminPwdLabel" Text="Супер-администратор:" VerticalAlignment="Center" Margin="0,0,8,8" Visibility="Collapsed"/>
+                                    <PasswordBox Grid.Row="0" Grid.Column="1" x:Name="SuperAdminPwdInput" Height="34" Margin="0,0,0,8" Visibility="Collapsed"
+                                                 LostFocus="Password_LostFocus" KeyDown="Password_KeyDown"
+                                                 ToolTip="Отдельный пароль супер-администратора. Сохраняется при уходе из поля или по Enter. Пустое поле ничего не меняет."/>
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Администратор:" VerticalAlignment="Center" Margin="0,0,8,8"/>
+                                    <PasswordBox Grid.Row="1" Grid.Column="1" x:Name="AdminPwdInput" Height="34" Margin="0,0,0,8"
                                                   LostFocus="Password_LostFocus" KeyDown="Password_KeyDown"
                                                   ToolTip="Новый пароль сохраняется, как только вы уйдёте из поля или нажмёте Enter. Пустое поле ничего не меняет."/>
-                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Программист:" VerticalAlignment="Center" Margin="0,0,8,8"/>
-                                    <PasswordBox Grid.Row="1" Grid.Column="1" x:Name="ProgPwdInput" Height="34" Margin="0,0,0,8"
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Программист:" VerticalAlignment="Center" Margin="0,0,8,8"/>
+                                    <PasswordBox Grid.Row="2" Grid.Column="1" x:Name="ProgPwdInput" Height="34" Margin="0,0,0,8"
                                                   LostFocus="Password_LostFocus" KeyDown="Password_KeyDown"
                                                   ToolTip="Новый пароль сохраняется, как только вы уйдёте из поля или нажмёте Enter. Убрать пароль совсем — кнопкой ниже."/>
                                 </Grid>
@@ -1381,22 +1386,27 @@
                                         <RowDefinition Height="Auto"/>
                                         <RowDefinition Height="Auto"/>
                                         <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
                                     <TextBlock Grid.Row="0" Grid.Column="0" Text="Домен:" VerticalAlignment="Center" Margin="0,0,8,8"/>
                                     <TextBox Grid.Row="0" Grid.Column="1" x:Name="AdDomainInput" Height="34" Margin="0,0,0,8" ToolTip="напр. Elita"
                                              LostFocus="AdSettings_LostFocus" KeyDown="AdSettings_KeyDown"/>
-                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Группа администратора:" VerticalAlignment="Center" Margin="0,0,8,8"/>
-                                    <TextBox Grid.Row="1" Grid.Column="1" x:Name="AdGroupAdminInput" Height="34" Margin="0,0,0,8"
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Группа супер-администратора:" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,8"/>
+                                    <TextBox Grid.Row="1" Grid.Column="1" x:Name="AdGroupSuperAdminInput" Height="34" Margin="0,0,0,8"
+                                             ToolTip="Группа AD/Keycloak, дающая роль супер-администратора. Имеет приоритет над остальными группами. Пусто — группа не используется."
+                                             LostFocus="AdSettings_LostFocus" KeyDown="AdSettings_KeyDown"/>
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Группа администратора:" VerticalAlignment="Center" Margin="0,0,8,8"/>
+                                    <TextBox Grid.Row="2" Grid.Column="1" x:Name="AdGroupAdminInput" Height="34" Margin="0,0,0,8"
                                              ToolTip="Группа AD, дающая роль администратора — напр. AntarusAdmins. Пусто — группа для этой роли не используется, такой вход попадает в список «Пользователи»."
                                              LostFocus="AdSettings_LostFocus" KeyDown="AdSettings_KeyDown"/>
-                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Группа программиста:" VerticalAlignment="Center" Margin="0,0,8,8"/>
-                                    <TextBox Grid.Row="2" Grid.Column="1" x:Name="AdGroupProgInput" Height="34" Margin="0,0,0,8"
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Группа программиста:" VerticalAlignment="Center" Margin="0,0,8,8"/>
+                                    <TextBox Grid.Row="3" Grid.Column="1" x:Name="AdGroupProgInput" Height="34" Margin="0,0,0,8"
                                              LostFocus="AdSettings_LostFocus" KeyDown="AdSettings_KeyDown"/>
-                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Группа наладчика:" VerticalAlignment="Center" Margin="0,0,8,8"/>
-                                    <TextBox Grid.Row="3" Grid.Column="1" x:Name="AdGroupNaladchikInput" Height="34" Margin="0,0,0,8"
+                                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Группа наладчика:" VerticalAlignment="Center" Margin="0,0,8,8"/>
+                                    <TextBox Grid.Row="4" Grid.Column="1" x:Name="AdGroupNaladchikInput" Height="34" Margin="0,0,0,8"
                                              LostFocus="AdSettings_LostFocus" KeyDown="AdSettings_KeyDown"/>
-                                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Адрес веб-проверки:" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                    <TextBox Grid.Row="4" Grid.Column="1" x:Name="AdHttpUrlInput" Height="34"
+                                    <TextBlock Grid.Row="5" Grid.Column="0" Text="Адрес веб-проверки:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <TextBox Grid.Row="5" Grid.Column="1" x:Name="AdHttpUrlInput" Height="34"
                                              LostFocus="AdSettings_LostFocus" KeyDown="AdSettings_KeyDown"
                                              ToolTip="Напр. https://disk.antarus.su/cloud — нужен способам «веб-проверка» и «домен, при недоступности — веб-проверка». Пусто — веб-проверка не сработает. Логин/пароль уходят как введены, через Negotiate/NTLM."/>
                                 </Grid>

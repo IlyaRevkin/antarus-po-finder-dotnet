@@ -161,6 +161,7 @@ public partial class RoleSwitchDialog : Window
         var password = PasswordInput.Password;
         string? error = selected.RoleId switch
         {
+            "superadmin" when !_cfg.VerifySuperAdminPassword(password) => "Неверный пароль супер-администратора.",
             "administrator" when !_cfg.VerifyAdminPassword(password) => "Неверный пароль администратора.",
             "programmer" when !_cfg.VerifyProgrammerPassword(password) => "Неверный пароль программиста.",
             _ => null,

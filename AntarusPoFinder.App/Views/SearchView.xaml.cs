@@ -757,7 +757,7 @@ public partial class SearchView : UserControl
         _foundFiltered = !filters.IsEmpty;
         UpdateFoundLabel();
         _subtypesById = _services.Db.GetAllEquipmentSubtypes().Where(s => s.Id is not null).ToDictionary(s => s.Id!.Value);
-        var canEditTags = _services.Cfg.CurrentRole() is "administrator";
+        var canEditTags = Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole());
         var autoSync = _services.Cfg.SearchAutoSync();
         // Доступность Automation-компонента считаем один раз на выдачу. Саму кнопку не скрываем при
         // его отсутствии: по нажатию оператор получит точную причину, а не молчаливое исчезновение.
@@ -1308,7 +1308,7 @@ public partial class SearchView : UserControl
         }
 
         StatusLabel.Text = $"Найдено: {files.Count}";
-        var canEditTags = _services.Cfg.CurrentRole() is "administrator";
+        var canEditTags = Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole());
         foreach (var file in files)
             ResultsPanel.Children.Add(MakeParamFileCard(file, canEditTags));
 

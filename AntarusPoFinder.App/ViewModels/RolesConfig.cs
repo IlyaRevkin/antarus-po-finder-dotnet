@@ -71,6 +71,7 @@ public static class RolesConfig
         ["naladchik"] = ["search", "inspection", "newversions", "params", "settings", "network", "tickets", "mobile"],
         ["programmer"] = ["search", "upload", "params", "settings", "network", "hosting", "tickets", "fwbugs"],
         ["administrator"] = ["search", "inspection", "newversions", "upload", "params", "settings", "network", "hosting", "tickets", "fwbugs", "mobile"],
+        ["superadmin"] = ["search", "inspection", "newversions", "upload", "params", "settings", "network", "hosting", "tickets", "fwbugs", "mobile"],
     };
 
     public static readonly (string RoleId, string Label)[] Roles =
@@ -78,7 +79,17 @@ public static class RolesConfig
         ("naladchik", "Наладчик"),
         ("programmer", "Программист"),
         ("administrator", "Администратор"),
+        ("superadmin", "Супер-администратор"),
     ];
+
+    /// <summary>Администратор по-прежнему управляет всеми прежними ролями. Высшую роль
+    /// назначает, понижает или удаляет только супер-администратор.</summary>
+    public static bool CanManageUser(string? actorRole, string userRole) =>
+        Core.Services.AppSessions.IsAdmin(actorRole) &&
+        (Core.Services.AppSessions.IsSuperAdmin(actorRole) || !Core.Services.AppSessions.IsSuperAdmin(userRole));
+
+    public static bool CanAssignUserRole(string? actorRole, string currentRole, string newRole) =>
+        CanManageUser(actorRole, currentRole) && CanManageUser(actorRole, newRole);
 
     public static string RoleLabel(string roleId)
     {

@@ -1033,7 +1033,7 @@ public partial class HostingView : UserControl
     /// <summary>Удаление из общего хранилища — то же самое, что чистка общего диска: это чужая работа,
     /// а не своя машина. Поэтому кнопка администраторская, как и «Чистка диска» в настройках.
     /// Программист, которому страница доступна, смотреть и открывать может, удалять — нет.</summary>
-    private bool IsAdministrator => _services.Cfg.CurrentRole() == "administrator";
+    private bool IsAdministrator => Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole());
 
     private void FilesStop_Click(object sender, RoutedEventArgs e) => _filesCancel?.Cancel();
 

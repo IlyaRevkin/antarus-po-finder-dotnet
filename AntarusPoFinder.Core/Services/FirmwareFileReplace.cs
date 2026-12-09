@@ -65,7 +65,7 @@ public static class FirmwareFileReplace
     /// Программисту НЕ даём намеренно, хотя прошивки заливает он: у него для исправленной сборки
     /// есть обычный путь — загрузить её версией. Замена молча меняет содержимое уже выданного
     /// номера, и чем меньше людей могут это сделать, тем лучше.</summary>
-    public static bool CanReplace(string? role) => role is "administrator" or "naladchik";
+    public static bool CanReplace(string? role) => AppSessions.IsAdmin(role) || role == "naladchik";
 
     /// <summary>Что именно будет сделано — БЕЗ единой записи на диск. Нужен и окну подтверждения
     /// («что на что меняем и куда ляжет прежний»), и самой замене: считать пути дважды нельзя,

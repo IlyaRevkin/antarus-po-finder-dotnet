@@ -35,7 +35,7 @@ public partial class NetworkSyncView : UserControl
     /// whatever happened since the page was last visited, not just its own construction time.</summary>
     public void RefreshIfActive()
     {
-        PushSection.Visibility = _services.Cfg.CurrentRole() == "administrator" ? Visibility.Visible : Visibility.Collapsed;
+        PushSection.Visibility = Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole()) ? Visibility.Visible : Visibility.Collapsed;
         ShowHostingPointer();
 
         var lastSync = _services.Cfg.ConfigLastSyncedAt();
@@ -468,7 +468,7 @@ public partial class NetworkSyncView : UserControl
     private void LoadBackupSection()
     {
         BackupSection.Visibility =
-            AppIdentity.IsBeta && _services.Cfg.CurrentRole() == "administrator"
+            AppIdentity.IsBeta && Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole())
                 ? Visibility.Visible
                 : Visibility.Collapsed;
         if (BackupSection.Visibility != Visibility.Visible) return;

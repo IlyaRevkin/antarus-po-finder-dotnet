@@ -253,6 +253,7 @@ public static class TicketExportService
     private static string RoleLabel(string role) => role switch
     {
         "administrator" => "администратор",
+        "superadmin" => "Супер-администратор",
         "programmer" => "программист",
         "naladchik" => "наладчик",
         "" => "роль не указана",

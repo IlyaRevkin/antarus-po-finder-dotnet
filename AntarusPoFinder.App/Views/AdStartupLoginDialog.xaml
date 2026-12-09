@@ -1,7 +1,7 @@
 <Window x:Class="AntarusPoFinder.App.Views.AdStartupLoginDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Icon="/Assets/icon.ico"
+        Icon="/AntarusPoFinder.App;component/Assets/icon.ico"
         Title="Вход в Antarus ПО Finder" Width="380" SizeToContent="Height"
         Background="{DynamicResource BgBrush}"
         WindowStartupLocation="CenterScreen" ResizeMode="NoResize">
@@ -104,11 +104,14 @@
                IsOpen="{Binding IsChecked, ElementName=EscapeInfoToggle, Mode=TwoWay}" StaysOpen="False">
             <Border Style="{StaticResource InfoPopupCard}">
                 <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap"
-                           Text="Домен недоступен или AD ещё не настроен? Паролем администратора можно войти без AD — например, чтобы затем в Настройки → Пользователи назначить нужную AD-учётку администратором. Такой вход не запоминается — при следующем запуске снова потребуется войти по AD или этим же паролем."/>
+                           Text="Домен недоступен или AD ещё не настроен? Введите отдельный пароль нужной роли: администратора или супер-администратора. Супер-администратор имеет полные права и может назначать эту роль другим в Настройки → Пользователи. Пароли меняются в Настройки → Общие → Пароли доступа. Такой вход не запоминается — при следующем запуске снова потребуется войти."/>
             </Border>
         </Popup>
         <PasswordBox x:Name="AdminEscapePasswordInput" Margin="0,0,0,8"
-                     ToolTip="Пароль администратора приложения (Настройки → Пользователи)"/>
+                     ToolTip="Пароль администратора приложения (Настройки → Общие → Пароли доступа)"/>
         <Button Content="Войти как администратор" HorizontalAlignment="Right" Click="AdminEscape_Click"/>
+        <PasswordBox x:Name="SuperAdminEscapePasswordInput" Margin="0,12,0,8"
+                     ToolTip="Отдельный пароль супер-администратора (Настройки → Общие → Пароли доступа)"/>
+        <Button Content="Войти как супер-администратор" HorizontalAlignment="Right" Click="SuperAdminEscape_Click"/>
     </StackPanel>
 </Window>

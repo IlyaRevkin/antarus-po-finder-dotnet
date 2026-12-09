@@ -312,6 +312,20 @@ public partial class AdStartupLoginDialog : Window
         DialogResult = true;
     }
 
+    /// <summary>Отдельный аварийный вход высшей ролью, без AD и без запоминания входа.</summary>
+    private void SuperAdminEscape_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_cfg.VerifySuperAdminPassword(SuperAdminEscapePasswordInput.Password))
+        {
+            ShowError("Неверный пароль супер-администратора.");
+            return;
+        }
+
+        _cfg.SetRole(AppSessions.SuperAdminRole);
+        SelectedRole = AppSessions.SuperAdminRole;
+        DialogResult = true;
+    }
+
     /// <summary>Диагностика прямо из окна входа — до главного окна, где живут Настройки, здесь ещё
     /// не дошли. Показывает, что именно недоступно (диск, домен/сервер входа, источник обновлений),
     /// и даёт скопировать результат.</summary>

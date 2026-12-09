@@ -139,7 +139,7 @@ public class AppSessionsTests
     }
 
     [Fact]
-    public void Администратор_ВидитВсе()
+    public void СуперАдминистратор_ВидитВсе()
     {
         var all = new[]
         {
@@ -147,7 +147,7 @@ public class AppSessionsTests
             Session(id: "b", login: "petrov"),
         };
 
-        Assert.Equal(2, AppSessions.Visible(all, "administrator", "revkin.i").Count);
+        Assert.Equal(2, AppSessions.Visible(all, "superadmin", "revkin.i").Count);
     }
 
     /// <summary>Логин приезжает и нормализованным (AD), и как имя учётки Windows — «Naladka3» и
@@ -173,16 +173,17 @@ public class AppSessionsTests
     // ── Право завершать ────────────────────────────────────────────────────
 
     [Fact]
-    public void ЗавершатьМожетТолькоАдминистратор()
+    public void ЗавершатьМожетТолькоСуперАдминистратор()
     {
         var now = DateTime.Now;
         var s = Session(id: "b", login: "petrov", beat: now);
 
         Assert.False(AppSessions.CanTerminate("naladchik", s, "my-session", now));
         Assert.False(AppSessions.CanTerminate("programmer", s, "my-session", now));
-        Assert.Contains("только администратор", AppSessions.TerminationRefusal("naladchik", s, "my-session", now));
+        Assert.Contains("только супер-администратор", AppSessions.TerminationRefusal("naladchik", s, "my-session", now));
 
-        Assert.True(AppSessions.CanTerminate("administrator", s, "my-session", now));
+        Assert.False(AppSessions.CanTerminate("administrator", s, "my-session", now));
+        Assert.True(AppSessions.CanTerminate("superadmin", s, "my-session", now));
     }
 
     [Fact]
@@ -191,7 +192,7 @@ public class AppSessionsTests
         var now = DateTime.Now;
         var s = Session(id: "mine", beat: now);
 
-        var refusal = AppSessions.TerminationRefusal("administrator", s, "mine", now);
+        var refusal = AppSessions.TerminationRefusal("superadmin", s, "mine", now);
 
         Assert.NotNull(refusal);
         Assert.Contains("ваш собственный", refusal);
@@ -205,7 +206,7 @@ public class AppSessionsTests
         var now = DateTime.Now;
         var s = Session(id: "b", login: "petrov", beat: now - AppSessions.StaleAfter - TimeSpan.FromMinutes(1));
 
-        Assert.Contains("не отвечает", AppSessions.TerminationRefusal("administrator", s, "mine", now));
+        Assert.Contains("не отвечает", AppSessions.TerminationRefusal("superadmin", s, "mine", now));
     }
 
     [Fact]
@@ -214,7 +215,7 @@ public class AppSessionsTests
         var now = DateTime.Now;
         var s = Session(id: "b", login: "petrov", beat: now, endedAt: Stamp(now.AddMinutes(-1)), endedBy: "revkin.i");
 
-        Assert.Contains("уже помечен", AppSessions.TerminationRefusal("administrator", s, "mine", now));
+        Assert.Contains("уже помечен", AppSessions.TerminationRefusal("superadmin", s, "mine", now));
     }
 
     // ── Выход ждёт долгую операцию ─────────────────────────────────────────

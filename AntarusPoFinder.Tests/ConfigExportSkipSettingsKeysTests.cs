@@ -43,6 +43,7 @@ public class ConfigExportSkipSettingsKeysTests
         // Populate the two password keys with obviously-identifiable values, so a leak here would
         // also be easy to spot by eye in a failing assert, not just via the general key sweep below.
         cfg.SetAdminPassword("SuperSecretAdminPass123");
+        cfg.SetSuperAdminPassword("SeparateSuperAdminPass789");
         cfg.SetProgrammerPassword("SuperSecretProgrammerPass456");
 
         ConfigSyncService.Export(services, root.Path, "test.profile");
@@ -76,6 +77,7 @@ public class ConfigExportSkipSettingsKeysTests
         var services = new AppServices(db, cfg, hier) { CurrentAdLogin = "test.profile" };
 
         cfg.SetAdminPassword("SuperSecretAdminPass123");
+        cfg.SetSuperAdminPassword("SeparateSuperAdminPass789");
         cfg.SetProgrammerPassword("SuperSecretProgrammerPass456");
 
         ConfigSyncService.Export(services, root.Path, "test.profile");
@@ -84,6 +86,8 @@ public class ConfigExportSkipSettingsKeysTests
         var json = ConfigFileCrypto.TryDecrypt(bytes)!;
 
         Assert.DoesNotContain("admin_password", json);
+        Assert.DoesNotContain("superadmin_password", json);
+        Assert.DoesNotContain("SeparateSuperAdminPass789", json);
         Assert.DoesNotContain("programmer_password", json);
         Assert.DoesNotContain("SuperSecretAdminPass123", json);
         Assert.DoesNotContain("SuperSecretProgrammerPass456", json);

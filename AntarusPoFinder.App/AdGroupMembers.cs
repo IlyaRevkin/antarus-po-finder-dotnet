@@ -11,7 +11,7 @@ namespace AntarusPoFinder.App;
 /// «Обновить из домена» и увидевший пустой результат, обязан понимать, что именно не вышло —
 /// группа не настроена, такой группы нет в домене, или прав не хватило. Молчаливое «ничего не
 /// изменилось» — ровно та беда, из-за которой он второй раз спрашивает, почему список неверный.</summary>
-/// <param name="Role">Роль приложения, за которую отвечает группа (administrator/programmer/naladchik).</param>
+/// <param name="Role">Роль приложения, за которую отвечает группа (superadmin/administrator/programmer/naladchik).</param>
 /// <param name="GroupName">Что записано в настройке ad_group_&lt;role&gt;.</param>
 /// <param name="Configured">Настройка вообще заполнена.</param>
 /// <param name="Ok">Группа найдена и её состав прочитан.</param>

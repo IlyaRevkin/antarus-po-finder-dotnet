@@ -4,7 +4,7 @@ using System.Linq;
 namespace AntarusPoFinder.Core.Services;
 
 /// <summary>Роль приложения по списку групп пользователя, пришедшему из токена корпоративного входа
-/// (<see cref="OidcIdentityProvider"/>). Настройки те же самые, что у AD-входа — ad_group_administrator
+/// (<see cref="OidcIdentityProvider"/>). Настройки те же самые, что у AD-входа — ad_group_superadmin / ad_group_administrator
 /// / ad_group_programmer / ad_group_naladchik: заводить второй набор полей ради того же вопроса «какая
 /// группа означает какую роль» смысла нет, а с федерацией AD в Keycloak это буквально те же группы.
 ///
@@ -24,7 +24,7 @@ namespace AntarusPoFinder.Core.Services;
 public static class RoleFromGroups
 {
     /// <summary>Роли от самой привилегированной к самой обычной — порядок разбора.</summary>
-    public static readonly string[] RolesHighestFirst = { "administrator", "programmer", "naladchik" };
+    public static readonly string[] RolesHighestFirst = { "superadmin", "administrator", "programmer", "naladchik" };
 
     public static string? Detect(ConfigService cfg, IEnumerable<string>? groups)
     {

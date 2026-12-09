@@ -31,6 +31,7 @@ public class LoginPolicySyncTests
         m.CfgA.Set("ad_domain", "КорпДомен");
         m.CfgA.SetAdHttpUrl("https://corp.example/cloud");
         m.CfgA.Set("ad_group_administrator", "ПО Finder Админы");
+        m.CfgA.Set("ad_group_superadmin", "ПО Finder Суперадмины");
         m.CfgA.Set("ad_group_programmer", "ПО Finder Программисты");
         m.CfgA.Set("ad_group_naladchik", "ПО Finder Наладчики");
         m.CfgA.SetOidcAuthority("https://sso.antarus.su/realms/antarus");
@@ -51,6 +52,7 @@ public class LoginPolicySyncTests
         Assert.Equal("КорпДомен", (string?)payload["ad_domain"]);
         Assert.Equal("https://corp.example/cloud", (string?)payload["ad_http_url"]);
         Assert.Equal("ПО Finder Админы", (string?)payload["ad_group_administrator"]);
+        Assert.Equal("ПО Finder Суперадмины", (string?)payload["ad_group_superadmin"]);
         Assert.Equal("ПО Finder Программисты", (string?)payload["ad_group_programmer"]);
         Assert.Equal("ПО Finder Наладчики", (string?)payload["ad_group_naladchik"]);
         Assert.Equal("https://sso.antarus.su/realms/antarus", (string?)payload["oidc_authority"]);
@@ -71,6 +73,7 @@ public class LoginPolicySyncTests
         Assert.Equal("КорпДомен", m.CfgB.Get("ad_domain"));
         Assert.Equal("https://corp.example/cloud", m.CfgB.AdHttpUrl());
         Assert.Equal("ПО Finder Админы", m.CfgB.Get("ad_group_administrator"));
+        Assert.Equal("ПО Finder Суперадмины", m.CfgB.Get("ad_group_superadmin"));
         Assert.Equal("https://sso.antarus.su/realms/antarus", m.CfgB.OidcAuthority());
         Assert.Equal("po-finder", m.CfgB.OidcClientId());
         Assert.True(m.CfgB.OidcConfigured());
@@ -93,6 +96,7 @@ public class LoginPolicySyncTests
         Assert.DoesNotContain("ad_domain", skipped);
         Assert.DoesNotContain("ad_http_url", skipped);
         Assert.DoesNotContain("ad_group_administrator", skipped);
+        Assert.DoesNotContain("ad_group_superadmin", skipped);
         Assert.DoesNotContain("ad_group_programmer", skipped);
         Assert.DoesNotContain("ad_group_naladchik", skipped);
         Assert.DoesNotContain("oidc_authority", skipped);

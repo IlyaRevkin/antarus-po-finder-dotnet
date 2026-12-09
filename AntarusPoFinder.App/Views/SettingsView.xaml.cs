@@ -581,7 +581,7 @@ public partial class SettingsView : UserControl
 
     private void Tab_Click(object sender, RoutedEventArgs e)
     {
-        if (sender == TabBtnRemoteAccess && !Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole()))
+        if (sender == TabBtnRemoteAccess && !Core.Services.AppSessions.IsSuperAdmin(_services.Cfg.CurrentRole()))
             return;
 
         foreach (var btn in AllTabButtons())
@@ -648,7 +648,8 @@ public partial class SettingsView : UserControl
     /// <summary>Naladchik/programmer now have access to Настройки at all (previously administrator-
     /// only), but with a narrowed set of tabs and, within "Общие", a narrowed set of fields — see the
     /// XAML comment next to AdminRoleAndPasswordsSection (role switch/passwords/full AD config) for
-    /// exactly what's admin-only and why. Administrator keeps seeing everything, unchanged. Called once from Loaded (this
+    /// exactly what's admin-only and why. Sessions and remote access require superadmin; other
+    /// administrative permissions are shared by both admin roles. Called once from Loaded (this
     /// view is created fresh the first time its role can already see it) AND from
     /// MainWindowViewModel.ApplyRole every time the role changes while this page instance is already
     /// alive in the page cache — switching e.g. administrator -> naladchik mid-session must hide
@@ -656,9 +657,13 @@ public partial class SettingsView : UserControl
     public void ApplyRoleVisibility()
     {
         var role = _services.Cfg.CurrentRole();
-        var isAdmin = role == "administrator";
+        var isAdmin = Core.Services.AppSessions.IsAdmin(role);
 
         AdminRoleAndPasswordsSection.Visibility = isAdmin ? Visibility.Visible : Visibility.Collapsed;
+        var superAdminVisibility = Core.Services.AppSessions.IsSuperAdmin(role) ? Visibility.Visible : Visibility.Collapsed;
+        SuperAdminPwdLabel.Visibility = superAdminVisibility;
+        SuperAdminPwdInput.Visibility = superAdminVisibility;
+        if (superAdminVisibility != Visibility.Visible) SuperAdminPwdInput.Clear();
         // Общая папка обновлений пишется в общий конфиг и уезжает на все машины — задавать её может
         // только администратор. Локальное поле выше остаётся доступно всем: это настройка своей машины.
         SharedUpdatePathSection.Visibility = isAdmin ? Visibility.Visible : Visibility.Collapsed;
@@ -676,7 +681,7 @@ public partial class SettingsView : UserControl
         // надёжнее, чем прятать вход, — спрятанный вход пришлось бы повторять в каждом новом месте,
         // откуда на страницу можно попасть.
         TabBtnSessions.Visibility = Visibility.Visible;
-        var remoteAccessAllowed = Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole());
+        var remoteAccessAllowed = Core.Services.AppSessions.IsSuperAdmin(_services.Cfg.CurrentRole());
         TabBtnRemoteAccess.Visibility = remoteAccessAllowed ? Visibility.Visible : Visibility.Collapsed;
         if (!remoteAccessAllowed)
         {
@@ -685,7 +690,7 @@ public partial class SettingsView : UserControl
             RemoteAccessStatusText.Text = "";
             ConnectRemoteBtn.IsEnabled = false;
         }
-        EndSessionBtn.Visibility = isAdmin ? Visibility.Visible : Visibility.Collapsed;
+        EndSessionBtn.Visibility = Core.Services.AppSessions.IsSuperAdmin(role) ? Visibility.Visible : Visibility.Collapsed;
         TabBtnUsers.Visibility = isAdmin ? Visibility.Visible : Visibility.Collapsed;
         // «Чистка диска» переименовывает, переносит и безвозвратно удаляет файлы на общем диске, то
         // есть чужую работу. Была единственной администраторской СТРАНИЦЕЙ (RolesConfig.RoleAccess) —
@@ -750,6 +755,8 @@ public partial class SettingsView : UserControl
         // вызова наладчик, открывший Настройки и затем ставший администратором, видел вкладку
         // «Прошивки» вообще без этих трёх кнопок, пока не нажмёт «Обновить».
         UpdateRollbackAccess();
+        UpdateUserRoleChoices();
+        if (SessionsTab.Visibility == Visibility.Visible) LoadSessionsTab();
 
         // Боковой список пересобирается ПОСЛЕ правки видимости: заголовки групп считаются по тому,
         // что роли видно, а роль меняют и на лету (MainWindowViewModel зовёт этот метод у уже
@@ -1347,6 +1354,7 @@ public partial class SettingsView : UserControl
         // пароль». Именно поэтому SavePassword ниже игнорирует пустое поле («не трогать»), а убрать
         // пароль программиста можно только явной кнопкой (см. ClearProgrammerPassword_Click).
         AdminPwdInput.Password = "";
+        SuperAdminPwdInput.Password = "";
         ProgPwdInput.Password = "";
 
         // Поля AD (домен, группы, адрес веб-проверки, «требовать вход», срок) заполняются не здесь, а
@@ -2141,6 +2149,7 @@ public partial class SettingsView : UserControl
             AdDomainInput.Text = _services.Cfg.Get("ad_domain");
             ShowDetectedDomain();
             AdGroupAdminInput.Text = _services.Cfg.Get("ad_group_administrator");
+            AdGroupSuperAdminInput.Text = _services.Cfg.Get("ad_group_superadmin");
             AdGroupProgInput.Text = _services.Cfg.Get("ad_group_programmer");
             AdGroupNaladchikInput.Text = _services.Cfg.Get("ad_group_naladchik");
             AdHttpUrlInput.Text = _services.Cfg.AdHttpUrl();
@@ -2883,7 +2892,7 @@ public partial class SettingsView : UserControl
     /// роль с доступом и к Настройкам, и к Загрузке).</summary>
     private void UpdateRollbackAccess()
     {
-        var visible = _services.Cfg.CurrentRole() == "administrator" ? Visibility.Visible : Visibility.Collapsed;
+        var visible = Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole()) ? Visibility.Visible : Visibility.Collapsed;
         RollbackFirmwareBtn.Visibility = visible;
         SetCurrentFirmwareBtn.Visibility = visible;
         UnrollbackFirmwareBtn.Visibility = visible;
@@ -2910,6 +2919,16 @@ public partial class SettingsView : UserControl
     private void SavePassword(PasswordBox? box)
     {
         if (box is null || box.Password.Length == 0) return;
+        if (!Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole())) return;
+
+        if (box == SuperAdminPwdInput)
+        {
+            if (!Core.Services.AppSessions.IsSuperAdmin(_services.Cfg.CurrentRole())) return;
+            _services.Cfg.SetSuperAdminPassword(box.Password);
+            _host.ShowStatus("Пароль супер-администратора сохранён");
+            box.Clear();
+            return;
+        }
 
         if (ReferenceEquals(box, AdminPwdInput))
         {
@@ -2994,6 +3013,7 @@ public partial class SettingsView : UserControl
 
         SaveKey("ad_domain", AdDomainInput.Text, "домен");
         SaveKey("ad_group_administrator", AdGroupAdminInput.Text, "группа администратора");
+        SaveKey("ad_group_superadmin", AdGroupSuperAdminInput.Text, "группа супер-администратора");
         SaveKey("ad_group_programmer", AdGroupProgInput.Text, "группа программиста");
         SaveKey("ad_group_naladchik", AdGroupNaladchikInput.Text, "группа наладчика");
 
@@ -3077,7 +3097,14 @@ public partial class SettingsView : UserControl
         // Ответ на «к какому домену отношусь я» — прямо над таблицей, без единого вопроса человеку.
         UsersMachineDomainText.Text = MachineDomain.Hint(MachineDomainProbe.Current(), _services.Cfg.Get("ad_domain"));
 
-        UserRoleCombo.ItemsSource = RolesConfig.Roles.Select(r => new RoleOption(r.RoleId, r.Label)).ToList();
+        UpdateUserRoleChoices();
+    }
+
+    private void UpdateUserRoleChoices()
+    {
+        UserRoleCombo.ItemsSource = RolesConfig.Roles
+            .Where(r => RolesConfig.CanManageUser(_services.Cfg.CurrentRole(), r.RoleId))
+            .Select(r => new RoleOption(r.RoleId, r.Label)).ToList();
         UserRoleCombo.SelectedValuePath = "RoleId";
     }
 
@@ -3244,6 +3271,12 @@ public partial class SettingsView : UserControl
             return;
         }
 
+        if (!RolesConfig.CanAssignUserRole(_services.Cfg.CurrentRole(), row.Record.Role, selected.RoleId))
+        {
+            _host.ShowStatus("Назначать или изменять роль супер-администратора может только супер-администратор.");
+            return;
+        }
+
         _services.Db.SetAppUserRole(row.Record.Id!.Value, selected.RoleId);
         LoadUsersTab();
         _host.ShowStatus($"Роль «{row.AdLogin}» изменена на «{selected.Label}»");
@@ -3254,6 +3287,12 @@ public partial class SettingsView : UserControl
         if (UsersGrid.SelectedItem is not UserRow row)
         {
             AppMessageBox.Show("Выберите пользователя в таблице.", "Пользователи", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        if (!RolesConfig.CanManageUser(_services.Cfg.CurrentRole(), row.Record.Role))
+        {
+            _host.ShowStatus("Удалять супер-администратора может только супер-администратор.");
             return;
         }
 
@@ -4653,15 +4692,15 @@ public partial class SettingsView : UserControl
     private void LoadSessionsTab()
     {
         var role = _services.Cfg.CurrentRole();
-        var isAdmin = Core.Services.AppSessions.IsAdmin(role);
+        var isSuperAdmin = Core.Services.AppSessions.IsSuperAdmin(role);
 
-        SessionsHintText.Text = isAdmin
+        SessionsHintText.Text = isSuperAdmin
             ? "Все запущенные копии программы: кто, с какой машины и под какой версией работает. " +
               "Сеанс можно завершить — программа на той машине выйдет сама при ближайшей проверке. " +
               "Если там идёт заливка в ПЛК или другая долгая операция, выход подождёт её окончания: " +
               "оборвать её значит оставить контроллер без рабочей прошивки."
             : "Ваши сеансы работы: где вы сейчас залогинены и когда программа последний раз подавала " +
-              "признаки жизни. Чужие сеансы и завершение доступны администратору.";
+              "признаки жизни. Чужие сеансы и завершение доступны супер-администратору.";
 
         _sessionsData = Core.Services.AppSessions.Visible(
             _services.Db.GetSessions(), role, _services.CurrentUserName);
@@ -4850,7 +4889,7 @@ public partial class SettingsView : UserControl
         // Видимость ставится ДО проверки выбора: без выбранной строки метод выходит раньше, и
         // кнопки оставались бы на экране. Роль здесь на тех же правах, что и у кнопок отката
         // (UpdateRollbackAccess): правка состояния прошивки — дело администратора.
-        var allowed = _services.Cfg.CurrentRole() == "administrator";
+        var allowed = Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole());
         DisableFirmwareBtn.Visibility = allowed ? Visibility.Visible : Visibility.Collapsed;
         KeepOnlyFirmwareBtn.Visibility = allowed ? Visibility.Visible : Visibility.Collapsed;
 
@@ -5685,7 +5724,7 @@ public partial class SettingsView : UserControl
 
     private void RefreshRemoteAccessState()
     {
-        if (!Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole())) return;
+        if (!Core.Services.AppSessions.IsSuperAdmin(_services.Cfg.CurrentRole())) return;
 
         var hasTarget = _services.Cfg.HasRemoteTarget();
         ConnectRemoteBtn.IsEnabled = hasTarget;
@@ -5707,7 +5746,7 @@ public partial class SettingsView : UserControl
 
     private void RemoteAccess_DragOver(object sender, DragEventArgs e)
     {
-        e.Effects = Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole()) &&
+        e.Effects = Core.Services.AppSessions.IsSuperAdmin(_services.Cfg.CurrentRole()) &&
                     e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
@@ -5721,7 +5760,7 @@ public partial class SettingsView : UserControl
 
     private void PickRemoteAccessFile()
     {
-        if (!Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole())) return;
+        if (!Core.Services.AppSessions.IsSuperAdmin(_services.Cfg.CurrentRole())) return;
 
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
@@ -5735,7 +5774,7 @@ public partial class SettingsView : UserControl
     /// паролем и ключом не попадает ни в сообщения об исключениях, ни в журнал.</summary>
     private void ApplyRemoteAccessFile(string path)
     {
-        if (!Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole())) return;
+        if (!Core.Services.AppSessions.IsSuperAdmin(_services.Cfg.CurrentRole())) return;
 
         string content;
         try
@@ -5790,7 +5829,7 @@ public partial class SettingsView : UserControl
 
     private void ConnectRemote_Click(object sender, RoutedEventArgs e)
     {
-        if (!Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole())) return;
+        if (!Core.Services.AppSessions.IsSuperAdmin(_services.Cfg.CurrentRole())) return;
 
         if (!_services.Cfg.HasRemoteTarget())
         {

@@ -75,7 +75,7 @@ public record IdentityResult(
 /// Гейт входа под второй способ не переписывался: он уже звал SignInAsync и работал с результатом —
 /// добавилась только кнопка «Войти через браузер» и ветка определения роли. Соответствие «группы из
 /// токена → роль приложения» живёт в <see cref="RoleFromGroups"/> и использует ТЕ ЖЕ настройки
-/// ad_group_administrator/_programmer/_naladchik, что и AD: вопрос там один и тот же, а с федерацией
+/// ad_group_superadmin / ad_group_administrator/_programmer/_naladchik, что и AD: вопрос там один и тот же, а с федерацией
 /// AD в Keycloak это буквально те же самые группы. Ничего не совпало — роль берётся из ростера
 /// приложения, где новый человек получает минимальную.</summary>
 public interface IIdentityProvider

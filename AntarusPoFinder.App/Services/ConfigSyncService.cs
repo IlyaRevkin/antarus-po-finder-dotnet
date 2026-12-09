@@ -182,7 +182,7 @@ public static class ConfigSyncService
         //     всё ещё в его SkipSettingsKeys, они просто не применятся из общего конфига и не попадут в
         //     его экспорт — сломать его новый ключ не может (тот же приём, что и у политики входа).
         // Пароли/хеши (admin/programmer) при этом не уезжают НИКОГДА — они остаются ниже.
-        "inspection_folder", "admin_password", "programmer_password",
+        "inspection_folder", "admin_password", "superadmin_password", "programmer_password",
         // РЕЗЕРВНЫЕ КОПИИ: сюда попали ровно два ключа из четырёх, и граница проходит там же,
         // где и всегда (политика конторы едет, местное и секреты — нет).
         //   • "backup_folder" — ПУТЬ, то есть описание ЭТОЙ машины: у кого-то шара под Z:, у кого-то

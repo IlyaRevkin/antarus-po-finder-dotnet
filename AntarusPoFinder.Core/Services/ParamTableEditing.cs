@@ -21,7 +21,7 @@ public static class ParamTableEditing
     /// <summary>Кому можно править таблицу. Наладчику — чтение и отбор: он работает по документу на
     /// объекте, и правка «по месту, чтобы сходилось» разошлась бы с тем, что заложил программист,
     /// молча и у всех сразу (документ ездит в общем конфиге).</summary>
-    public static bool CanEdit(string? role) => role is "administrator" or "programmer";
+    public static bool CanEdit(string? role) => AppSessions.IsAdmin(role) || role == "programmer";
 
     /// <summary>Разобрать выбранный файл, не записывая ничего. <paramref name="encodingChoice"/> —
     /// то, что человек выбрал в списке кодировок; null или «Определить сама» отдаёт решение

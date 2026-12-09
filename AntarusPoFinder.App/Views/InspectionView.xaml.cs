@@ -245,7 +245,7 @@ public partial class InspectionView : UserControl
         proto = _services.Cfg.Get("inspection_folder");
         if (!string.IsNullOrEmpty(proto)) return true;
 
-        if (_services.Cfg.CurrentRole() is "administrator")
+        if (Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole()))
         {
             var reply = AppMessageBox.Show(
                 "Папка осмотра не задана.\nВыбрать её можно в разделе «Настройки».\n\nОткрыть настройки сейчас?",

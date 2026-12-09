@@ -948,7 +948,7 @@ public partial class EditFirmwareDialog : Window
 
     /// <summary>Удаление из общего хранилища и с общего диска — право администратора, как и на
     /// странице «Хранилище» (см. HostingView.IsAdministrator).</summary>
-    private bool IsAdministrator => _services.Cfg.CurrentRole() == "administrator";
+    private bool IsAdministrator => Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole());
 
     /// <summary>«Удалить инструкцию» — то, чего до сих пор не было вовсе: очистка поля
     /// снимала только ССЫЛКУ, а документ оставался и на диске, и на хостинге. Карточка при этом

@@ -25,7 +25,7 @@ public static class TicketVisibility
     ///
     /// Жалобы на саму программу — по-прежнему только свои (кроме администратора).</summary>
     public static bool CanSee(Ticket t, string role, string userName) =>
-        role == Administrator ||
+        Services.AppSessions.IsAdmin(role) ||
         t.Type == TicketType.FwBug ||
         string.Equals(t.CreatedBy, userName, StringComparison.OrdinalIgnoreCase);
 
@@ -38,7 +38,7 @@ public static class TicketVisibility
     /// «починено», а решает это тот, кто чинит — иначе найденный на объекте баг можно было бы убрать с
     /// глаз до того, как его увидел программист.</summary>
     public static bool CanModerate(Ticket t, string role, string userName = "") =>
-        role == Administrator ||
+        Services.AppSessions.IsAdmin(role) ||
         (role == Programmer && t.Type == TicketType.FwBug) ||
         (role == Naladchik && t.Type == TicketType.FwBug &&
          string.Equals(t.CreatedBy, userName, StringComparison.OrdinalIgnoreCase));

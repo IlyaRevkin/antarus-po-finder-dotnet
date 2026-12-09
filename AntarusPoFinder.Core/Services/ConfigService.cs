@@ -145,6 +145,7 @@ public class ConfigService
         // VerifyAdminPassword/VerifyProgrammerPassword ниже сравнивают именно хешем, поэтому в реальности
         // этот текстовый фолбэк никогда не участвует в сравнении пароля, только в отображении/логах.
         ["admin_password"] = "12345",
+        ["superadmin_password"] = "",
         ["programmer_password"] = "",
         ["current_role"] = "naladchik",
         ["theme"] = "light",
@@ -160,6 +161,7 @@ public class ConfigService
         // сохранена (кто-то вписал свой), фолбэк не перебивает — как и у всех остальных ключей.
         ["ad_domain"] = "Elita",
         ["ad_group_administrator"] = "",
+        ["ad_group_superadmin"] = "",
         ["ad_group_programmer"] = "",
         ["ad_group_naladchik"] = "",
         // «Оба» по умолчанию: сначала LDAP (прямой бинд к контроллеру домена), и только если домен
@@ -1423,6 +1425,11 @@ public class ConfigService
     /// у администратора нет режима «пароль не задан» — пустая строка здесь так и хешируется
     /// (пустой пароль), это осознанное поведение вызывающей стороны, а не сигнал «не менять».</summary>
     public void SetAdminPassword(string plainPassword) => Set("admin_password", PasswordHasher.Hash(plainPassword ?? ""));
+
+    /// <summary>Отдельный хеш пароля супер-администратора; не зависит от пароля администратора.</summary>
+    public string SuperAdminPassword() => Get("superadmin_password");
+    public void SetSuperAdminPassword(string plainPassword) => Set("superadmin_password", PasswordHasher.Hash(plainPassword ?? ""));
+    public bool VerifySuperAdminPassword(string input) => PasswordHasher.Verify(input ?? "", SuperAdminPassword());
 
     /// <summary>Хеширует и сохраняет новый пароль программиста — кроме одного случая: пустая
     /// строка сохраняется как есть (не хешируется), потому что пустое значение — это сигнал

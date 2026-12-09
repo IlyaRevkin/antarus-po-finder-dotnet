@@ -46,7 +46,7 @@ public static class WindowsGroupAuth
         }
     }
 
-    /// <summary>Checks the configured per-role AD group names (Settings keys ad_group_administrator
+    /// <summary>Checks the configured per-role AD group names (Settings keys ad_group_superadmin / ad_group_administrator
     /// / ad_group_programmer / ad_group_naladchik) against the AD identity supplied via
     /// login/password, highest privilege first — наладчик last, since it's the most numerous/default
     /// role and a login that happens to sit in both an admin/programmer group and a naladchik group
@@ -61,7 +61,7 @@ public static class WindowsGroupAuth
             using var user = UserPrincipal.FindByIdentity(ctx, login);
             if (user is null) return null;
 
-            foreach (var role in new[] { "administrator", "programmer", "naladchik" })
+            foreach (var role in RoleFromGroups.RolesHighestFirst)
             {
                 var group = cfg.Get($"ad_group_{role}");
                 if (string.IsNullOrWhiteSpace(group)) continue;

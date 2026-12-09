@@ -1,7 +1,7 @@
 ﻿<Window x:Class="AntarusPoFinder.App.Views.RoleSwitchDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Icon="/Assets/icon.ico"
+        Icon="/AntarusPoFinder.App;component/Assets/icon.ico"
         Title="Сменить роль" Width="360" SizeToContent="Height"
         Background="{DynamicResource BgBrush}"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize">

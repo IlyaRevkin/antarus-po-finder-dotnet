@@ -1273,6 +1273,7 @@ public partial class Database : IDisposable
         DedupeParamFiles();
         ResetAppStartMinimizedDefaultOnce();
         SeedDefaultAdminPasswordHash();
+        SeedDefaultSuperAdminPasswordHash();
         MigratePlaintextPasswordsToHashesOnce();
         AddNewDefaultManufacturersOnce();
         SeedFwAttachmentKindsOnce();
@@ -1488,6 +1489,14 @@ public partial class Database : IDisposable
     {
         if (GetSetting("admin_password") == "")
             SetSetting("admin_password", PasswordHasher.Hash("12345"));
+    }
+
+    /// <summary>Первый аварийный вход супер-администратора — отдельный пароль 12345, как у
+    /// администратора. Создаётся и на существующих БД; уже заданный хеш не перезаписывается.</summary>
+    private void SeedDefaultSuperAdminPasswordHash()
+    {
+        if (GetSetting("superadmin_password") == "")
+            SetSetting("superadmin_password", PasswordHasher.Hash("12345"));
     }
 
     /// <summary>Разовая миграция: если admin_password/programmer_password в settings уже хранятся

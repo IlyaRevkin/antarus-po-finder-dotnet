@@ -67,18 +67,20 @@ public static class AppSessions
             : $"завершается — {session.EndedBy}",
         AppSessionState.Closed => string.IsNullOrEmpty(session.EndedAt)
             ? "закрыт"
-            : $"завершён — {(session.EndedBy.Length > 0 ? session.EndedBy : "администратор")}",
+            : $"завершён — {(session.EndedBy.Length > 0 ? session.EndedBy : "супер-администратор")}",
         _ => "не отвечает",
     };
 
-    /// <summary>Роль, которой видны ЧУЖИЕ сеансы. Одна строка на всё приложение, чтобы «кто
-    /// главный администратор» не разъехалось между списком и кнопкой завершения.</summary>
     public const string AdminRole = "administrator";
+    public const string SuperAdminRole = "superadmin";
+
+    public static bool IsSuperAdmin(string? role) =>
+        string.Equals(role, SuperAdminRole, StringComparison.Ordinal);
 
     public static bool IsAdmin(string? role) =>
-        string.Equals(role, AdminRole, StringComparison.Ordinal);
+        IsSuperAdmin(role) || string.Equals(role, AdminRole, StringComparison.Ordinal);
 
-    /// <summary>Что показывать человеку. Администратор видит всё; остальные — ТОЛЬКО свои сеансы.
+    /// <summary>Супер-администратор видит всё; остальные, включая администратора, — только свои сеансы.
     ///
     /// «Свой» — это совпадение логина, а не машины: один и тот же человек за день садится за две
     /// машины, и оба его сеанса — его. Сравнение регистронезависимое, потому что логин в базу
@@ -87,7 +89,7 @@ public static class AppSessions
     public static List<AppSession> Visible(IEnumerable<AppSession> all, string? role, string ownLogin)
     {
         var rows = all ?? Enumerable.Empty<AppSession>();
-        if (!IsAdmin(role))
+        if (!IsSuperAdmin(role))
             rows = rows.Where(s => SameUser(s.UserLogin, ownLogin));
         // Свежие сверху: список читают сверху вниз и ищут в нём того, кто мешает прямо сейчас.
         return rows.OrderByDescending(s => s.HeartbeatAt, StringComparer.Ordinal).ToList();
@@ -102,8 +104,8 @@ public static class AppSessions
     /// Текст готов к показу: отказ без причины человек читает как «не работает кнопка».</summary>
     public static string? TerminationRefusal(string? role, AppSession session, string ownSessionId, DateTime now)
     {
-        if (!IsAdmin(role))
-            return "Завершать чужие сеансы может только администратор.";
+        if (!IsSuperAdmin(role))
+            return "Завершать чужие сеансы может только супер-администратор.";
 
         if (string.Equals(session.SessionId, ownSessionId, StringComparison.Ordinal))
             return "Это ваш собственный сеанс — закройте программу обычным способом.";
@@ -137,10 +139,10 @@ public static class AppSessions
     public static string? ShutdownDelayReason(IEnumerable<LongOperation> active) =>
         LongOperationRules.RestartBlockReason(active);
 
-    /// <summary>Что сказать человеку, которому администратор завершил сеанс.</summary>
+    /// <summary>Что сказать человеку, которому супер-администратор завершил сеанс.</summary>
     public static string TerminationNotice(AppSession session)
     {
-        var who = string.IsNullOrWhiteSpace(session.EndedBy) ? "Администратор" : session.EndedBy;
+        var who = string.IsNullOrWhiteSpace(session.EndedBy) ? "Супер-администратор" : session.EndedBy;
         return $"{who} завершил ваш сеанс работы. Программа закроется — войдите заново.";
     }
 
@@ -148,7 +150,7 @@ public static class AppSessions
     /// программа не зависла и что обрывать операцию руками не надо.</summary>
     public static string TerminationDeferredNotice(AppSession session, string reason)
     {
-        var who = string.IsNullOrWhiteSpace(session.EndedBy) ? "Администратор" : session.EndedBy;
+        var who = string.IsNullOrWhiteSpace(session.EndedBy) ? "Супер-администратор" : session.EndedBy;
         return $"{who} завершил ваш сеанс, но программа закроется не сейчас: {reason}. " +
                "Дождитесь окончания — обрывать операцию нельзя.";
     }

@@ -205,6 +205,7 @@ public class ViewsRenderTests
     /// что правило живёт в ApplyRoleVisibility: «переехала, но потеряла ограничение» не заметил бы
     /// никто, а вкладка удаляет файлы на общем диске.</summary>
     [Theory]
+    [InlineData("superadmin", true)]
     [InlineData("administrator", true)]
     [InlineData("programmer", false)]
     [InlineData("naladchik", false)]
@@ -231,10 +232,11 @@ public class ViewsRenderTests
     }
 
     [Theory]
-    [InlineData("administrator", true)]
+    [InlineData("superadmin", true)]
+    [InlineData("administrator", false)]
     [InlineData("programmer", false)]
     [InlineData("naladchik", false)]
-    public void RemoteAccessTab_IsAdministratorOnly_AndClosesWhenRoleChanges(string role, bool allowed)
+    public void RemoteAccessTab_IsSuperAdministratorOnly_AndClosesWhenRoleChanges(string role, bool allowed)
     {
         Ui.Run(() =>
         {
@@ -260,7 +262,7 @@ public class ViewsRenderTests
                     Assert.Equal(services.Cfg.HasRemoteTarget(), view.ConnectRemoteBtn.IsEnabled);
                 }
 
-                services.Cfg.SetRole("programmer");
+                services.Cfg.SetRole("administrator");
                 view.ApplyRoleVisibility();
                 Assert.Equal(Visibility.Collapsed, view.TabBtnRemoteAccess.Visibility);
                 Assert.Equal(Visibility.Collapsed, view.RemoteAccessTab.Visibility);
@@ -272,6 +274,137 @@ public class ViewsRenderTests
             {
                 services.Cfg.SetRole(before);
             }
+        });
+    }
+
+    [Theory]
+    [InlineData("administrator", false)]
+    [InlineData("superadmin", true)]
+    public void AdministrativeTabs_KeepExistingRights_AndSeparateSuperAdminPassword(string role, bool superAdmin)
+    {
+        Ui.Run(() =>
+        {
+            using var file = new TestHelpers.TempDb();
+            using var db = new Core.Data.Database(file.Path);
+            var cfg = new ConfigService(db);
+            cfg.SetRole(role);
+            var services = new AppServices(db, cfg, new HierarchyService(db));
+            var view = new SettingsView(services, new MainWindowViewModel(services));
+            view.ApplyRoleVisibility();
+            foreach (var tab in new[] { view.TabBtnHierarchy, view.TabBtnFirmware, view.TabBtnUsers,
+                         view.TabBtnCleanup, view.TabBtnModeration, view.TabBtnReservations, view.TabBtnConnection })
+                Assert.Equal(Visibility.Visible, tab.Visibility);
+            Assert.Equal(Visibility.Visible, view.OpenTagsBtn.Visibility);
+            Assert.Equal(Visibility.Visible, view.AdminRoleAndPasswordsSection.Visibility);
+            Assert.Equal(superAdmin ? Visibility.Visible : Visibility.Collapsed, view.SuperAdminPwdInput.Visibility);
+            Assert.Equal(superAdmin, view.UserRoleCombo.Items.Cast<RoleOption>().Any(r => r.RoleId == "superadmin"));
+            Render(view);
+        });
+    }
+
+    [Fact]
+    public void SessionsAndUserRoleChoices_ImmediatelyRefresh_WhenSuperAdminBecomesAdmin()
+    {
+        Ui.Run(() =>
+        {
+            using var file = new TestHelpers.TempDb();
+            using var db = new Core.Data.Database(file.Path);
+            var cfg = new ConfigService(db);
+            cfg.SetRole("superadmin");
+            var services = new AppServices(db, cfg, new HierarchyService(db)) { CurrentAdLogin = "me" };
+            db.StartSession(new AppSession { SessionId = "mine", UserLogin = "me" });
+            db.StartSession(new AppSession { SessionId = "foreign", UserLogin = "someone-else" });
+            var view = new SettingsView(services, new MainWindowViewModel(services));
+            view.ApplyRoleVisibility();
+            view.TabBtnSessions.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(2, view.SessionsGrid.Items.Count);
+            Assert.Equal(Visibility.Visible, view.EndSessionBtn.Visibility);
+
+            cfg.SetRole("administrator");
+            view.ApplyRoleVisibility();
+            Assert.Single(view.SessionsGrid.Items.Cast<object>());
+            Assert.Equal(Visibility.Collapsed, view.EndSessionBtn.Visibility);
+            Assert.DoesNotContain(view.UserRoleCombo.Items.Cast<RoleOption>(), r => r.RoleId == "superadmin");
+        });
+    }
+
+    [Fact]
+    public void SuperAdminSettings_SavePasswordAndGroup_AndRejectPasswordChangeByAdmin()
+    {
+        Ui.Run(() =>
+        {
+            using var file = new TestHelpers.TempDb();
+            using var db = new Core.Data.Database(file.Path);
+            var cfg = new ConfigService(db);
+            cfg.SetRole("superadmin");
+            cfg.Set("ad_group_superadmin", "SuperAdmins");
+            var services = new AppServices(db, cfg, new HierarchyService(db));
+            var view = new SettingsView(services, new MainWindowViewModel(services));
+            view.ApplyRoleVisibility();
+            view.TabBtnConnection.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal("SuperAdmins", view.AdGroupSuperAdminInput.Text);
+            view.AdGroupSuperAdminInput.Text = "NewSuperAdmins";
+            view.AdGroupSuperAdminInput.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
+            Assert.Equal("NewSuperAdmins", cfg.Get("ad_group_superadmin"));
+
+            view.SuperAdminPwdInput.Password = "NewSuperPassword";
+            view.SuperAdminPwdInput.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
+            Assert.True(cfg.VerifySuperAdminPassword("NewSuperPassword"));
+            Assert.Equal("", view.SuperAdminPwdInput.Password);
+            view.SuperAdminPwdInput.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
+            Assert.True(cfg.VerifySuperAdminPassword("NewSuperPassword"));
+
+            cfg.SetRole("administrator");
+            view.ApplyRoleVisibility();
+            view.SuperAdminPwdInput.Password = "MustNotBeSaved";
+            view.SuperAdminPwdInput.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
+            Assert.False(cfg.VerifySuperAdminPassword("MustNotBeSaved"));
+            Assert.True(cfg.VerifyAdminPassword("12345"));
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SuperAdminLogin_UsesSeparatePassword_InStartupAndRoleSwitch(bool startup)
+    {
+        Ui.Run(() =>
+        {
+            using var file = new TestHelpers.TempDb();
+            using var db = new Core.Data.Database(file.Path);
+            var cfg = new ConfigService(db);
+            cfg.SetSuperAdminPassword("SuperOnly");
+            cfg.SetAdminPassword("AdminOnly");
+            cfg.SetRole("naladchik");
+            var services = new AppServices(db, cfg, new HierarchyService(db));
+            Window dialog = startup ? new AdStartupLoginDialog(services) : new RoleSwitchDialog(services, "naladchik");
+            var password = (PasswordBox)dialog.FindName(startup ? "SuperAdminEscapePasswordInput" : "PasswordInput");
+            if (!startup)
+            {
+                var combo = (ComboBox)dialog.FindName("RoleCombo");
+                combo.SelectedItem = combo.Items.Cast<RoleOption>().Single(r => r.RoleId == "superadmin");
+            }
+            var method = dialog.GetType().GetMethod(startup ? "SuperAdminEscape_Click" : "Ok_Click",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            password.Password = "AdminOnly";
+            method.Invoke(dialog, new object[] { dialog, new RoutedEventArgs() });
+            Assert.Null(dialog.GetType().GetProperty("SelectedRole")!.GetValue(dialog));
+            Assert.Equal("naladchik", cfg.CurrentRole());
+
+            Exception? error = null;
+            dialog.Loaded += (_, _) =>
+            {
+                try
+                {
+                    password.Password = "SuperOnly";
+                    method.Invoke(dialog, new object[] { dialog, new RoutedEventArgs() });
+                }
+                catch (Exception ex) { error = ex; dialog.Close(); }
+            };
+            Assert.True(dialog.ShowDialog());
+            Assert.Null(error);
+            Assert.Equal("superadmin", dialog.GetType().GetProperty("SelectedRole")!.GetValue(dialog));
+            if (startup) Assert.Equal("superadmin", cfg.CurrentRole());
         });
     }
 
@@ -812,7 +945,7 @@ public class ViewsRenderTests
     // ── Окно «кому положить эту инструкцию» ───────────────────────────────────
     //
     // Единственное окно в этом файле, и попало оно сюда не случайно: иконка у него задана длинным
-    // абсолютным pack-адресом, а не коротким «/Assets/icon.ico», как у остальных диалогов, — значит
+    // абсолютным pack-адресом, а не коротким «/Assets/icon.ico», как у большинства диалогов, — значит
     // в тестовом процессе оно строится (почему остальные нет — см. примечание в конце файла).
     // Проверяется прежде всего УМОЛЧАНИЕ: «применить ко всем более ранним» при открытии снято.
     // Замена идёт по общему диску, отменить её нечем, и переписать десяток версий одним кликом
@@ -946,16 +1079,16 @@ public class ViewsRenderTests
                 $"страница «{label}» ({pageId}) есть в меню, но не проверяется на отрисовку");
     }
 
-    // ── Почему окон здесь нет ─────────────────────────────────────────────────
+    // ── Почему проверяются не все окна ────────────────────────────────────────
     //
-    // Окна (StubLayoutWindow, AdStartupLoginDialog, RoleSwitchDialog и прочие диалоги) задают иконку
-    // коротким относительным адресом «/Assets/icon.ico» — так написано во ВСЕХ диалогах проекта, и в
+    // Большинство окон (StubLayoutWindow и другие диалоги) задают иконку коротким относительным
+    // адресом «/Assets/icon.ico» — в
     // приложении это работает. Такой адрес WPF разрешает относительно «сборки ресурсов», а ею он
     // назначает входную сборку процесса — в тестах это тестовый хост, и иконка не находится: окно не
     // строится вовсе. Подменить сборку ресурсов нельзя: свойство отдаёт значение по умолчанию при
     // первом же чтении, а присвоение после этого запрещено.
     //
     // Переводить иконки всех диалогов на длинный абсолютный адрес только ради теста — менять продукт
-    // под инструмент. Поэтому окна проверяются живым прогоном (scratchpad/live), а здесь остаются
-    // страницы: у них атрибута Icon нет, и они строятся честно.
+    // под инструмент. Поэтому остальные окна проверяются живым прогоном (scratchpad/live).
+    // AdStartupLoginDialog и RoleSwitchDialog используют адрес со сборкой и проверяются выше.
 }
