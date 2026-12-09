@@ -221,6 +221,40 @@ public sealed class RustDeskServiceTests : IDisposable
         Assert.Equal("--connect 123456789", RustDeskService.BuildConnectArguments("123456789"));
     }
 
+    [Theory]
+    [InlineData(null, "--connect 123456789")]
+    [InlineData("", "--connect 123456789")]
+    [InlineData("synthetic-password!", "--connect 123456789 --password synthetic-password!")]
+    public void BuildConnectArguments_FormatsOptionalPassword(string? password, string expected)
+    {
+        Assert.Equal(expected, RustDeskService.BuildConnectArguments("123456789", password));
+    }
+
+    [Theory]
+    [InlineData("bad value")]
+    [InlineData("bad\"value")]
+    [InlineData("bad'value")]
+    [InlineData("bad&value")]
+    [InlineData("bad\nvalue")]
+    [InlineData("bad\rvalue")]
+    [InlineData("bad\tvalue")]
+    [InlineData("bad\u00A0value")]
+    public void BuildConnectArguments_RejectsInjectionInIdAndPassword(string invalid)
+    {
+        Assert.Throws<ArgumentException>(() => RustDeskService.BuildConnectArguments(invalid));
+        Assert.Equal("id", Assert.Throws<ArgumentException>(() =>
+            RustDeskService.BuildConnectArguments(invalid, "synthetic-password")).ParamName);
+        Assert.Equal("password", Assert.Throws<ArgumentException>(() =>
+            RustDeskService.BuildConnectArguments("123456789", invalid)).ParamName);
+    }
+
+    [Fact]
+    public void BuildConnectArguments_RejectsNullId()
+    {
+        Assert.Throws<ArgumentNullException>(() => RustDeskService.BuildConnectArguments(null!));
+        Assert.Throws<ArgumentNullException>(() => RustDeskService.BuildConnectArguments(null!, "synthetic-password"));
+    }
+
     private static string[] ExeCandidates(string configuredPath) => new[]
     {
         configuredPath,

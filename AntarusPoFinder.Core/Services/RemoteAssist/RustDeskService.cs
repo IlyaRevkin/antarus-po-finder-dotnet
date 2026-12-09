@@ -137,7 +137,8 @@ public static class RustDeskService
     private static void ValidateLiteral(string value, string paramName)
     {
         ArgumentNullException.ThrowIfNull(value, paramName);
-        if (value.Any(c => c == '\'' || char.IsControl(c))) throw new ArgumentException(null, paramName);
+        if (value.Any(c => c is '\'' or '"' or '&' || char.IsControl(c) || char.IsWhiteSpace(c)))
+            throw new ArgumentException(null, paramName);
     }
 
     public static void ApplyConfig(string rendezvousServer, string relayServer, string key)
@@ -148,5 +149,14 @@ public static class RustDeskService
         File.WriteAllText(Path.Combine(folder, "RustDesk2.toml"), content);
     }
 
-    public static string BuildConnectArguments(string id) => $"--connect {id}";
+    public static string BuildConnectArguments(string id) => BuildConnectArguments(id, null);
+
+    public static string BuildConnectArguments(string id, string? password)
+    {
+        ValidateLiteral(id, nameof(id));
+        if (string.IsNullOrEmpty(password)) return $"--connect {id}";
+
+        ValidateLiteral(password, nameof(password));
+        return $"--connect {id} --password {password}";
+    }
 }

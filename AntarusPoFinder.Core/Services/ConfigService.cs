@@ -477,6 +477,56 @@ public class ConfigService
         !string.IsNullOrWhiteSpace(RustDeskRelayServer()) &&
         !string.IsNullOrWhiteSpace(RustDeskKey());
 
+    public string RustDeskTargetId() => Get("rustdesk_target_id");
+    public void SetRustDeskTargetId(string id) => Set("rustdesk_target_id", (id ?? "").Trim());
+
+    /// <summary>Постоянный пароль цели хранится так же, как ключ RustDesk: только в зашифрованном виде.</summary>
+    public string RustDeskTargetPassword()
+    {
+        var stored = Get("rustdesk_target_password");
+        if (!stored.StartsWith(EncryptedPrefix, StringComparison.Ordinal)) return "";
+
+        try
+        {
+            return ConfigFileCrypto.TryDecrypt(Convert.FromBase64String(stored[EncryptedPrefix.Length..])) ?? "";
+        }
+        catch (FormatException) { return ""; }
+    }
+
+    public void SetRustDeskTargetPassword(string password)
+    {
+        var value = (password ?? "").Trim();
+        Set("rustdesk_target_password", value.Length == 0
+            ? ""
+            : EncryptedPrefix + Convert.ToBase64String(ConfigFileCrypto.Encrypt(value)));
+    }
+
+    public bool HasRemoteTarget() => !string.IsNullOrWhiteSpace(RustDeskTargetId());
+
+    public void ApplyRemoteAccessConfig(RemoteAccessConfigFile cfg)
+    {
+        if (!cfg.Ok) return;
+
+        if (!string.IsNullOrWhiteSpace(cfg.TargetId))
+        {
+            SetRustDeskTargetId(cfg.TargetId);
+            // Пустой пароль у новой цели означает ручной ввод, а не пароль предыдущей машины.
+            SetRustDeskTargetPassword(cfg.Password);
+        }
+        else if (!string.IsNullOrWhiteSpace(cfg.Password))
+            SetRustDeskTargetPassword(cfg.Password);
+
+        // Неполную тройку не применяем: существующие серверы и ключ должны остаться согласованными.
+        if (string.IsNullOrWhiteSpace(cfg.RendezvousServer) ||
+            string.IsNullOrWhiteSpace(cfg.RelayServer) ||
+            string.IsNullOrWhiteSpace(cfg.Key)) return;
+
+        SetRustDeskRendezvousServer(cfg.RendezvousServer);
+        SetRustDeskRelayServer(cfg.RelayServer);
+        SetRustDeskKey(cfg.Key);
+        ApplyRustDeskConfigToThisMachine();
+    }
+
     public void ApplyRustDeskConfigToThisMachine()
     {
         var rendezvousServer = RustDeskRendezvousServer();

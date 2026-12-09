@@ -158,4 +158,161 @@ public sealed class RustDeskConfigTests : IDisposable
         config.ApplyRustDeskConfigToThisMachine();
         Assert.False(Directory.Exists(RustDeskService.ConfigFolderOverride));
     }
+
+    [Fact]
+    public void RemoteTarget_RoundTrip_KeepsIdPlainAndPasswordEncrypted()
+    {
+        using var dbFile = new TempDb();
+        using var db = new Database(dbFile.Path);
+        var config = new ConfigService(db);
+        Assert.Equal("", config.RustDeskTargetId());
+        Assert.Equal("", config.RustDeskTargetPassword());
+        Assert.False(config.HasRemoteTarget());
+
+        config.SetRustDeskTargetId(" 123456789 ");
+        config.SetRustDeskTargetPassword(" synthetic-target-password! ");
+
+        Assert.Equal("123456789", db.GetSetting("rustdesk_target_id"));
+        var stored = db.GetSetting("rustdesk_target_password");
+        Assert.StartsWith("enc:", stored);
+        var encrypted = Convert.FromBase64String(stored[4..]);
+        Assert.Equal("APOFCFG2", Encoding.ASCII.GetString(encrypted, 0, 8));
+        Assert.Equal("synthetic-target-password!", ConfigFileCrypto.TryDecrypt(encrypted));
+        Assert.DoesNotContain("synthetic-target-password!", stored);
+
+        var reloaded = new ConfigService(db);
+        Assert.Equal("123456789", reloaded.RustDeskTargetId());
+        Assert.Equal("synthetic-target-password!", reloaded.RustDeskTargetPassword());
+        Assert.True(reloaded.HasRemoteTarget());
+
+        reloaded.SetRustDeskTargetPassword("");
+        Assert.Equal("", db.GetSetting("rustdesk_target_password"));
+        Assert.Equal("", reloaded.RustDeskTargetPassword());
+        Assert.True(reloaded.HasRemoteTarget());
+
+        reloaded.SetRustDeskTargetId("  ");
+        Assert.Equal("", db.GetSetting("rustdesk_target_id"));
+        Assert.False(reloaded.HasRemoteTarget());
+    }
+
+    [Theory]
+    [InlineData("enc:invalid-base64")]
+    [InlineData("enc:AQID")]
+    [InlineData("unmarked-synthetic-password")]
+    public void RemoteTarget_InvalidStoredPassword_ReturnsEmpty(string stored)
+    {
+        using var dbFile = new TempDb();
+        using var db = new Database(dbFile.Path);
+        var config = new ConfigService(db);
+        db.SetSetting("rustdesk_target_password", stored);
+
+        Assert.Equal("", config.RustDeskTargetPassword());
+    }
+
+    [Fact]
+    public void ApplyRemoteAccessConfig_StoresSettingsAndTarget_AndAppliesLocalConfig()
+    {
+        using var dbFile = new TempDb();
+        using var db = new Database(dbFile.Path);
+        var config = new ConfigService(db);
+        var parsed = RemoteAccessConfigFile.Parse($"server={Rendezvous}\nrelay={Relay}\nkey={Key}\n" +
+                                                "target_id=123456789\npassword=synthetic-target-password");
+        Assert.True(parsed.Ok, parsed.Error);
+
+        config.ApplyRemoteAccessConfig(parsed);
+
+        Assert.Equal(Rendezvous, config.RustDeskRendezvousServer());
+        Assert.Equal(Relay, config.RustDeskRelayServer());
+        Assert.Equal(Key, config.RustDeskKey());
+        Assert.Equal("123456789", config.RustDeskTargetId());
+        Assert.Equal("synthetic-target-password", config.RustDeskTargetPassword());
+        Assert.True(config.HasRemoteTarget());
+        Assert.True(config.HasRustDeskSettings());
+        Assert.StartsWith("enc:", db.GetSetting("rustdesk_key"));
+        Assert.StartsWith("enc:", db.GetSetting("rustdesk_target_password"));
+        Assert.Equal(RustDeskService.BuildConfigToml(Rendezvous, Relay, Key), File.ReadAllText(LocalConfigPath));
+    }
+
+    [Theory]
+    [InlineData("", "next-relay.example.test", "next-key")]
+    [InlineData("next.example.test", "", "next-key")]
+    [InlineData("next.example.test", "next-relay.example.test", "")]
+    [InlineData("  ", "next-relay.example.test", "next-key")]
+    public void ApplyRemoteAccessConfig_PartialServers_PreservesExistingSettingsButSavesTarget(
+        string rendezvous, string relay, string key)
+    {
+        using var dbFile = new TempDb();
+        using var db = new Database(dbFile.Path);
+        var config = new ConfigService(db);
+        Configure(config);
+        var storedKey = db.GetSetting("rustdesk_key");
+        Directory.CreateDirectory(RustDeskService.ConfigFolderOverride!);
+        File.WriteAllText(LocalConfigPath, "existing local config");
+
+        config.ApplyRemoteAccessConfig(new(rendezvous, relay, key, "123456789", "synthetic-password", null));
+
+        Assert.Equal(Rendezvous, config.RustDeskRendezvousServer());
+        Assert.Equal(Relay, config.RustDeskRelayServer());
+        Assert.Equal(storedKey, db.GetSetting("rustdesk_key"));
+        Assert.Equal("existing local config", File.ReadAllText(LocalConfigPath));
+        Assert.Equal("123456789", config.RustDeskTargetId());
+        Assert.Equal("synthetic-password", config.RustDeskTargetPassword());
+    }
+
+    [Fact]
+    public void ApplyRemoteAccessConfig_TargetOnly_ClearsPreviousPasswordForManualEntry()
+    {
+        using var dbFile = new TempDb();
+        using var db = new Database(dbFile.Path);
+        var config = new ConfigService(db);
+        config.SetRustDeskTargetId("987654321");
+        config.SetRustDeskTargetPassword("previous-synthetic-password");
+
+        config.ApplyRemoteAccessConfig(RemoteAccessConfigFile.Parse("id=123456789"));
+
+        Assert.Equal("123456789", config.RustDeskTargetId());
+        Assert.Equal("", config.RustDeskTargetPassword());
+        Assert.Equal("", db.GetSetting("rustdesk_target_password"));
+        Assert.True(config.HasRemoteTarget());
+        Assert.False(config.HasRustDeskSettings());
+        Assert.False(Directory.Exists(RustDeskService.ConfigFolderOverride));
+    }
+
+    [Fact]
+    public void ApplyRemoteAccessConfig_AbsentTarget_PreservesExistingTarget()
+    {
+        using var dbFile = new TempDb();
+        using var db = new Database(dbFile.Path);
+        var config = new ConfigService(db);
+        config.SetRustDeskTargetId("123456789");
+        config.SetRustDeskTargetPassword("previous-synthetic-password");
+
+        config.ApplyRemoteAccessConfig(new(Rendezvous, Relay, Key, "", "", null));
+
+        Assert.Equal("123456789", config.RustDeskTargetId());
+        Assert.Equal("previous-synthetic-password", config.RustDeskTargetPassword());
+        Assert.Equal(RustDeskService.BuildConfigToml(Rendezvous, Relay, Key), File.ReadAllText(LocalConfigPath));
+
+        config.ApplyRemoteAccessConfig(new("", "", "", "", "next-synthetic-password", null));
+        Assert.Equal("123456789", config.RustDeskTargetId());
+        Assert.Equal("next-synthetic-password", config.RustDeskTargetPassword());
+    }
+
+    [Fact]
+    public void ApplyRemoteAccessConfig_FailedParse_DoesNotChangeSettingsOrLocalConfig()
+    {
+        using var dbFile = new TempDb();
+        using var db = new Database(dbFile.Path);
+        var config = new ConfigService(db);
+        Configure(config);
+        config.SetRustDeskTargetId("123456789");
+        config.SetRustDeskTargetPassword("synthetic-password");
+        var before = db.GetAllSettings();
+
+        config.ApplyRemoteAccessConfig(new("next.example.test", "next-relay.example.test", "next-key",
+            "987654321", "next-password", "Ошибка разбора."));
+
+        Assert.Equal(before.OrderBy(p => p.Key), db.GetAllSettings().OrderBy(p => p.Key));
+        Assert.False(Directory.Exists(RustDeskService.ConfigFolderOverride));
+    }
 }
