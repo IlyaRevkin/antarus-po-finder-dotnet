@@ -6,7 +6,6 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using AntarusPoFinder.App.ViewModels;
 using AntarusPoFinder.Core.Domain;
 using AntarusPoFinder.Core.Services;
 
@@ -32,7 +31,7 @@ namespace AntarusPoFinder.App.Views;
 public partial class HostingView : UserControl
 {
     private readonly AppServices _services;
-    private readonly MainWindowViewModel _host;
+    private readonly IAppHost _host;
 
     private readonly ObservableCollection<Row> _rows = new();
     private readonly ObservableCollection<TranslitRow> _translit = new();
@@ -41,7 +40,7 @@ public partial class HostingView : UserControl
     private readonly StringBuilder _log = new();
     private CancellationTokenSource? _cancel;
 
-    public HostingView(AppServices services, MainWindowViewModel host)
+    public HostingView(AppServices services, IAppHost host)
     {
         _services = services;
         _host = host;

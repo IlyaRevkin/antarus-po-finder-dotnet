@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -51,7 +51,17 @@ public class ViewsRenderTests
             Exception? error = null;
             _dispatcher!.Invoke(() =>
             {
-                try { action(); }
+                var existingWindows = Application.Current.Windows.Cast<Window>().ToHashSet();
+                try
+                {
+                    try { action(); }
+                    finally
+                    {
+                        // Включая окна, которые только создали, но не показывали, и падение assert.
+                        foreach (var window in Application.Current.Windows.Cast<Window>().ToArray())
+                            if (!existingWindows.Contains(window)) window.Close();
+                    }
+                }
                 catch (Exception ex) { error = ex; }
             });
             if (error is not null) throw new InvalidOperationException(error.Message, error);
@@ -111,8 +121,39 @@ public class ViewsRenderTests
 
     private static AppServices Services() => new();
 
-    /// <summary>Оболочка-заглушка: окнам она нужна только чтобы было куда сказать «готово».
-    /// Ничего не делает и ничего не проверяет — проверяется здесь построение разметки.</summary>
+    [Fact]
+    public void UiRun_ClosesNewWindows_WhenActionFails()
+    {
+        Window? window = null;
+        var closed = false;
+        var failure = new InvalidOperationException("Render failed");
+        try
+        {
+            var error = Assert.Throws<InvalidOperationException>(() => Ui.Run(() =>
+            {
+                window = new Window();
+                window.Closed += (_, _) => closed = true;
+                throw failure;
+            }));
+
+            Assert.Same(failure, error.InnerException);
+            Assert.True(closed);
+            Ui.Run(() => Assert.DoesNotContain(window!, Application.Current.Windows.Cast<Window>()));
+        }
+        finally
+        {
+            // При регрессии самой уборки тест тоже не оставляет окно следующим сценариям.
+            Ui.Run(() =>
+            {
+                if (window is not null && Application.Current.Windows.Cast<Window>().Contains(window))
+                    window.Close();
+            });
+        }
+    }
+
+    /// <summary>Проверяем разметку с контрактом оболочки. Настоящая MainWindowViewModel запускает
+    /// таймеры в конструкторе: после закрытия тестовой БД они бросают из async void на общем
+    /// Dispatcher и обрывают testhost, минуя обработчик исключений Ui.Run.</summary>
     private sealed class SilentHost : IAppHost
     {
         private sealed class Scope : IBusyScope
@@ -178,7 +219,7 @@ public class ViewsRenderTests
         Ui.Run(() =>
         {
             var services = Services();
-            var host = new MainWindowViewModel(services);
+            var host = new SilentHost();
             UserControl page = pageId switch
             {
                 "search" => new SearchView(services, host),
@@ -218,7 +259,7 @@ public class ViewsRenderTests
             try
             {
                 services.Cfg.SetRole(role);
-                var view = new SettingsView(services, new MainWindowViewModel(services));
+                var view = new SettingsView(services, new SilentHost());
                 view.ApplyRoleVisibility();
                 Assert.Equal(visible ? Visibility.Visible : Visibility.Collapsed, view.TabBtnCleanup.Visibility);
             }
@@ -245,7 +286,7 @@ public class ViewsRenderTests
             try
             {
                 services.Cfg.SetRole(role);
-                var view = new SettingsView(services, new MainWindowViewModel(services));
+                var view = new SettingsView(services, new SilentHost());
                 Assert.Equal(Visibility.Collapsed, view.RemoteAccessTab.Visibility);
                 Assert.Equal(Visibility.Collapsed, view.TabBtnRemoteAccess.Visibility);
                 Assert.Empty(view.TabsMissingFromSidebar());
@@ -289,7 +330,7 @@ public class ViewsRenderTests
             var cfg = new ConfigService(db);
             cfg.SetRole(role);
             var services = new AppServices(db, cfg, new HierarchyService(db));
-            var view = new SettingsView(services, new MainWindowViewModel(services));
+            var view = new SettingsView(services, new SilentHost());
             view.ApplyRoleVisibility();
             foreach (var tab in new[] { view.TabBtnHierarchy, view.TabBtnFirmware, view.TabBtnUsers,
                          view.TabBtnCleanup, view.TabBtnModeration, view.TabBtnReservations, view.TabBtnConnection })
@@ -314,7 +355,7 @@ public class ViewsRenderTests
             var services = new AppServices(db, cfg, new HierarchyService(db)) { CurrentAdLogin = "me" };
             db.StartSession(new AppSession { SessionId = "mine", UserLogin = "me" });
             db.StartSession(new AppSession { SessionId = "foreign", UserLogin = "someone-else" });
-            var view = new SettingsView(services, new MainWindowViewModel(services));
+            var view = new SettingsView(services, new SilentHost());
             view.ApplyRoleVisibility();
             view.TabBtnSessions.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(2, view.SessionsGrid.Items.Count);
@@ -339,7 +380,7 @@ public class ViewsRenderTests
             cfg.SetRole("superadmin");
             cfg.Set("ad_group_superadmin", "SuperAdmins");
             var services = new AppServices(db, cfg, new HierarchyService(db));
-            var view = new SettingsView(services, new MainWindowViewModel(services));
+            var view = new SettingsView(services, new SilentHost());
             view.ApplyRoleVisibility();
             view.TabBtnConnection.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal("SuperAdmins", view.AdGroupSuperAdminInput.Text);
@@ -529,7 +570,7 @@ public class ViewsRenderTests
         Ui.Run(() =>
         {
             var services = Services();
-            var view = new SettingsView(services, new MainWindowViewModel(services));
+            var view = new SettingsView(services, new SilentHost());
             Assert.Empty(view.TabsMissingFromSidebar());
         });
     }
@@ -1007,7 +1048,7 @@ public class ViewsRenderTests
         Ui.Run(() =>
         {
             var services = Services();
-            var page = new TicketsView(services, new MainWindowViewModel(services));
+            var page = new TicketsView(services, new SilentHost());
             Render(page);
 
             foreach (var name in new[] { "DetailBtn", "RefreshBtn", "ExportBtn" })
@@ -1146,7 +1187,7 @@ public class ViewsRenderTests
         Ui.Run(() =>
         {
             var services = Services();
-            var view = new SettingsView(services, new MainWindowViewModel(services));
+            var view = new SettingsView(services, new SilentHost());
 
             var column = view.HierarchyGrid.Columns.FirstOrDefault(c => (c.Header as string) == "Инструкции не будет");
             Assert.NotNull(column);
@@ -1217,7 +1258,7 @@ public class ViewsRenderTests
         Ui.Run(() =>
         {
             var services = Services();
-            var view = new SettingsView(services, new MainWindowViewModel(services));
+            var view = new SettingsView(services, new SilentHost());
             var grid = view.AdRoleGroupsGrid;
             Assert.Equal(3, grid.ColumnDefinitions.Count);
             foreach (var (role, input) in new[]
