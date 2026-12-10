@@ -432,7 +432,16 @@
         </Grid>
 
         <Grid Grid.Row="2" Margin="0,8,0,0">
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+            <WrapPanel HorizontalAlignment="Left" Margin="0,0,120,0">
+                <Button x:Name="ProtocolBtn" Content="В протокол (CSV)" Style="{StaticResource SecondaryButton}"
+                        Margin="0,0,8,4" IsEnabled="False" Click="ToProtocol_Click"
+                        ToolTip="Перенести выбранную ревизию целиком в папку протокола"/>
+                <Button x:Name="ExportCsvBtn" Content="CSV…" Style="{StaticResource SecondaryButton}"
+                        Margin="0,0,8,4" IsEnabled="False" Click="ExportCsv_Click"
+                        ToolTip="Выгрузить выбранную ревизию целиком в CSV, независимо от отбора строк"/>
+                <Button x:Name="ExportTxtBtn" Content="TXT…" Style="{StaticResource SecondaryButton}"
+                        Margin="0,0,8,4" IsEnabled="False" Click="ExportTxt_Click"
+                        ToolTip="Выгрузить выбранную ревизию целиком в TXT, независимо от отбора строк"/>
                 <Button x:Name="EditBtn" Content="Править…" Width="130" Margin="0,0,8,0" Click="Edit_Click"
                         ToolTip="Правка сохранится новой ревизией: прежняя останется как была"/>
                 <Button x:Name="RenameBtn" Content="Поправить «зачем»…" Style="{StaticResource SecondaryButton}"
@@ -443,8 +452,9 @@
                         ToolTip="Столбцы сверх обязательных: «Диапазон», «Кем проверено». Заполняются вместе с остальными ячейками"/>
                 <Button x:Name="DeleteBtn" Content="Удалить документ" Style="{StaticResource SecondaryButton}"
                         Click="Delete_Click"/>
-            </StackPanel>
-            <Button Content="Закрыть" Width="110" HorizontalAlignment="Right" IsCancel="True" Click="Close_Click"/>
+            </WrapPanel>
+            <Button Content="Закрыть" Width="110" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                    IsCancel="True" Click="Close_Click"/>
         </Grid>
     </Grid>
 </Window>

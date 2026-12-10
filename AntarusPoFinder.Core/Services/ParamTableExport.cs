@@ -1,10 +1,11 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
 using AntarusPoFinder.Core.Domain;
+using AntarusPoFinder.Core.Data;
 
 namespace AntarusPoFinder.Core.Services;
 
@@ -31,6 +32,29 @@ public enum ParamTableExportFormat { Csv, Txt }
 /// первое, на что жалуются; лишние три байта того не стоят.</summary>
 public static class ParamTableExport
 {
+    /// <summary>Выгрузка зависит от сохранённой ревизии, а не от наличия исходного .par на диске
+    /// или права редактировать: наладчик должен унести прочитанную таблицу в протокол.</summary>
+    public static bool CanExport(ParamTable? table, ParamTableRevision? revision) =>
+        table?.Id is int tableId && table.DeletedAt.Length == 0
+        && revision?.Id is not null && revision.TableId == tableId && revision.DeletedAt.Length == 0;
+
+    /// <summary>Из карточки берём последнюю живую ревизию; из просмотра — именно выбранную.
+    /// Проверка принадлежности не даёт случайно выгрузить строки другого документа под чужой шапкой.</summary>
+    public static string WriteRevision(string folder, Database db, int tableId, int? revisionId = null,
+        ParamTableExportFormat format = ParamTableExportFormat.Csv)
+    {
+        var table = db.GetParamTable(tableId);
+        var revisions = ParamTableNumbering.LiveRevisions(db, tableId);
+        var revision = revisionId is int wanted
+            ? revisions.FirstOrDefault(r => r.Id == wanted)
+            : revisions.FirstOrDefault();
+        if (!CanExport(table, revision))
+            throw new InvalidOperationException("Выберите сохранённую ревизию таблицы параметров.");
+        var rows = ParamTableEditing.Ordered(db.GetParamTableRows(revision!.Id!.Value), db.GetParamGroupOrder());
+        var columns = ParamTableColumnEditing.Visible(db.AllParamTableColumnsIncludingDeleted(tableId), rows);
+        return Write(folder, table!, rows, format, columns);
+    }
+
     /// <summary>Разделитель столбцов. Вынесен константой, чтобы в тесте не повторять догадку.</summary>
     public const char Separator = ';';
 
@@ -52,9 +76,10 @@ public static class ParamTableExport
     /// <summary>Собрать содержимое файла. Отдельно от записи на диск — чтобы это можно было
     /// проверить тестом, не трогая файловую систему.</summary>
     public static string Build(ParamTable table, IEnumerable<ParamTableRow> rows,
-        ParamTableExportFormat format = ParamTableExportFormat.Csv)
+        ParamTableExportFormat format = ParamTableExportFormat.Csv, IEnumerable<ParamTableColumn>? columns = null)
     {
         var sb = new StringBuilder();
+        var ownColumns = (columns ?? Enumerable.Empty<ParamTableColumn>()).ToList();
 
         // Шапка с названием документа: лист, вырванный из контекста, без неё превращается в
         // «какие-то числа», а переносят таблицу именно поодиночке.
@@ -64,7 +89,8 @@ public static class ParamTableExport
             sb.Append("# ").Append(format == ParamTableExportFormat.Txt ? TextCell(table!.Manufacturer) : table!.Manufacturer).Append('\n');
         sb.Append("# Выгружено ").Append(DateTime.Now.ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture)).Append('\n');
 
-        Line(sb, format, "Группа", "Код", "Параметр", "Значение", "Заводское", "Ед.", "Назначение", "Применимость", "Условие", "Описание");
+        Line(sb, format, new[] { "Группа", "Код", "Параметр", "Значение", "Заводское", "Ед.", "Назначение", "Применимость", "Условие", "Описание" }
+            .Concat(ownColumns.Select(c => c.Title)).ToArray());
 
         foreach (var row in rows ?? Enumerable.Empty<ParamTableRow>())
         {
@@ -72,12 +98,14 @@ public static class ParamTableExport
             // значит сбить тому, кто читает, ритм столбцов. Отдаём как есть, в столбце описания.
             if (string.Equals(row.Kind, ParamRowKind.Note, StringComparison.Ordinal))
             {
-                Line(sb, format, row.GroupName, "", "", "", "", "", "", row.Applicability, row.AppliesWhen, row.Description);
+                Line(sb, format, new[] { row.GroupName, "", "", "", "", "", "", row.Applicability, row.AppliesWhen, row.Description }
+                    .Concat(ExtraCells(row, ownColumns)).ToArray());
                 continue;
             }
 
-            Line(sb, format, row.GroupName, row.Code, row.Title, ValueOf(row), row.Factory, row.Unit,
-                ParamPurposes.Label(row.Purpose), row.Applicability, row.AppliesWhen, row.Description);
+            Line(sb, format, new[] { row.GroupName, row.Code, row.Title, ValueOf(row), row.Factory, row.Unit,
+                ParamPurposes.Label(row.Purpose), row.Applicability, row.AppliesWhen, row.Description }
+                .Concat(ExtraCells(row, ownColumns)).ToArray());
         }
 
         return sb.ToString();
@@ -85,13 +113,33 @@ public static class ParamTableExport
 
     /// <summary>Записать файл в выбранную папку и вернуть полный путь.</summary>
     public static string Write(string folder, ParamTable table, IEnumerable<ParamTableRow> rows,
-        ParamTableExportFormat format = ParamTableExportFormat.Csv)
+        ParamTableExportFormat format = ParamTableExportFormat.Csv, IEnumerable<ParamTableColumn>? columns = null)
     {
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, FileNameFor(table, format));
-        // UTF-8 именно с BOM — см. пояснение к классу.
-        File.WriteAllText(path, Build(table, rows, format), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        var temporary = Path.Combine(folder, "." + Guid.NewGuid().ToString("N") + ".tmp");
+        try
+        {
+            // Сначала полностью пишем рядом: ошибка записи не должна уничтожить прежний протокол.
+            // UTF-8 именно с BOM — см. пояснение к классу.
+            File.WriteAllText(temporary, Build(table, rows, format, columns), new UTF8Encoding(true));
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally
+        {
+            // Уборка не имеет права подменить собой настоящую ошибку записи: иначе человек увидит
+            // «не удалось удалить временный файл» вместо «протокол недоступен».
+            try { if (File.Exists(temporary)) File.Delete(temporary); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
         return path;
+    }
+
+    private static IEnumerable<string> ExtraCells(ParamTableRow row, IEnumerable<ParamTableColumn> columns)
+    {
+        var values = ParamRowExtra.Parse(row.Extra);
+        return columns.Select(c => values.TryGetValue(c.Key, out var value) ? value : "");
     }
 
     /// <summary>Значение так, как его читают: «снимается по месту» и прочие состояния — это ответ

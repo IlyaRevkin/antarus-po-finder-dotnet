@@ -87,16 +87,16 @@ public partial class CardParamsDialog : Window
 
     private Item? Current => FilesList.SelectedItem as Item;
 
-    /// <summary>Кнопки файла гаснут на таблице, и наоборот: таблица не лежит файлом на диске, её
-    /// нельзя ни «открыть папку», ни положить в протокол. Гасить, а не прятать — ряд кнопок,
-    /// меняющий состав от строки к строке, читается как мигание.</summary>
+    /// <summary>У таблицы нет папки исходного файла, но сохранённую ревизию можно собрать в CSV
+    /// для протокола. Гасим только действия без данных, сохраняя неподвижный ряд кнопок.</summary>
     private void RefreshButtons()
     {
         var item = Current;
         var isFile = item is { IsTable: false };
         OpenBtn.IsEnabled = item is not null;
         FolderBtn.IsEnabled = isFile;
-        ProtocolBtn.IsEnabled = isFile;
+        ProtocolBtn.IsEnabled = isFile || (item?.Table is { Id: int tableId } table
+            && ParamTableExport.CanExport(table, ParamTableNumbering.LiveRevisions(_services.Db, tableId).FirstOrDefault()));
         OpenBtn.Content = item is { IsTable: true } ? "Открыть таблицу" : "Открыть";
     }
 
@@ -191,9 +191,9 @@ public partial class CardParamsDialog : Window
     private void ToProtocol_Click(object sender, RoutedEventArgs e)
     {
         var item = Selected();
-        if (item?.File is null) return;
-        var full = Path.Combine(item.Folder, item.File.Filename);
-        if (!File.Exists(full))
+        if (item is null) return;
+        var full = item.File is { } file ? Path.Combine(item.Folder, file.Filename) : null;
+        if (full is not null && !File.Exists(full))
         {
             AppMessageBox.Show($"Файл не найден:\n{full}", "Параметры", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
@@ -211,11 +211,23 @@ public partial class CardParamsDialog : Window
         // InspectionDrop, не File.Copy напрямую: файл параметров мог годами лежать на сервере, и
         // его старая дата изменения перенеслась бы на копию — тогда автоочистка папки осмотра (по
         // возрасту файла) снесла бы его почти сразу после переноса. Хелпер ставит дату «сейчас».
-        InspectionDrop.CopyInto(proto, full, System.DateTime.Now);
+        string destination;
+        try
+        {
+            destination = item.Table?.Id is int tableId
+                ? ParamTableExport.WriteRevision(proto, _services.Db, tableId)
+                : InspectionDrop.CopyInto(proto, full!, System.DateTime.Now);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            AppMessageBox.Show($"Не удалось перенести параметры в протокол:\n{ex.Message}",
+                "Параметры", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
         // Не модальное окно с «ОК»: переносить файлы в протокол приходится подряд, и подтверждение
         // уже случившегося не должно требовать отдельного нажатия (см. FlashNote). Плашка уходит
         // сама — по щелчку в любом месте, при уходе фокуса с окна, при его сдвиге или по времени.
-        FlashNote.Show(this, $"Скопировано в протокол: {item.File.Filename}");
+        FlashNote.Show(this, $"Скопировано в протокол: {Path.GetFileName(destination)}");
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();

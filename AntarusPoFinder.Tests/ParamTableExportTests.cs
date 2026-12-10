@@ -12,6 +12,28 @@ namespace AntarusPoFinder.Tests;
 /// текст на объекте означает настройку не того параметра.</summary>
 public class ParamTableExportTests
 {
+    [Fact]
+    public void Ошибка_сборки_не_уничтожает_прежний_файл()
+    {
+        var folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "params-export-" + System.Guid.NewGuid());
+        System.IO.Directory.CreateDirectory(folder);
+        try
+        {
+            var path = System.IO.Path.Combine(folder, ParamTableExport.FileNameFor(Table()));
+            System.IO.File.WriteAllText(path, "исправная копия");
+            Assert.Throws<System.InvalidOperationException>(() => ParamTableExport.Write(folder, Table(), BrokenRows()));
+            Assert.Equal("исправная копия", System.IO.File.ReadAllText(path));
+            Assert.Single(System.IO.Directory.GetFiles(folder));
+        }
+        finally { System.IO.Directory.Delete(folder, recursive: true); }
+    }
+
+    private static IEnumerable<ParamTableRow> BrokenRows()
+    {
+        yield return Param("P0-02", "Канал команд", "2");
+        throw new System.InvalidOperationException("Не удалось прочитать следующую строку");
+    }
+
     private static ParamTable Table() => new() { Id = 1, Name = "Задание Modbus", Manufacturer = "Innovert" };
 
     private static ParamTableRow Param(string code, string title, string value) => new()

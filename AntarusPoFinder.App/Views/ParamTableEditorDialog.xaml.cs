@@ -164,6 +164,34 @@ public partial class ParamTableEditorDialog : Window
     public string ResultReason => ReasonInput.Text.Trim();
     public List<ParamTableRow> ResultRows { get; private set; } = new();
 
+    /// <summary>Чем кончилась правка: true — сохранили, false — ушли без сохранения, null — ещё
+    /// не решили. Отдельно от <see cref="Window.DialogResult"/> намеренно: DialogResult WPF
+    /// разрешает трогать ТОЛЬКО у окна, открытого через ShowDialog, а у показанного обычным Show
+    /// (и у не показанного вовсе — так окно живёт в тестах) присваивание бросает
+    /// InvalidOperationException и валит приложение. По этому падению у нас уже есть
+    /// автоматический отчёт, поэтому исход держим у себя, а наружу отдаём, только когда окно
+    /// действительно модальное.</summary>
+    internal bool? Outcome { get; private set; }
+
+    private bool _modal;
+    private bool _closing;
+
+    /// <summary>Единственный поддерживаемый способ открыть окно. Прячет <see cref="Window.ShowDialog"/>
+    /// ради одной строки — отметки «нас открыли модально», без которой окно не знает, можно ли ему
+    /// писать DialogResult.</summary>
+    public new bool? ShowDialog()
+    {
+        _modal = true;
+        return base.ShowDialog();
+    }
+
+    private void SetOutcome(bool saved)
+    {
+        Outcome = saved;
+        if (_modal) DialogResult = saved;
+        else if (!_closing) Close();
+    }
+
     private ParamTableEditorDialog(IEnumerable<string> groups, IEnumerable<ParamTableColumn>? columns)
     {
         InitializeComponent();
@@ -173,6 +201,12 @@ public partial class ParamTableEditorDialog : Window
         AddOwnColumns();
         RowsGrid.ItemsSource = _rows;
         Closing += Editor_Closing;
+        KeyDown += (_, e) =>
+        {
+            if (e.Key != System.Windows.Input.Key.Escape) return;
+            e.Handled = true;
+            ConfirmExit();
+        };
         foreach (var choice in TextFileEncoding.Choices) EncodingCombo.Items.Add(choice);
         EncodingCombo.SelectedIndex = 0;
         // Назначение строки (наладка/сервис). Столбец объявлен в разметке скрытым и открывается
@@ -335,6 +369,11 @@ public partial class ParamTableEditorDialog : Window
 
     private void Save_Click(object sender, RoutedEventArgs e)
     {
+        if (TrySave()) SetOutcome(true);
+    }
+
+    private bool TrySave()
+    {
         // Правка ячейки, из которой ещё не вышли, иначе в объект не попадёт: человек дописал
         // значение и сразу нажал «Сохранить», а сохранилось бы прежнее.
         RowsGrid.CommitEdit(DataGridEditingUnit.Row, true);
@@ -344,7 +383,7 @@ public partial class ParamTableEditorDialog : Window
             AppMessageBox.Show("У документа должно быть название — по нему его находят в списке.",
                 "Таблица параметров", MessageBoxButton.OK, MessageBoxImage.Warning);
             NameInput.Focus();
-            return;
+            return false;
         }
 
         var rows = ParamTableEditing.Tidy(_rows.Select(r => r.ToRow()), _groups);
@@ -352,11 +391,11 @@ public partial class ParamTableEditorDialog : Window
         {
             AppMessageBox.Show("В таблице не осталось ни одной строки — сохранять нечего.",
                 "Таблица параметров", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
+            return false;
         }
 
         ResultRows = rows;
-        DialogResult = true;
+        return true;
     }
 
     /// <summary>Строки и название одной строкой текста — этого достаточно, чтобы понять, изменилось
@@ -394,28 +433,35 @@ public partial class ParamTableEditorDialog : Window
     /// которой работа исчезает, обязана называть последствие.</summary>
     private bool ConfirmExit()
     {
-        if (!HasUnsavedChanges) return true;
+        // Завершаем активную ячейку ДО сравнения: крестик и Escape не обязаны уводить из неё фокус.
+        RowsGrid.CommitEdit(DataGridEditingUnit.Cell, true);
+        RowsGrid.CommitEdit(DataGridEditingUnit.Row, true);
+        var outcome = ParamTableEditorExit.Resolve(HasUnsavedChanges, () =>
+        {
+            var answer = AppMessageBox.Show(
+                "В таблице есть несохранённые правки." + Environment.NewLine + Environment.NewLine +
+                "«Да» — сохранить их новой ревизией." + Environment.NewLine +
+                "«Нет» — закрыть и потерять правки." + Environment.NewLine +
+                "«Отмена» — вернуться к правке.",
+                "Таблица параметров", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
 
-        var answer = AppMessageBox.Show(
-            "В таблице есть несохранённые правки." + Environment.NewLine + Environment.NewLine +
-            "«Да» — сохранить их новой ревизией." + Environment.NewLine +
-            "«Нет» — закрыть и потерять правки." + Environment.NewLine +
-            "«Отмена» — вернуться к правке.",
-            "Таблица параметров", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
-
-        if (answer == MessageBoxResult.Cancel) return false;
-        if (answer == MessageBoxResult.No) return true;
-
-        // Сохраняем тем же путём, что и кнопка «Сохранить»: вторая копия проверок разошлась бы с
-        // первой. Если сохранение не прошло (например, не осталось ни одной строки), остаёмся в окне.
-        Save_Click(this, new RoutedEventArgs());
-        return DialogResult == true;
+            return answer switch
+            {
+                MessageBoxResult.Yes => ParamTableEditorExit.Choice.Save,
+                MessageBoxResult.No => ParamTableEditorExit.Choice.Discard,
+                _ => ParamTableEditorExit.Choice.Cancel,
+            };
+        }, TrySave);
+        if (outcome == ParamTableEditorExit.Outcome.Stay) return false;
+        // Один и тот же путь проверок для кнопки сохранения и ухода. Успех возвращаем владельцу,
+        // который записывает ревизию, а не заменяем его отказом после ответа «Да».
+        SetOutcome(outcome == ParamTableEditorExit.Outcome.Saved);
+        return true;
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e)
     {
-        if (!ConfirmExit()) return;
-        DialogResult = false;
+        ConfirmExit();
     }
 
     /// <summary>Крестик окна — тот же выход, и обходить вопрос он не имеет права: закрывают окно
@@ -423,7 +469,15 @@ public partial class ParamTableEditorDialog : Window
     private void Editor_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         // Сохранение и отказ уже прошли через вопрос — второй раз спрашивать не за что.
-        if (DialogResult is not null) return;
-        if (!ConfirmExit()) e.Cancel = true;
+        if (Outcome is not null) return;
+        _closing = true;
+        try
+        {
+            if (!ConfirmExit()) e.Cancel = true;
+        }
+        finally
+        {
+            if (e.Cancel) _closing = false;
+        }
     }
 }

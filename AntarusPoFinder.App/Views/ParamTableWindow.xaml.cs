@@ -220,6 +220,8 @@ public partial class ParamTableWindow : Window
 
     private void ShowEmpty()
     {
+        _rows.Clear();
+        RefreshExportButtons();
         RevisionsList.ItemsSource = null;
         RowsGrid.ItemsSource = null;
         ApplicabilityCombo.ItemsSource = null;
@@ -265,6 +267,7 @@ public partial class ParamTableWindow : Window
 
     private void Revision_Changed(object sender, SelectionChangedEventArgs e)
     {
+        RefreshExportButtons();
         if (RevisionsList.SelectedItem is not RevisionVm selected || selected.Source.Id is not int revisionId)
             return;
 
@@ -632,6 +635,49 @@ public partial class ParamTableWindow : Window
     }
 
     // ── Действия ─────────────────────────────────────────────────────────────────────────────
+
+    private void RefreshExportButtons()
+    {
+        var canExport = ParamTableExport.CanExport(Current, (RevisionsList.SelectedItem as RevisionVm)?.Source);
+        ProtocolBtn.IsEnabled = canExport;
+        ExportCsvBtn.IsEnabled = canExport;
+        ExportTxtBtn.IsEnabled = canExport;
+    }
+
+    private void ToProtocol_Click(object sender, RoutedEventArgs e) => Export(ParamTableExportFormat.Csv, toProtocol: true);
+    private void ExportCsv_Click(object sender, RoutedEventArgs e) => Export(ParamTableExportFormat.Csv);
+    private void ExportTxt_Click(object sender, RoutedEventArgs e) => Export(ParamTableExportFormat.Txt);
+
+    private void Export(ParamTableExportFormat format, bool toProtocol = false)
+    {
+        var revision = (RevisionsList.SelectedItem as RevisionVm)?.Source;
+        if (!ParamTableExport.CanExport(Current, revision)) return;
+
+        var folder = toProtocol ? _services.Cfg.Get("inspection_folder") : "";
+        if (string.IsNullOrWhiteSpace(folder))
+        {
+            var picker = new Microsoft.Win32.OpenFolderDialog
+            {
+                Title = toProtocol ? "Выберите папку осмотра" : "Куда выгрузить таблицу параметров",
+            };
+            if (picker.ShowDialog() != true) return;
+            folder = picker.FolderName;
+            if (toProtocol) _services.Cfg.SetInspectionFolder(folder);
+        }
+
+        try
+        {
+            // Выгружаем всю ВЫБРАННУЮ ревизию, включая свои столбцы: отбор на экране не должен
+            // незаметно превращать протокол в неполную копию задания на настройку.
+            var path = ParamTableExport.WriteRevision(folder, _services.Db, Current!.Id!.Value, revision!.Id, format);
+            FlashNote.Show(this, $"Таблица выгружена: {path}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            AppMessageBox.Show($"Не удалось выгрузить таблицу:\n{ex.Message}",
+                "Таблица параметров", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
 
     /// <summary>Пустая таблица с нуля. Тот же редактор, что и у правки существующей, только список
     /// строк пустой: заводить ради этого отдельное окно незачем, а расхождение двух окон в том, как
