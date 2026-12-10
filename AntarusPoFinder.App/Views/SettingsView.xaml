@@ -1584,6 +1584,10 @@
                                  пункта нет, и человек по ней ничего бы не нашёл. -->
                             <TextBlock Text="Печатается из карточки прошивки — кнопка «QR инструкции»."
                                        Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                            <CheckBox x:Name="QrInstructionIconOnlyCheck" Margin="0,0,0,10"
+                                      Content="Показывать кнопку QR инструкции значком вместо текста"
+                                      Checked="QrInstructionIconOnly_Changed" Unchecked="QrInstructionIconOnly_Changed"
+                                      ToolTip="Личная настройка карточек поиска. Снимите флажок, чтобы видеть подпись «QR инструкции»."/>
 
                             <!-- Заглушка живёт по тому же адресу, что и будущая инструкция, и до её
                                  появления именно её открывает напечатанный QR — то есть это часть

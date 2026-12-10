@@ -2371,6 +2371,7 @@ public partial class SettingsView : UserControl
         _printingTabFilling = true;
         try
         {
+            QrInstructionIconOnlyCheck.IsChecked = _services.Cfg.QrInstructionIconOnly();
             InstructionBaseUrlInput.Text = _services.Cfg.InstructionBaseUrl();
             LabelWidthInput.Text = _services.Cfg.LabelWidthMm().ToString("0.##", CultureInfo.CurrentCulture);
             LabelHeightInput.Text = _services.Cfg.LabelHeightMm().ToString("0.##", CultureInfo.CurrentCulture);
@@ -2406,6 +2407,16 @@ public partial class SettingsView : UserControl
         {
             _printingTabFilling = false;
         }
+    }
+
+    private void QrInstructionIconOnly_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_printingTabFilling || _services is null) return;
+        var iconOnly = QrInstructionIconOnlyCheck.IsChecked == true;
+        if (iconOnly == _services.Cfg.QrInstructionIconOnly()) return;
+        _services.Cfg.SetQrInstructionIconOnly(iconOnly);
+        // Поиск кэширует карточки: без пометки возврат из настроек оставил бы прежний вид кнопки.
+        _host.InvalidateSearchResults();
     }
 
     /// <summary>Куда программа будет смотреть за наклейками с текущими настройками — то же

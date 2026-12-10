@@ -145,6 +145,7 @@ public partial class ConfigService
         ["programmer_password"] = "",
         ["current_role"] = "naladchik",
         ["theme"] = "light",
+        ["qr_instruction_icon_only"] = "true",
         ["keep_archives"] = "false",
         ["image_server_port"] = "9876",
         // Мобильный доступ слушает СВОЙ порт, а не порт приёма фото: вкладка «Осмотр» может быть
@@ -1464,6 +1465,11 @@ public partial class ConfigService
     public void SetRole(string role) => Set("current_role", role);
 
     public string Theme() => Get("theme");
+
+    /// <summary>Личный вид кнопки QR. Значение по умолчанию читается и в установленных базах,
+    /// где ключа ещё нет: сохраняем привычный значок без миграции и перезаписи чужого выбора.</summary>
+    public bool QrInstructionIconOnly() => Get("qr_instruction_icon_only").Equals("true", StringComparison.OrdinalIgnoreCase);
+    public void SetQrInstructionIconOnly(bool value) => Set("qr_instruction_icon_only", value ? "true" : "false");
 
     /// <summary>Цвет акцента — отдельно от темы: светлая/тёмная и цвет выбираются независимо,
     /// поэтому и хранятся порознь. Пусто = синий, исходный цвет приложения.</summary>

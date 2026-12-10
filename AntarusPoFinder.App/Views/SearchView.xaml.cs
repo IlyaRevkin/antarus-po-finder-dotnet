@@ -815,6 +815,7 @@ public partial class SearchView : UserControl
                 LoaderConnected = loaderConnected,
                 TagsPending = pendingSubjects.Contains(result.FwVersionId.ToString()),
                 HasStoredQr = qrCovered.Contains(result.FwVersionId),
+                QrInstructionIconOnly = _services.Cfg.QrInstructionIconOnly(),
                 DiskScanPending = true,
                 // По контроллеру/подсказке файла — до обхода диска; после обхода уточняется тем, что
                 // реально нашлось рядом (см. ScanDiskFlagsAsync).

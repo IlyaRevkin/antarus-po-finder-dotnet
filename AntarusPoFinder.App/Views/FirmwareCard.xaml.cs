@@ -38,6 +38,9 @@ public sealed record FirmwareCardFlags
     /// посчитали заранее, и напечатать наклейку можно хоть на объекте без сети.</summary>
     public bool HasStoredQr { get; init; }
 
+    /// <summary>Личный выбор вида кнопки: значок экономит место, текст поясняет назначение.</summary>
+    public bool QrInstructionIconOnly { get; init; } = true;
+
     /// <summary>У инструкции есть исходный документ Word (.docx/.doc) — можно предложить «Редактировать
     /// инструкцию». Считается тем же обходом, что и HasInstructions (см. SearchView.ResolveInstruction).</summary>
     public bool HasInstructionDocx { get; init; }
@@ -543,10 +546,10 @@ public partial class FirmwareCard : UserControl
                 ? "Наклейка со ссылкой на инструкцию: предпросмотр, настройка макета и печать"
                 : "Инструкция ещё в разработке, но ссылка уже постоянная: наклейку можно печатать — "
                   + "когда документ допишут, тот же QR откроет его";
-            // Просьба наладчиков: «QR показывать значком, а не подписью» — ряд действий короче,
-            // а сам QR узнаётся с одного взгляда. Подпись не пропадает, а уезжает в подсказку и в
-            // имя для экранного диктора (см. MakeIconOnly).
-            MakeIconOnly(qrBtn, "Icon.QrCode");
+            // Значок сокращает ряд действий, но не всем понятен без подписи. Поэтому вид выбирают
+            // в настройках печати; подсказка и имя для экранного диктора остаются в обоих режимах.
+            if (flags.QrInstructionIconOnly)
+                MakeIconOnly(qrBtn, "Icon.QrCode");
             ActionsPanel.Children.Add(qrBtn);
         }
 
