@@ -36,6 +36,12 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
     /// только Конфиг\revision.json, пока ревизия не выросла).</summary>
     private DispatcherTimer? _revisionPollTimer;
     private DispatcherTimer? _sessionTimer;
+    private DispatcherTimer? _sessionTerminationTimer;
+    private readonly SessionFilePoller _sessionTerminationPoller =
+        new(ConfigSyncService.ReadSessionsForTermination);
+    private bool _sessionTerminationPolling;
+    private bool _sessionShutdownStarted;
+    private bool _sessionTerminationNoticeOpen;
     /// <summary>Best-effort триггер по изменению файла (Задача 3) — ДОПОЛНЕНИЕ к опросу выше, не
     /// замена: по SMB FileSystemWatcher ненадёжен (событие может не долететь/задвоиться/опоздать).
     /// См. SetupConfigWatcher.</summary>
@@ -1078,6 +1084,12 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         _sessionTimer.Tick += (_, _) => SessionTick();
         _sessionTimer.Start();
 
+        // Только sessions.json, независимо от полного обмена и heartbeat. Метаданные и чтение
+        // выполняются работником с ограниченным ожиданием, без доступа к общей SQLite из фона.
+        _sessionTerminationTimer = new DispatcherTimer { Interval = AppSessions.TerminationPollInterval };
+        _sessionTerminationTimer.Tick += async (_, _) => await PollSessionTerminationAsync();
+        _sessionTerminationTimer.Start();
+
         // FileSystemWatcher на Конфиг\revision.json — best-effort триггер «по изменению» (Задача 3),
         // ДОПОЛНЕНИЕ к опросу выше, а не замена: по SMB он ненадёжен (событие может не долететь,
         // задвоиться или прийти с задержкой) — если событие не пришло, следующий тик
@@ -1088,20 +1100,15 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
     }
 
     /// <summary>Уже сказали человеку, что его сеанс завершён, но выход отложен долгой операцией.
-    /// Один раз: тик приходит каждые несколько минут, а заливка идёт десятки — повторять одно и то
+    /// Один раз: проверка приходит каждые 10 секунд, а заливка идёт минуты — повторять одно и то
     /// же значило бы отвлекать наладчика от контроллера именно тогда, когда нельзя.</summary>
     private bool _sessionEndDeferredAnnounced;
 
     /// <summary>ОТМЕТИТЬСЯ ЖИВЫМ И ПРОВЕРИТЬ, НЕ ЗАВЕРШЁН ЛИ СЕАНС. Зовётся по таймеру (см.
     /// StartTimers).
     ///
-    /// ⚠️ ВЫХОД ОТКЛАДЫВАЕТСЯ, ПОКА ИДЁТ ДОЛГАЯ ОПЕРАЦИЯ. Это ровно те грабли, на которых уже
-    /// обожглись с автообновлением: «автоматический перезапуск Finder для обновления происходит при
-    /// заливке прошивки в контроллер, что может привести к окирпичиванию контроллера». Завершение
-    /// сеанса — такой же принудительный выход, и правило у него то же самое и физически ТО ЖЕ
-    /// (AppSessions.ShutdownDelayReason зовёт LongOperationRules.RestartBlockReason, а не свою
-    /// копию списка). Сеанс при этом уже помечен завершающимся, и администратор видит в списке
-    /// «завершается» — то есть его команда принята, просто исполняется не мгновенно.</summary>
+    /// Обычный выход ждёт долгую операцию по общим правилам AppSessions; принудительный
+    /// обходит отсрочку. Частый канал проверяет завершение независимо от этого обмена.</summary>
     private void SessionTick()
     {
         try
@@ -1118,11 +1125,47 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
                 catch { }
             });
 
+            CheckSessionTermination();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error(AppLog.AreaSync, $"тик сеанса не прошёл: {ex.Message}");
+        }
+    }
+
+    private async Task PollSessionTerminationAsync()
+    {
+        if (_sessionTerminationPolling || _sessionShutdownStarted) return;
+        _sessionTerminationPolling = true;
+        try
+        {
+            var root = _services.Cfg.RootPath();
+            if (!string.IsNullOrEmpty(root))
+            {
+                var rows = await _sessionTerminationPoller.PollAsync(ConfigSyncService.SessionsPathFor(root));
+                // Нужна только команда своему запуску; список всех сеансов и heartbeat оставляем
+                // трёхминутному обмену. Слияние в SQLite делаем после await на потоке интерфейса.
+                var own = rows?.Where(s => s.SessionId == _services.SessionId).ToList();
+                if (own is { Count: > 0 }) _services.Db.MergeSessions(own);
+            }
+        }
+        catch { /* Частый опрос не превращает недоступную шару в поток ошибок журнала. */ }
+        finally { _sessionTerminationPolling = false; }
+        // Модальное уведомление обычного выхода качает Dispatcher. Освобождаем флаг заранее,
+        // чтобы следующий опрос мог получить усиленную команду, даже пока это окно открыто.
+        CheckSessionTermination();
+    }
+
+    private void CheckSessionTermination()
+    {
+        if (_sessionShutdownStarted) return;
+        try
+        {
             var mine = _services.Db.FindSession(_services.SessionId);
             if (mine is null || string.IsNullOrEmpty(mine.EndedAt) || !string.IsNullOrEmpty(mine.ClosedAt))
                 return;
 
-            if (Core.Services.AppSessions.ShutdownDelayReason(_services.Operations.Active) is { } wait)
+            if (Core.Services.AppSessions.ShutdownDelayReason(mine, _services.Operations.Active) is { } wait)
             {
                 if (_sessionEndDeferredAnnounced) return;
                 _sessionEndDeferredAnnounced = true;
@@ -1131,11 +1174,38 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
                 return;
             }
 
-            // Отметка о закрытии ставится ДО самого закрытия: окно закрытия (MainWindow_Closing)
-            // поставит её же повторно, и это не помешает — CloseSession не перебивает уже
-            // записанный момент. А вот наоборот — положиться только на обработчик закрытия —
-            // значило бы потерять факт выхода, если программу в этот момент снимут жёстко.
+            if (mine.EndImmediately)
+            {
+                _sessionShutdownStarted = true;
+                // Окно не спрашивает подтверждения и не удерживает сеанс до нажатия «ОК».
+                // Сначала вооружаем жёсткий выход: даже ошибка записи closed_at не отменит его.
+                ForcedSessionExit.Start(mine);
+                _services.Db.CloseSession(_services.SessionId);
+                var sessions = _services.Db.GetSessions();
+                var root = _services.Cfg.RootPath();
+                var keepDays = _services.Cfg.SessionKeepDays();
+                var originId = _services.Db.UsageOriginId();
+                _ = Task.Run(() =>
+                {
+                    try { ConfigSyncService.PushSessions(root, sessions, keepDays, originId); }
+                    catch { }
+                });
+                return;
+            }
+
+            // Обычное уведомление модальное, но НЕ закрывает частый канал: пока человек читает
+            // его, супер-администратор всё ещё может прислать принудительное завершение.
+            if (_sessionTerminationNoticeOpen) return;
+            _sessionTerminationNoticeOpen = true;
+            try
+            {
+                AppMessageBox.Show(Core.Services.AppSessions.TerminationNotice(mine),
+                    "Сеанс завершён", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            finally { _sessionTerminationNoticeOpen = false; }
+            if (_sessionShutdownStarted) return;
             _services.Db.CloseSession(_services.SessionId);
+            _sessionShutdownStarted = true;
             _ = Task.Run(() =>
             {
                 try { ConfigSyncService.PushOwnSessions(_services, _services.Cfg.RootPath()); }
@@ -1144,9 +1214,6 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
 
             AppLog.Info(AppLog.AreaSync,
                 $"сеанс завершён администратором ({mine.EndedBy}) — выходим");
-            AppMessageBox.Show(Core.Services.AppSessions.TerminationNotice(mine),
-                "Сеанс завершён", MessageBoxButton.OK, MessageBoxImage.Warning);
-
             // Честный выход, а не сворачивание в трей: сеанс завершили, и программа, оставшаяся
             // висеть значком, продолжала бы писать в общие данные ровно так же.
             MainWindow.ForceRealExit = true;

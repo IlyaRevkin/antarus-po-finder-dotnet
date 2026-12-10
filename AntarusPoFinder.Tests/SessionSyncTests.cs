@@ -15,7 +15,7 @@ namespace AntarusPoFinder.Tests;
 public class SessionSyncTests
 {
     [Fact]
-    public void TwoMachines_ExchangeOwnSessionsWithoutOverwritingForeignRows()
+    public void TwoMachines_ExchangeSessionsAndForeignTerminationRequests()
     {
         using var m = new TwoMachines();
         var a = Start(m.SvcA, "machine-a", "domain\\alice", "1.2.3", "рабочая");
@@ -26,12 +26,13 @@ public class SessionSyncTests
         ConfigSyncService.PullForeignSessions(m.SvcB, m.Root.Path);
         AssertSession(a, m.DbB.GetSessions().Single(s => s.SessionId == a.SessionId));
 
-        // Чужая локальная копия намеренно изменена: отправитель не вправе переписать её в файле.
+        // Просьба с чужой машины должна попасть в узкий канал, сохранив сам сеанс.
         m.DbB.RequestEndSession(a.SessionId, "local-admin");
         ConfigSyncService.PushOwnSessions(m.SvcB, m.Root.Path);
         var rows = ReadFile(m.Root.Path);
         Assert.Equal(2, rows.Count);
-        Assert.Equal("", rows.Single(s => s.SessionId == a.SessionId).EndedAt);
+        Assert.NotEmpty(rows.Single(s => s.SessionId == a.SessionId).EndedAt);
+        Assert.Equal("local-admin", rows.Single(s => s.SessionId == a.SessionId).EndedBy);
         ConfigSyncService.PullForeignSessions(m.SvcA, m.Root.Path);
         AssertSession(b, m.DbA.GetSessions().Single(s => s.SessionId == b.SessionId));
 

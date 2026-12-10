@@ -31,6 +31,8 @@ public static class AppMessageBox
         var result = MessageBoxResult.None;
         var win = new Window
         {
+            Icon = new System.Windows.Media.Imaging.BitmapImage(new System.Uri(
+                "pack://application:,,,/AntarusPoFinder.App;component/Assets/icon.ico", System.UriKind.Absolute)),
             Title = caption,
             SizeToContent = SizeToContent.WidthAndHeight,
             MinWidth = 320,

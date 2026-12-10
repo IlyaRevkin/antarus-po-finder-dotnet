@@ -901,6 +901,8 @@ public partial class Database : IDisposable
     /// </summary>
     private void EnsureColumnsExist()
     {
+        // DEFAULT 0 сохраняет обычный выход старых сеансов; повторное открытие базы безопасно.
+        AddColumnsIfMissing("app_sessions", ("end_immediately", "INTEGER NOT NULL DEFAULT 0"));
         AddColumnsIfMissing("equipment_groups", ("prefix", "INTEGER NOT NULL DEFAULT 0"), ("sort_order", "INTEGER NOT NULL DEFAULT 0"), ("sync_id", "TEXT NOT NULL DEFAULT ''"), ("updated_at", "TEXT NOT NULL DEFAULT ''"));
         // no_instruction — «на этот шкаф инструкции не будет вовсе» (рациональные шкафы, см.
         // EquipmentSubType.NoInstruction и StubKind.NotPlanned). Добавляется явной миграцией, а не

@@ -534,6 +534,7 @@ public class ExportedSession
     [JsonPropertyName("heartbeat_at")] public string HeartbeatAt { get; set; } = "";
     [JsonPropertyName("ended_at")] public string EndedAt { get; set; } = "";
     [JsonPropertyName("ended_by")] public string EndedBy { get; set; } = "";
+    [JsonPropertyName("end_immediately")] public bool EndImmediately { get; set; }
     [JsonPropertyName("closed_at")] public string ClosedAt { get; set; } = "";
 }
 

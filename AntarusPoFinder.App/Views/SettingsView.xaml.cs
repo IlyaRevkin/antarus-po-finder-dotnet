@@ -692,6 +692,7 @@ public partial class SettingsView : UserControl
             ConnectRemoteBtn.IsEnabled = false;
         }
         EndSessionBtn.Visibility = Core.Services.AppSessions.IsSuperAdmin(role) ? Visibility.Visible : Visibility.Collapsed;
+        EndSessionImmediatelyBtn.Visibility = EndSessionBtn.Visibility;
         TabBtnUsers.Visibility = isAdmin ? Visibility.Visible : Visibility.Collapsed;
         // «Чистка диска» переименовывает, переносит и безвозвратно удаляет файлы на общем диске, то
         // есть чужую работу. Была единственной администраторской СТРАНИЦЕЙ (RolesConfig.RoleAccess) —
@@ -4754,9 +4755,9 @@ public partial class SettingsView : UserControl
 
         SessionsHintText.Text = isSuperAdmin
             ? "Все запущенные копии программы: кто, с какой машины и под какой версией работает. " +
-              "Сеанс можно завершить — программа на той машине выйдет сама при ближайшей проверке. " +
-              "Если там идёт заливка в ПЛК или другая долгая операция, выход подождёт её окончания: " +
-              "оборвать её значит оставить контроллер без рабочей прошивки."
+              "Проверка завершения идёт каждые 10 секунд при доступной общей папке. " +
+              "Обычное завершение ждёт конца активных операций. «Завершить немедленно» оборвёт их, " +
+              "включая заливку в ПЛК: контроллер может остаться без рабочей прошивки."
             : "Ваши сеансы работы: где вы сейчас залогинены и когда программа последний раз подавала " +
               "признаки жизни. Чужие сеансы и завершение доступны супер-администратору.";
 
@@ -4865,15 +4866,23 @@ public partial class SettingsView : UserControl
     }
 
     /// <summary>«Завершить сеанс» — ЗАПИСЬ ПРОСЬБЫ, а не убийство процесса. Программа на той машине
-    /// увидит её своим тиком (MainWindowViewModel.SessionTick) и выйдет сама, дождавшись окончания
-    /// долгой операции. Грубо снимать процесс нельзя: на том конце может идти заливка в ПЛК, и
-    /// обрыв оставит контроллер без рабочей прошивки.
+    /// увидит её своей проверкой и выйдет сама, дождавшись окончания долгой операции: на том конце
+    /// может идти заливка в ПЛК, и обрыв оставит контроллер без рабочей прошивки. Это те же грабли,
+    /// что и с автообновлением, и правило у них общее и физически одно
+    /// (AppSessions.ShutdownDelayReason зовёт LongOperationRules.RestartBlockReason).
     ///
-    /// Просьба доезжает до чужой машины обычным обменом общего конфига: это ДОПИСАННОЕ ПОЛЕ
-    /// (ended_at), а не удаление строки, — а удаления синхронизация не переносит (см. CLAUDE.md и
-    /// AppSessions.Merge, где разобран случай «администратор пометил, коллега в это же время
-    /// отметился живым»).</summary>
-    private void EndSession_Click(object sender, RoutedEventArgs e)
+    /// «Завершить немедленно» отсрочку СОЗНАТЕЛЬНО обходит — он заведён против внештатного
+    /// подключения, где ждать чужую операцию незачем, а цена промедления выше цены оборванной
+    /// заливки. Поэтому он отдельное действие с отдельным предупреждением, а не галочка рядом.
+    ///
+    /// Просьба доезжает до чужой машины ДОПИСАННЫМ ПОЛЕМ (ended_at), а не удалением строки, —
+    /// удаления синхронизация не переносит (см. CLAUDE.md и AppSessions.Merge, где разобран случай
+    /// «администратор пометил, коллега в это же время отметился живым»).</summary>
+    private async void EndSession_Click(object sender, RoutedEventArgs e) => await EndSelectedSessionAsync(false);
+
+    private async void EndSessionImmediately_Click(object sender, RoutedEventArgs e) => await EndSelectedSessionAsync(true);
+
+    private async Task EndSelectedSessionAsync(bool immediately)
     {
         if (SessionsGrid.SelectedItem is not SessionRow row)
         {
@@ -4882,31 +4891,62 @@ public partial class SettingsView : UserControl
         }
 
         var refusal = Core.Services.AppSessions.TerminationRefusal(
-            _services.Cfg.CurrentRole(), row.Record, _services.SessionId, DateTime.Now);
+            _services.Cfg.CurrentRole(), _services.Db.FindSession(row.Record.SessionId) ?? row.Record,
+            _services.SessionId, DateTime.Now, immediately);
         if (refusal is not null)
         {
             AppMessageBox.Show(refusal, "Сеансы", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
+        var warning = immediately
+            ? "Программа на той машине закроется принудительно, даже если сейчас идёт операция. " +
+              "Если там идёт заливка в ПЛК, она оборвётся на полпути. Контроллер может остаться без рабочей прошивки. " +
+              "Несохранённые данные потеряются. Завершить немедленно?"
+            : "Программа там закроется после ближайшей проверки (каждые 10 секунд при доступной общей папке). " +
+              "Если идёт заливка в ПЛК или другая долгая операция, выход подождёт её окончания.";
         var answer = AppMessageBox.Show(
             $"Завершить сеанс: {row.UserLogin} на {row.MachineName} (версия {row.AppVersion})?" + Environment.NewLine + Environment.NewLine +
-            "Программа там закроется при ближайшей проверке — обычно в течение нескольких минут. " +
-            "Если идёт заливка в ПЛК или другая долгая операция, выход подождёт её окончания.",
-            "Завершить сеанс", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+            warning, immediately ? "Завершить немедленно" : "Завершить сеанс",
+            MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
         if (answer != MessageBoxResult.Yes) return;
 
-        _services.Db.RequestEndSession(row.Record.SessionId, _services.CurrentUserName);
-
-        // Отправить сразу, а не ждать очередного тика: смысл кнопки в том, чтобы человек перестал
-        // писать в общие данные СЕЙЧАС, и лишние полчаса ожидания обмена отменяют половину смысла.
-        // Не доехало — правка осталась в накопителе и видна на плашке, как любая другая.
-        _host.PushCatalogChange(
-            $"Завершён сеанс: {row.UserLogin} на {row.MachineName}", "", NotificationCategory.Sync);
-        _host.ShowStatus($"Сеанс {row.UserLogin} на {row.MachineName} помечен на завершение. " +
-                         "Программа там закроется, когда увидит отметку.",
-            category: NotificationCategory.Sync);
-        LoadSessionsTab();
+        // Диалог качает Dispatcher: за время подтверждения роль и запись могли измениться.
+        refusal = Core.Services.AppSessions.TerminationRefusal(_services.Cfg.CurrentRole(),
+            _services.Db.FindSession(row.Record.SessionId) ?? row.Record, _services.SessionId, DateTime.Now, immediately);
+        if (refusal is not null) { _host.ShowStatus(refusal); return; }
+        _services.Db.RequestEndSession(row.Record.SessionId, _services.CurrentUserName, immediately);
+        var snapshot = _services.Db.GetSessions();
+        var root = _services.Cfg.RootPath();
+        var keepDays = _services.Cfg.SessionKeepDays();
+        var originId = _services.Db.UsageOriginId();
+        _host.ShowStatus("Отправляем команду завершения в общую папку…", category: NotificationCategory.Sync);
+        ReloadSessionsTab();
+        try
+        {
+            // Узкий канал нужен сразу: полный экспорт каталога может быть выключен или занят.
+            // Снимок снят в UI; внутри сетевой задачи общей SQLite нет.
+            await Task.Run(async () =>
+            {
+                for (var attempt = 0; ; attempt++)
+                {
+                    try
+                    {
+                        if (!ConfigSyncService.PushSessions(root, snapshot, keepDays, originId))
+                            throw new IOException("Общая папка недоступна.");
+                        break;
+                    }
+                    catch (IOException) when (attempt < 2) { await Task.Delay(100); }
+                }
+            });
+            _host.ShowStatus($"Команда завершения для {row.UserLogin} на {row.MachineName} отправлена. " +
+                "Целевая программа проверяет её каждые 10 секунд.", category: NotificationCategory.Sync);
+        }
+        catch (Exception ex)
+        {
+            _host.ShowStatus($"Команда пока не отправлена: {ex.Message} Повторим при очередном обмене сеансами.",
+                category: NotificationCategory.Sync);
+        }
     }
 
     private void RefreshFirmware_Click(object sender, RoutedEventArgs e) => LoadFirmwareTab();

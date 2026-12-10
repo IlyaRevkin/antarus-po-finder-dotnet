@@ -15,10 +15,11 @@ namespace AntarusPoFinder.Core.Services;
 /// знает про таймеры и выход из программы, — в приложении.</summary>
 public static class AppSessions
 {
-    /// <summary>Как часто программа отмечается живой. Несколько минут, а не секунды: отметка — это
-    /// запись в общий конфиг, который ездит по сетевой шаре, и бить по ней чаще, чем ходит сама
-    /// синхронизация, бессмысленно — всё равно доедет не раньше.</summary>
+    /// <summary>Отметки жизни отправляем раз в три минуты, чтобы не увеличивать сетевые записи.
+    /// Команды завершения читаются отдельно, по TerminationPollInterval.</summary>
     public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromMinutes(3);
+
+    public static readonly TimeSpan TerminationPollInterval = TimeSpan.FromSeconds(10);
 
     /// <summary>Через сколько МОЛЧАНИЯ сеанс считается протухшим.
     ///
@@ -140,7 +141,8 @@ public static class AppSessions
     /// <summary>Почему этот сеанс завершить нельзя. null — можно, кнопка живая.
     ///
     /// Текст готов к показу: отказ без причины человек читает как «не работает кнопка».</summary>
-    public static string? TerminationRefusal(string? role, AppSession session, string ownSessionId, DateTime now)
+    public static string? TerminationRefusal(string? role, AppSession session, string ownSessionId, DateTime now,
+        bool immediately = false)
     {
         if (!IsSuperAdmin(role))
             return "Завершать чужие сеансы может только супер-администратор.";
@@ -154,7 +156,8 @@ public static class AppSessions
             // Протухший не завершаем намеренно: программы там давно нет, отметка никому не доедет,
             // а строка навсегда осталась бы «завершается» — то есть список врал бы о сделанном.
             AppSessionState.Stale => "Сеанс и так не отвечает — завершать нечего.",
-            AppSessionState.Ending => "Сеанс уже помечен на завершение, идёт выход.",
+            // Можно усилить обычную просьбу, которая ждёт конца операции, до принудительной.
+            AppSessionState.Ending when !immediately || session.EndImmediately => "Сеанс уже помечен на завершение, идёт выход.",
             _ => null,
         };
     }
@@ -162,7 +165,7 @@ public static class AppSessions
     public static bool CanTerminate(string? role, AppSession session, string ownSessionId, DateTime now) =>
         TerminationRefusal(role, session, ownSessionId, now) is null;
 
-    /// <summary>⚠️ ПОЧЕМУ ВЫХОД ОТКЛАДЫВАЕТСЯ. null — выходить можно прямо сейчас.
+    /// <summary>Почему ОБЫЧНЫЙ выход откладывается. null — выходить можно прямо сейчас.
     ///
     /// Завершение сеанса — это такой же принудительный выход из программы, как автообновление, и
     /// грабли у него ровно те же, на которые уже наступали: «автоматический перезапуск Finder для
@@ -177,10 +180,16 @@ public static class AppSessions
     public static string? ShutdownDelayReason(IEnumerable<LongOperation> active) =>
         LongOperationRules.RestartBlockReason(active);
 
+    public static string? ShutdownDelayReason(AppSession session, IEnumerable<LongOperation> active) =>
+        session.EndImmediately ? null : ShutdownDelayReason(active);
+
     /// <summary>Что сказать человеку, которому супер-администратор завершил сеанс.</summary>
     public static string TerminationNotice(AppSession session)
     {
         var who = string.IsNullOrWhiteSpace(session.EndedBy) ? "Супер-администратор" : session.EndedBy;
+        if (session.EndImmediately)
+            return $"{who} принудительно завершил ваш сеанс. Программа закрывается немедленно, " +
+                   "активные операции будут оборваны.";
         return $"{who} завершил ваш сеанс работы. Программа закроется — войдите заново.";
     }
 
@@ -209,6 +218,8 @@ public static class AppSessions
     /// завершить бесследно исчезла бы. Поэтому: отметка жизни берётся МАКСИМАЛЬНАЯ, а завершение —
     /// ЛИПКОЕ: раз проставленное, оно не снимается ничем и никогда. Поставленное дважды берётся
     /// РАННЕЕ — это момент решения, а не момент, когда новость доехала.
+    /// Принудительное решение имеет приоритет над обычным; между двумя принудительными
+    /// выбираем раннее вместе с подписью. Так усиление просьбы переживает старые снимки.
     ///
     /// Так «завершение» оказывается добавлением данных, а не удалением, и доезжает до чужой машины
     /// обычным обменом конфига — тем самым, который удаления не переносит (см. CLAUDE.md и
@@ -216,6 +227,14 @@ public static class AppSessions
     public static AppSession Merge(AppSession? mine, AppSession incoming)
     {
         if (mine is null) return Copy(incoming);
+
+        // Принудительное решение сильнее обычного. Внутри одного режима по-прежнему берём
+        // раннее решение целиком с подписью: иначе при усилении просьбы показали бы чужое имя.
+        var ending = mine.EndImmediately != incoming.EndImmediately
+            ? (mine.EndImmediately ? mine : incoming)
+            : string.IsNullOrEmpty(mine.EndedAt) ? incoming
+            : string.IsNullOrEmpty(incoming.EndedAt) ? mine
+            : string.CompareOrdinal(mine.EndedAt, incoming.EndedAt) <= 0 ? mine : incoming;
 
         return new AppSession
         {
@@ -232,12 +251,9 @@ public static class AppSessions
             HeartbeatAt = Latest(mine.HeartbeatAt, incoming.HeartbeatAt),
 
             // Липкие поля — см. разбор выше.
-            EndedAt = Earliest(mine.EndedAt, incoming.EndedAt),
-            EndedBy = string.IsNullOrEmpty(mine.EndedAt) ? Prefer(incoming.EndedBy, mine.EndedBy)
-                    : string.IsNullOrEmpty(incoming.EndedAt) ? mine.EndedBy
-                    // Обе машины пометили сеанс — «кто завершил» берём у той, чьё решение раньше:
-                    // иначе подпись разъехалась бы с отметкой времени рядом с ней.
-                    : string.CompareOrdinal(mine.EndedAt, incoming.EndedAt) <= 0 ? mine.EndedBy : incoming.EndedBy,
+            EndedAt = ending.EndedAt,
+            EndedBy = ending.EndedBy,
+            EndImmediately = mine.EndImmediately || incoming.EndImmediately,
             ClosedAt = Earliest(mine.ClosedAt, incoming.ClosedAt),
         };
     }
@@ -254,6 +270,7 @@ public static class AppSessions
         HeartbeatAt = s.HeartbeatAt,
         EndedAt = s.EndedAt,
         EndedBy = s.EndedBy,
+        EndImmediately = s.EndImmediately,
         ClosedAt = s.ClosedAt,
     };
 

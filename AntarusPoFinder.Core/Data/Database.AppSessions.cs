@@ -74,21 +74,25 @@ public partial class Database
     }
 
     /// <summary>Администратор просит завершить чужой сеанс. Это ЗАПИСЬ ПРОСЬБЫ, а не выход:
-    /// программа на той машине увидит её ближайшим тиком и выйдет сама, дождавшись окончания долгой
-    /// операции (см. AppSessions.ShutdownDelayReason).
+    /// программа на той машине увидит её частым опросом. Обычная просьба ждёт окончания долгой
+    /// операции, принудительная — нет (см. AppSessions.ShutdownDelayReason).
     ///
-    /// Условие `ended_at = ''` — не оптимизация: просьба липкая (см. AppSessions.Merge), и
-    /// повторное нажатие не должно сдвигать момент решения вперёд, иначе слияние начнёт выбирать
-    /// между двумя разными «раньше» и подпись разъедется со временем.</summary>
-    public void RequestEndSession(string sessionId, string endedBy)
+    /// Повторное нажатие не меняет момент и подпись решения. Исключение — усиление обычной
+    /// просьбы до принудительной: для неё сохраняем того, кто осознанно согласился на обрыв.</summary>
+    public void RequestEndSession(string sessionId, string endedBy, bool immediately = false)
     {
         if (string.IsNullOrWhiteSpace(sessionId)) return;
         ExecuteNonQuery(
-            "UPDATE app_sessions SET ended_at = @t, ended_by = @b WHERE session_id = @s AND ended_at = ''",
+            """
+            UPDATE app_sessions SET ended_at = @t, ended_by = @b, end_immediately = @i
+             WHERE session_id = @s AND closed_at = ''
+               AND (ended_at = '' OR (@i = 1 AND end_immediately = 0))
+            """,
             cmd =>
             {
                 cmd.Parameters.AddWithValue("@t", NowIsoPrecise());
                 cmd.Parameters.AddWithValue("@b", endedBy ?? "");
+                cmd.Parameters.AddWithValue("@i", immediately ? 1 : 0);
                 cmd.Parameters.AddWithValue("@s", sessionId);
             });
     }
@@ -128,8 +132,8 @@ public partial class Database
             ExecuteNonQuery("""
                 INSERT INTO app_sessions
                     (session_id, origin_id, machine_name, user_login, app_version, channel,
-                     started_at, heartbeat_at, ended_at, ended_by, closed_at)
-                VALUES (@s, @o, @m, @u, @v, @c, @st, @hb, @ea, @eb, @ca)
+                     started_at, heartbeat_at, ended_at, ended_by, closed_at, end_immediately)
+                VALUES (@s, @o, @m, @u, @v, @c, @st, @hb, @ea, @eb, @ca, @ei)
                 ON CONFLICT(session_id) DO UPDATE SET
                     origin_id    = excluded.origin_id,
                     machine_name = excluded.machine_name,
@@ -140,6 +144,7 @@ public partial class Database
                     heartbeat_at = excluded.heartbeat_at,
                     ended_at     = excluded.ended_at,
                     ended_by     = excluded.ended_by,
+                    end_immediately = excluded.end_immediately,
                     closed_at    = excluded.closed_at
                 """, cmd =>
             {
@@ -153,6 +158,7 @@ public partial class Database
                 cmd.Parameters.AddWithValue("@hb", merged.HeartbeatAt);
                 cmd.Parameters.AddWithValue("@ea", merged.EndedAt);
                 cmd.Parameters.AddWithValue("@eb", merged.EndedBy);
+                cmd.Parameters.AddWithValue("@ei", merged.EndImmediately ? 1 : 0);
                 cmd.Parameters.AddWithValue("@ca", merged.ClosedAt);
             });
         }
@@ -179,7 +185,7 @@ public partial class Database
 
     private const string SessionSelect =
         "SELECT session_id, origin_id, machine_name, user_login, app_version, channel, " +
-        "started_at, heartbeat_at, ended_at, ended_by, closed_at FROM app_sessions";
+        "started_at, heartbeat_at, ended_at, ended_by, closed_at, end_immediately FROM app_sessions";
 
     private static AppSession ReadSession(Microsoft.Data.Sqlite.SqliteDataReader reader) => new()
     {
@@ -193,6 +199,7 @@ public partial class Database
         HeartbeatAt = GetString(reader, "heartbeat_at"),
         EndedAt = GetString(reader, "ended_at"),
         EndedBy = GetString(reader, "ended_by"),
+        EndImmediately = reader.GetInt64(reader.GetOrdinal("end_immediately")) != 0,
         ClosedAt = GetString(reader, "closed_at"),
     };
 }

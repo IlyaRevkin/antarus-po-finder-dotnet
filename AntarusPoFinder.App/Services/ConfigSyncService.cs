@@ -1086,29 +1086,46 @@ public static class ConfigSyncService
 
     /// <summary>Лёгкий канал сеансов не меняет общий конфиг и его маркер ревизии, чтобы каждая
     /// отметка жизни не заставляла коллег заново читать всю иерархию по SMB. Файл можно создавать
-    /// с нуля: без иерархии в нём нет риска удалить справочники у получателя.</summary>
+    /// с нуля: без иерархии в нём нет риска удалить справочники у получателя. Историческое имя
+    /// PushOwnSessions сохранено для вызовов обмена, но теперь передаются и чужие липкие команды.</summary>
     public static void PushOwnSessions(AppServices services, string root)
+        => PushSessions(root, services.Db.GetSessions(), services.Cfg.SessionKeepDays(), services.Db.UsageOriginId());
+
+    /// <summary>Снимок готовит вызывающий поток: сетевой работник не использует SQLite интерфейса.</summary>
+    public static bool PushSessions(string root, IReadOnlyList<Core.Domain.AppSession> sessions, int keepDays, string ownOriginId)
     {
-        if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return;
+        if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return false;
 
         var configDir = Path.Combine(root, "Конфиг");
         Directory.CreateDirectory(configDir);
         var path = Path.Combine(configDir, SessionsFileName);
 
-        var myOrigin = services.Db.UsageOriginId();
-        // Каждая машина заменяет только свои строки, сохраняя прочитанные чужие. Одновременный
-        // read-modify-write с последней победившей записью может потерять очередную отметку жизни;
-        // следующий тик через 3 минуты восстановит её, как в соседних узких каналах.
-        var others = ReadSessionsFile(path).Where(s => s.OriginId != myOrigin);
-        var mine = services.Db.GetSessions().Where(s => s.OriginId == myOrigin).Select(ToExportedSession);
+        // Межмашинный замок закрывает read-modify-write: иначе heartbeat коллеги мог бы затереть
+        // только что отправленную команду завершения. При занятости отправитель повторит позже.
+        using var sessionLock = new FileStream(path + ".lock", FileMode.OpenOrCreate,
+            FileAccess.ReadWrite, FileShare.None);
+        var known = ReadSessionsFile(path).Select(ToAppSession)
+            .Where(s => !string.IsNullOrWhiteSpace(s.SessionId))
+            .GroupBy(s => s.SessionId, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Aggregate((a, b) => AppSessions.Merge(a, b)), StringComparer.Ordinal);
+        foreach (var session in sessions)
+        {
+            if (string.IsNullOrWhiteSpace(session.SessionId)) continue;
+            known.TryGetValue(session.SessionId, out var shared);
+            // Логин своего запуска меняется при смене роли без перезапуска программы. Для своих
+            // строк сохраняем прежний приоритет локальных примет, а липкие команды берём с обеих
+            // сторон. Чужие приметы не заменяем своей устаревшей копией.
+            known[session.SessionId] = shared is null ? AppSessions.Merge(null, session)
+                : session.OriginId == ownOriginId ? AppSessions.Merge(session, shared)
+                : AppSessions.Merge(shared, session);
+        }
 
         // Прунинг, чтобы файл не рос: по той же отметке жизни и порогу, что Database.PruneOldSessions.
         // Формат heartbeat_at — "yyyy-MM-dd HH:mm:ss", сравнение строк лексикографически корректно.
-        var cutoff = DateTime.Now.Subtract(TimeSpan.FromDays(services.Cfg.SessionKeepDays()))
+        var cutoff = DateTime.Now.Subtract(TimeSpan.FromDays(keepDays))
             .ToString("yyyy-MM-dd HH:mm:ss");
 
-        var merged = others.Concat(mine)
-            .Where(s => !string.IsNullOrWhiteSpace(s.SessionId))
+        var merged = known.Values.Select(ToExportedSession)
             .Where(s => string.IsNullOrEmpty(s.HeartbeatAt) || string.CompareOrdinal(s.HeartbeatAt, cutoff) >= 0)
             .ToList();
 
@@ -1118,9 +1135,20 @@ public static class ConfigSyncService
             ["exported_at"] = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss"),
         };
 
-        FileSystemHelpers.UnprotectForOwnWrite(path);
-        File.WriteAllBytes(path, ConfigFileCrypto.Encrypt(rootNode.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
-        FileSystemHelpers.ProtectFromExternalEdits(path);
+        // Читатели видят целый старый или целый новый снимок, а не половину шифротекста.
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllBytes(temporary, ConfigFileCrypto.Encrypt(rootNode.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
+            FileSystemHelpers.UnprotectForOwnWrite(path);
+            File.Move(temporary, path, overwrite: true);
+            FileSystemHelpers.ProtectFromExternalEdits(path);
+        }
+        finally
+        {
+            if (File.Exists(temporary)) File.Delete(temporary);
+        }
+        return true;
     }
 
     /// <summary>ПОДХВАТИТЬ ЧУЖИЕ СЕАНСЫ из sessions.json в свою базу. Построчное слияние делает
@@ -1135,14 +1163,23 @@ public static class ConfigSyncService
         var rows = ReadSessionsFile(path);
         if (rows.Count == 0) return;
 
-        services.Db.MergeSessions(rows.Select(s => new Core.Domain.AppSession
-        {
-            SessionId = s.SessionId, OriginId = s.OriginId, MachineName = s.MachineName,
-            UserLogin = s.UserLogin, AppVersion = s.AppVersion, Channel = s.Channel,
-            StartedAt = s.StartedAt, HeartbeatAt = s.HeartbeatAt,
-            EndedAt = s.EndedAt, EndedBy = s.EndedBy, ClosedAt = s.ClosedAt,
-        }));
+        services.Db.MergeSessions(rows.Select(ToAppSession));
     }
+
+    public static string SessionsPathFor(string root) => Path.Combine(root, "Конфиг", SessionsFileName);
+
+    /// <summary>Строгое чтение для частого опроса: при ошибке его кэш метаданных не обновляется.</summary>
+    public static IReadOnlyList<Core.Domain.AppSession> ReadSessionsForTermination(string path) =>
+        ReadSessionsFileStrict(path).Select(ToAppSession).ToList();
+
+    private static Core.Domain.AppSession ToAppSession(ExportedSession s) => new()
+    {
+        SessionId = s.SessionId, OriginId = s.OriginId, MachineName = s.MachineName,
+        UserLogin = s.UserLogin, AppVersion = s.AppVersion, Channel = s.Channel,
+        StartedAt = s.StartedAt, HeartbeatAt = s.HeartbeatAt,
+        EndedAt = s.EndedAt, EndedBy = s.EndedBy, ClosedAt = s.ClosedAt,
+        EndImmediately = s.EndImmediately,
+    };
 
     /// <summary>Прочитать массив sessions из зашифрованного файла. Любая ошибка (нет файла, битый
     /// или недописанный контент) — пустой список: канал best-effort, следующий тик перечитает.</summary>
@@ -1151,13 +1188,17 @@ public static class ConfigSyncService
         try
         {
             if (!File.Exists(path)) return new List<ExportedSession>();
-            var bytes = File.ReadAllBytes(path);
-            var text = ConfigFileCrypto.TryDecrypt(bytes) ?? Encoding.UTF8.GetString(bytes);
-            var arr = JsonNode.Parse(text)?.AsObject()?["sessions"];
-            if (arr is null) return new List<ExportedSession>();
-            return JsonSerializer.Deserialize<List<ExportedSession>>(arr.ToJsonString()) ?? new List<ExportedSession>();
+            return ReadSessionsFileStrict(path);
         }
         catch { return new List<ExportedSession>(); }
+    }
+
+    private static List<ExportedSession> ReadSessionsFileStrict(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        var text = ConfigFileCrypto.TryDecrypt(bytes) ?? Encoding.UTF8.GetString(bytes);
+        return JsonNode.Parse(text)?["sessions"]?.Deserialize<List<ExportedSession>>()
+            ?? throw new JsonException("В файле отсутствует список сеансов.");
     }
 
     private static ExportedSession ToExportedSession(Core.Domain.AppSession s) => new()
@@ -1166,6 +1207,7 @@ public static class ConfigSyncService
         UserLogin = s.UserLogin, AppVersion = s.AppVersion, Channel = s.Channel,
         StartedAt = s.StartedAt, HeartbeatAt = s.HeartbeatAt,
         EndedAt = s.EndedAt, EndedBy = s.EndedBy, ClosedAt = s.ClosedAt,
+        EndImmediately = s.EndImmediately,
     };
 
     /// <summary>Сколько последних решений модерации живёт в общем конфиге. Ограничение того же рода,

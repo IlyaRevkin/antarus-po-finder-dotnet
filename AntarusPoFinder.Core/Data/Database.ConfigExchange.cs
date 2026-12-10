@@ -279,6 +279,7 @@ public partial class Database
                     UserLogin = s.UserLogin, AppVersion = s.AppVersion, Channel = s.Channel,
                     StartedAt = s.StartedAt, HeartbeatAt = s.HeartbeatAt,
                     EndedAt = s.EndedAt, EndedBy = s.EndedBy, ClosedAt = s.ClosedAt,
+                    EndImmediately = s.EndImmediately,
                 })
                 .ToList();
 
@@ -1619,6 +1620,7 @@ public partial class Database
                 UserLogin = s.UserLogin, AppVersion = s.AppVersion, Channel = s.Channel,
                 StartedAt = s.StartedAt, HeartbeatAt = s.HeartbeatAt,
                 EndedAt = s.EndedAt, EndedBy = s.EndedBy, ClosedAt = s.ClosedAt,
+                EndImmediately = s.EndImmediately,
             }));
 
         if (apply && data.FwUsage is not null)

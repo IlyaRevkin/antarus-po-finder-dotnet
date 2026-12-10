@@ -2106,8 +2106,11 @@
 
             <StackPanel Grid.Row="3" Orientation="Horizontal">
                 <Button Content="Обновить" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="RefreshSessions_Click"/>
-                <Button x:Name="EndSessionBtn" Content="Завершить сеанс" Style="{StaticResource SecondaryButton}" Click="EndSession_Click"
+                <Button x:Name="EndSessionBtn" Content="Завершить сеанс" Style="{StaticResource SecondaryButton}" Click="EndSession_Click" Margin="0,0,8,0"
                         ToolTip="Программа на той машине увидит это ближайшим тиком и выйдет сама. Если там идёт заливка в ПЛК или другая долгая операция — дождётся её окончания, обрывать такое нельзя."/>
+                <Button x:Name="EndSessionImmediatelyBtn" Content="Завершить немедленно" Style="{StaticResource SecondaryButton}"
+                        Visibility="Collapsed" Click="EndSessionImmediately_Click"
+                        ToolTip="Принудительно закрыть программу, даже во время заливки в ПЛК. Потребуется подтверждение."/>
             </StackPanel>
         </Grid>
 
