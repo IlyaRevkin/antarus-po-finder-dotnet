@@ -41,6 +41,9 @@ public enum LongOperationKind
     /// вторую такую же пускать незачем, а поверх перестройки — нельзя: опись вышла бы половиной
     /// переезда.</summary>
     DiskSnapshot,
+
+    /// <summary>Ручная проверка TCP/SSH без записи в контроллер.</summary>
+    PlcLinkCheck,
 }
 
 /// <summary>Ключ «над чем работаем». Строкой, а не типом, потому что сравнивают его разные страницы,
@@ -107,6 +110,7 @@ public static class LongOperationRules
         LongOperationKind.DiskCleanup => "Очистка диска",
         LongOperationKind.LegacyImport => "Перенос со старого диска",
         LongOperationKind.DiskSnapshot => "Слепок диска",
+        LongOperationKind.PlcLinkCheck => "Проверка связи с ПЛК",
         _ => "Операция",
     };
 
@@ -203,6 +207,15 @@ public static class LongOperationRules
     public static string? Refusal(LongOperation candidate, IEnumerable<LongOperation> active)
     {
         var running = active as IReadOnlyList<LongOperation> ?? active.ToList();
+
+        // Диагностика не должна открывать соединение во время заливки. Проверяем оба порядка
+        // запуска атомарно в реестре, включая проверку из настроек и с другой карточки.
+        if (candidate.Kind == LongOperationKind.PlcLinkCheck &&
+            running.FirstOrDefault(o => o.Kind is LongOperationKind.PlcDeploy or LongOperationKind.PlcLinkCheck) is { } connectionBusy)
+            return $"Сейчас идёт: {connectionBusy.Title}. Дождитесь окончания перед проверкой связи.";
+        if (candidate.Kind == LongOperationKind.PlcDeploy &&
+            running.Any(o => o.Kind == LongOperationKind.PlcLinkCheck))
+            return "Сейчас идёт проверка связи с ПЛК. Дождитесь её окончания перед загрузкой.";
 
         if (running.FirstOrDefault(o => TouchesWholeDisk(o.Kind)) is { } diskWide)
             return $"Сейчас идёт «{diskWide.Caption}» — она переносит файлы по всему диску. " +

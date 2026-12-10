@@ -193,6 +193,11 @@
 
             <WrapPanel x:Name="ActionsPanel" Margin="0,8,0,0"/>
 
+            <!-- Результат диагностики остаётся в выдаче и доступен для копирования. -->
+            <TextBox x:Name="PlcLinkResultText" Visibility="Collapsed" Margin="0,6,0,0"
+                     IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0" Padding="0"
+                     Background="{DynamicResource BgCardBrush}" Foreground="{DynamicResource TextBrush}"/>
+
             <!-- Всплывающее меню: непрозрачная поверхность (PopupBgBrush) — в «Стекле» сквозь
                  полупрозрачную карточку был бы виден рабочий стол за окном. -->
             <Popup x:Name="MorePopup" StaysOpen="False" AllowsTransparency="True"

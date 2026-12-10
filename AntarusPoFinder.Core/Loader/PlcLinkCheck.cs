@@ -9,7 +9,11 @@ namespace AntarusPoFinder.Core.Loader;
 
 /// <summary>Итог проверки связи с ПЛК. <paramref name="Reachable"/>=false — это НЕ повод отменять
 /// заливку самой программой: наладчик может знать лучше (адрес временный, ПЛК ещё грузится).</summary>
-public sealed record PlcLinkResult(bool Reachable, string Message, long ElapsedMs);
+public sealed record PlcLinkResult(bool Reachable, string Message, long ElapsedMs)
+{
+    /// <summary>Локальный адрес состоявшегося TCP-соединения, а не сохранённый выбор Loader.</summary>
+    public string LocalAddress { get; init; } = "";
+}
 
 /// <summary>Есть ли связь с контроллером ДО того, как запускать заливку. Смысл ровно один: не ждать
 /// минуту ради «CONNECTION_FAILED» из-за невоткнутого шнурка или чужого адреса — это самая частая и
@@ -24,7 +28,12 @@ public static class PlcLinkCheck
 {
     public const int SshPort = 22;
 
-    public static async Task<PlcLinkResult> CheckAsync(string? ip, int timeoutMs, CancellationToken ct = default)
+    public static Task<PlcLinkResult> CheckAsync(string? ip, int timeoutMs, CancellationToken ct = default) =>
+        CheckAsync(ip, timeoutMs, ct, TryTcpAsync, TryPingAsync);
+
+    internal static async Task<PlcLinkResult> CheckAsync(string? ip, int timeoutMs, CancellationToken ct,
+        Func<string, int, int, CancellationToken, Task<(bool Connected, string LocalAddress)>> tryTcp,
+        Func<string, int, CancellationToken, Task<bool>> tryPing)
     {
         if (string.IsNullOrWhiteSpace(ip))
             return new PlcLinkResult(false, "Адрес ПЛК не задан.", 0);
@@ -32,11 +41,14 @@ public static class PlcLinkCheck
         var host = ip.Trim();
         var started = Environment.TickCount64;
 
-        var tcp = await TryTcpAsync(host, SshPort, timeoutMs, ct);
+        var tcp = await tryTcp(host, SshPort, timeoutMs, ct);
         var elapsed = Environment.TickCount64 - started;
-        if (tcp) return new PlcLinkResult(true, $"Связь есть: {host}, порт {SshPort} отвечает.", elapsed);
+        if (tcp.Connected) return new PlcLinkResult(true, $"Связь есть: {host}, порт {SshPort} отвечает.", elapsed)
+        {
+            LocalAddress = tcp.LocalAddress,
+        };
 
-        var pinged = await TryPingAsync(host, timeoutMs, ct);
+        var pinged = await tryPing(host, timeoutMs, ct);
         elapsed = Environment.TickCount64 - started;
         return pinged
             ? new PlcLinkResult(false, $"{host} отвечает на ping, но порт {SshPort} (SSH) закрыт — " +
@@ -44,7 +56,7 @@ public static class PlcLinkCheck
             : new PlcLinkResult(false, $"{host} не отвечает — проверьте кабель, адрес и выбранный сетевой адаптер.", elapsed);
     }
 
-    private static async Task<bool> TryTcpAsync(string host, int port, int timeoutMs, CancellationToken ct)
+    private static async Task<(bool Connected, string LocalAddress)> TryTcpAsync(string host, int port, int timeoutMs, CancellationToken ct)
     {
         try
         {
@@ -52,13 +64,13 @@ public static class PlcLinkCheck
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(timeoutMs);
             await client.ConnectAsync(host, port, timeout.Token);
-            return client.Connected;
+            return (client.Connected, (client.Client.LocalEndPoint as IPEndPoint)?.Address.ToString() ?? "");
         }
         catch (Exception)
         {
             // Недоступный хост, отказ в соединении, отмена по таймауту — для нас всё это одно и то
             // же «связи нет»; разбирать причины тут нечего, следующим шагом идёт ping.
-            return false;
+            return (false, "");
         }
     }
 

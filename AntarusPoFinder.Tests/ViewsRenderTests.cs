@@ -639,6 +639,66 @@ public class ViewsRenderTests
     public void SearchCard_HpStandaloneTable_ShowsParamsButton() =>
         CheckSearchParamsButton("ПЖ", "ХП", standalone: true, legacyFile: false);
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void FirmwareCard_LinkCheck_DoesNotRequireFilesOrAutomation(bool supportsLoader, bool scanPending)
+    {
+        Ui.Run(() =>
+        {
+            var card = new FirmwareCard();
+            var flags = new FirmwareCardFlags { SupportsLoader = supportsLoader, DiskScanPending = scanPending };
+            card.Configure(new HierarchyResult { Name = "Проверка", VersionRaw = "1.0" }, flags);
+            var actions = (System.Windows.Controls.Panel)card.FindName("ActionsPanel");
+            var check = actions.Children.OfType<Button>()
+                .SingleOrDefault(b => Equals(b.Content, "Проверить связь с ПЛК"));
+            Assert.Equal(supportsLoader, check is not null);
+            Assert.Equal(Visibility.Collapsed, ((TextBox)card.FindName("PlcLinkResultText")).Visibility);
+            Render(card);
+        });
+    }
+
+    [Theory]
+    [InlineData("Удалось. Адрес: 192.168.10.50. Адаптер: LAN. 12 мс")]
+    [InlineData("Не удалось. Адрес: 192.168.10.50. Адаптер: LAN. 3000 мс. Проверьте кабель и IP.")]
+    public void FirmwareCard_LinkCheck_KeepsBusyStateAndCopyableResultAcrossConfigure(string message)
+    {
+        Ui.Run(() =>
+        {
+            var card = new FirmwareCard();
+            var result = new HierarchyResult { Name = "Проверка", VersionRaw = "1.0" };
+            var flags = new FirmwareCardFlags { SupportsLoader = true };
+            card.Configure(result, flags);
+            var clicks = 0;
+            card.PlcLinkCheckRequested += (_, _) => clicks++;
+            Button CheckButton() => ((System.Windows.Controls.Panel)card.FindName("ActionsPanel"))
+                .Children.OfType<Button>().Single(b => Equals(b.Content, "Проверить связь с ПЛК"));
+            CheckButton().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(1, clicks);
+            card.ShowPlcLinkCheck("Проверяем связь…", running: true);
+            Assert.False(CheckButton().IsEnabled);
+            card.Configure(result, flags with { DiskScanPending = true });
+            Assert.False(CheckButton().IsEnabled);
+            Assert.Equal("Проверяем связь…", ((TextBox)card.FindName("PlcLinkResultText")).Text);
+
+            card.ShowPlcLinkCheck(message, running: false);
+            card.Configure(result, flags);
+            Assert.True(CheckButton().IsEnabled);
+            var text = (TextBox)card.FindName("PlcLinkResultText");
+            Assert.Equal(message, text.Text);
+            Assert.Equal(Visibility.Visible, text.Visibility);
+            Assert.True(text.IsReadOnly);
+            Assert.Equal(TextWrapping.Wrap, text.TextWrapping);
+            Assert.NotNull(text.Foreground);
+            Assert.NotNull(text.Background);
+            CheckButton().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(2, clicks);
+            Render(card);
+        });
+    }
+
     [Fact]
     public void SearchCard_PpStandaloneTable_ShowsParamsButton() =>
         CheckSearchParamsButton("ПЖ", "ПП", standalone: true, legacyFile: false);

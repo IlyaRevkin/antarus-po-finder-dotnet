@@ -180,6 +180,19 @@ public partial class FirmwareCard : UserControl
     /// сама, см. SearchView.AutoSyncMissing).</summary>
     public event EventHandler? DownloadRequested;
     public event EventHandler? LoaderRequested;
+    public event EventHandler? PlcLinkCheckRequested;
+
+    private bool _plcLinkCheckRunning;
+    private Button? _plcLinkCheckButton;
+
+    /// <summary>Состояние остаётся на карточке при досмотре диска и повторном Configure.</summary>
+    public void ShowPlcLinkCheck(string text, bool running)
+    {
+        _plcLinkCheckRunning = running;
+        PlcLinkResultText.Text = text;
+        PlcLinkResultText.Visibility = Visibility.Visible;
+        if (_plcLinkCheckButton is not null) _plcLinkCheckButton.IsEnabled = !running;
+    }
 
     /// <summary>Наладчик переключил способ подключения к ПЛК прямо на карточке (значение — "",
     /// "usb" или "ethernet"). Сохраняет выбор SearchView: карточка про настройки не знает.</summary>
@@ -468,6 +481,7 @@ public partial class FirmwareCard : UserControl
             flags.ReplacementNote);
 
         ActionsPanel.Children.Clear();
+        _plcLinkCheckButton = null;
         MorePanel.Children.Clear();
 
         // ── Основной ряд ───────────────────────────────────────────────────
@@ -485,6 +499,17 @@ public partial class FirmwareCard : UserControl
         var actions = FirmwareCardActions.Decide(flags.HasLfs, flags.HasPsl, flags.HasPlcFile,
             flags.SupportsLoader, flags.DiskScanPending);
         var showLoad = actions.ShowLoad;
+
+        // Диагностика полезна программисту и наладчику, поэтому доступна всем ролям. Ей не нужны
+        // файлы версии или Automation: проверяем сеть даже при пустой папке и во время обхода.
+        if (flags.SupportsLoader)
+        {
+            _plcLinkCheckButton = MakeActionButton("Проверить связь с ПЛК",
+                (_, _) => PlcLinkCheckRequested?.Invoke(this, EventArgs.Empty));
+            _plcLinkCheckButton.IsEnabled = !_plcLinkCheckRunning;
+            _plcLinkCheckButton.ToolTip = "Проверить TCP/SSH по адресу и таймауту из настроек Loader. Результат появится на карточке; USB не проверяется.";
+            ActionsPanel.Children.Add(_plcLinkCheckButton);
+        }
 
         if (showLoad)
         {

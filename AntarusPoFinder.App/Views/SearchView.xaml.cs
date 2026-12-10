@@ -847,6 +847,24 @@ public partial class SearchView : UserControl
                 OpenLoaderFile((FirmwareCard)s!, LoaderFiles.PslExtension, "PSL");
             };
             card.LoaderRequested += (s, _) => { RecordUsage(((FirmwareCard)s!).Result); OpenLoader((FirmwareCard)s!); };
+            card.PlcLinkCheckRequested += async (_, _) =>
+            {
+                card.ShowPlcLinkCheck("Проверяем связь…", running: true);
+                var message = "Не удалось выполнить проверку связи.";
+                try
+                {
+                    message = await PlcLinkDiagnostics.CheckAsync(_services.Cfg, _services.Operations);
+                }
+                catch (Exception ex)
+                {
+                    message = $"Не удалось выполнить проверку связи: {ex.Message}. Повторите проверку.";
+                }
+                finally
+                {
+                    // При перерисовке Configure создаёт новую кнопку, состояние хранится в карточке.
+                    card.ShowPlcLinkCheck(message, running: false);
+                }
+            };
             card.ConnectionModeChangeRequested += (_, mode) => SaveConnectionMode(mode);
             card.DownloadRequested += (s, e) => { RecordUsage(((FirmwareCard)s!).Result); _ = DownloadFirmwareAsync(((FirmwareCard)s!).Result); };
             card.MapRequested += (s, _) => OpenMap(((FirmwareCard)s!).Result);

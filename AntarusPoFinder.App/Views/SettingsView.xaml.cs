@@ -1657,10 +1657,23 @@ public partial class SettingsView : UserControl
 
     private async void CheckPlcLink_Click(object sender, RoutedEventArgs e)
     {
-        var ip = LoaderIpInput.Text.Trim();
+        SaveLoaderIp();
+        SaveLoaderLinkTimeout();
+        var button = (Button)sender;
+        button.IsEnabled = false;
         LoaderLinkResultText.Text = "Проверяем связь…";
-        var result = await PlcLinkCheck.CheckAsync(ip, _services.Cfg.LoaderLinkTimeoutMs());
-        LoaderLinkResultText.Text = $"{result.Message} ({result.ElapsedMs} мс)";
+        try
+        {
+            LoaderLinkResultText.Text = await PlcLinkDiagnostics.CheckAsync(_services.Cfg, _services.Operations);
+        }
+        catch (Exception ex)
+        {
+            LoaderLinkResultText.Text = $"Не удалось выполнить проверку связи: {ex.Message}. Повторите проверку.";
+        }
+        finally
+        {
+            button.IsEnabled = true;
+        }
     }
 
     /// <summary>Как SearchAutoSync_Changed выше — сохраняется сразу по щелчку, без отдельной кнопки
