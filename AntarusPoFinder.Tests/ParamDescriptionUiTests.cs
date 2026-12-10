@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Threading;
 using AntarusPoFinder.App;
@@ -23,7 +24,32 @@ public partial class ViewsRenderTests
         window.ShowActivated = false;
         window.Left = -10000;
         window.Show();
+        CompleteDescriptionLayout(window);
+    }
+
+    private static void CompleteDescriptionLayout(Window window)
+    {
         window.UpdateLayout();
+        // DataGrid posts ComputeColumnWidths at Render priority. UpdateLayout alone leaves
+        // star columns at MinWidth (220, with a 200-wide description) on the first pass.
+        // Let that queued calculation run, then lay out the cells at their final width.
+        window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+        window.UpdateLayout();
+    }
+
+    private static void AssertDescriptionUsesRemainingWidth(DataGrid grid, TextBlock description)
+    {
+        var viewport = DescriptionVisuals<ScrollViewer>(grid).First();
+        var parameter = grid.Columns[2];
+        var otherColumns = grid.Columns.Where(c => c.Visibility == Visibility.Visible && c != parameter)
+            .Sum(c => c.ActualWidth);
+        var diagnostic = $"grid: {grid.ActualWidth}; viewport: {viewport.ViewportWidth}; " +
+            $"text: {description.ActualWidth}; columns: {string.Join(", ", grid.Columns.Select(c => $"{c.Header}={c.ActualWidth}/{c.Visibility}"))}";
+        Assert.True(description.ActualWidth > 400, diagnostic);
+        Assert.True(Math.Abs(parameter.ActualWidth - (viewport.ViewportWidth - otherColumns)) < 2, diagnostic);
+        // ParamCellTitle has 10 px margins on each side; the description must fill the cell.
+        Assert.True(Math.Abs(description.ActualWidth - (parameter.ActualWidth - 20)) < 2, diagnostic);
+        Assert.True(viewport.ScrollableWidth < 2, diagnostic);
     }
 
     private static void RunDescriptionTest(Action action)
@@ -92,9 +118,11 @@ public partial class ViewsRenderTests
     }
 
     [Theory]
-    [InlineData("light")]
-    [InlineData("dark")]
-    public void ParamDescription_ViewerUsesFullWidthAndCollapsesEmptyDescription(string theme)
+    [InlineData("light", false)]
+    [InlineData("dark", false)]
+    [InlineData("light", true)]
+    [InlineData("dark", true)]
+    public void ParamDescription_ViewerUsesFullWidthAndCollapsesEmptyDescription(string theme, bool grouped)
     {
         RunDescriptionTest(() =>
         {
@@ -102,24 +130,44 @@ public partial class ViewsRenderTests
             var window = new ParamTableWindow(Services(), new SilentHost(), "", "", "");
             var grid = (DataGrid)window.FindName("RowsGrid");
             grid.EnableRowVirtualization = false;
-            grid.ItemsSource = new[]
+            var items = new[]
             {
                 new ParamTableWindow.RowVm { Code = "P0", Title = "Частота" },
                 new ParamTableWindow.RowVm { Code = "P1", Title = "Частота", Description = "Коротко" },
                 new ParamTableWindow.RowVm { Code = "P2", Title = "Частота", Description = string.Join(" ", Enumerable.Repeat("История изменений", 100)) },
             };
+            var view = new ListCollectionView(items);
+            if (grouped)
+            {
+                // The production viewer groups rows by section, then applicability block.
+                view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(ParamTableWindow.RowVm.GroupName)));
+                view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(ParamTableWindow.RowVm.Block)));
+            }
+            grid.ItemsSource = view;
             ShowDescriptionTestWindow(window);
             var texts = DescriptionVisuals<TextBlock>(grid).Where(t => t.Name == "DescriptionText").ToArray();
             Assert.Equal(3, texts.Length);
             Assert.Equal(Visibility.Collapsed, texts[0].Visibility);
-            var rows = Enumerable.Range(0, 3).Select(i => (DataGridRow)grid.ItemContainerGenerator.ContainerFromIndex(i)).ToArray();
+            var rows = DescriptionVisuals<DataGridRow>(grid).ToArray();
+            Assert.Equal(3, rows.Length);
             Assert.InRange(rows[0].ActualHeight, 24, 45);
             Assert.InRange(rows[1].ActualHeight, 30, 65);
             Assert.True(rows[2].ActualHeight > rows[1].ActualHeight);
-            Assert.InRange(texts[2].ActualWidth, 400, double.MaxValue);
+            AssertDescriptionUsesRemainingWidth(grid, texts[2]);
             Assert.Equal(TextWrapping.Wrap, texts[2].TextWrapping);
             Assert.Equal(TextTrimming.None, texts[2].TextTrimming);
+            var initialWidth = texts[2].ActualWidth;
+            window.Width = 1400;
+            CompleteDescriptionLayout(window);
+            AssertDescriptionUsesRemainingWidth(grid, texts[2]);
+            Assert.True(texts[2].ActualWidth > initialWidth + 200);
+            window.Width = 900;
+            CompleteDescriptionLayout(window);
+            AssertDescriptionUsesRemainingWidth(grid, texts[2]);
+            Assert.True(texts[2].ActualWidth < initialWidth - 200);
             var button = (Button)window.FindName("DescriptionBtn");
+            grid.UnselectAll();
+            window.UpdateLayout();
             Assert.False(button.IsEnabled);
             grid.SelectedIndex = 2;
             window.UpdateLayout();
