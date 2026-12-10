@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -1207,10 +1208,47 @@ public partial class EditFirmwareDialog : Window
         // теги прошивки подмешиваются в каждую конфигурацию, и брать их надо уже НОВЫМИ.
         ApplyConfigs();
         ApplySearchWeights();
-        DialogResult = true;
+        SetOutcome(true);
     }
 
-    private void Cancel_Click(object sender, RoutedEventArgs e) => DialogResult = false;
+    private void Cancel_Click(object sender, RoutedEventArgs e) => SetOutcome(false);
+
+    /// <summary>Чем кончилась правка. Держим у себя, а в <see cref="Window.DialogResult"/> кладём,
+    /// только когда окно действительно открыто через ShowDialog и ещё не закрыто.
+    ///
+    /// ⚠️ Зачем это нужно. Save_Click — async void: внутри он ждёт прикладывание файлов
+    /// (<c>await Task.Run</c>), и за это время человек успевает закрыть окно крестиком или Escape.
+    /// Продолжение после await приходит уже в ЗАКРЫТОЕ окно, и присваивание DialogResult там
+    /// бросает InvalidOperationException, который некому поймать: обработчик async void, значит
+    /// исключение уходит в необработанные и роняет программу. Именно так это и выглядело —
+    /// семь автоматических отчётов о падении с одним и тем же стеком
+    /// EditFirmwareDialog.Save_Click (например, тикеты 010a75cb, 57e0fcad, 9941e16e).
+    ///
+    /// Сохранение к этому моменту уже прошло: данные на месте, теряется только ответ окна
+    /// вызывающему. Это лучше, чем падение всей программы.</summary>
+    private bool _shownAsDialog;
+    private bool _closed;
+
+    /// <summary>Единственный поддерживаемый способ открыть окно: прячет <see cref="Window.ShowDialog"/>
+    /// ради отметки «нас открыли модально».</summary>
+    public new bool? ShowDialog()
+    {
+        _shownAsDialog = true;
+        return base.ShowDialog();
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _closed = true;
+        base.OnClosed(e);
+    }
+
+    private void SetOutcome(bool saved)
+    {
+        if (_closed) return;
+        if (_shownAsDialog) DialogResult = saved;
+        else Close();
+    }
 
     /// <summary>Сохранить то, что диалог НЕ применил сам (описание, теги, типы пуска, подсказки «чем
     /// открывать»), и следом рассказать обо всём остальном. Отдельным методом, потому что оба шага
