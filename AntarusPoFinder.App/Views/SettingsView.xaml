@@ -1375,10 +1375,11 @@
                             <StackPanel x:Name="AdSection" Margin="0,0,0,10">
                                 <TextBlock Text="Способ входа, домен, группы ролей, адрес веб-проверки и параметры Keycloak — общие для всех: задайте их один раз, и они разойдутся на все компьютеры через сетевую папку. «Требовать вход при запуске» остаётся настройкой этого компьютера."
                                            Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,8"/>
-                                <Grid Margin="0,0,0,8">
+                                <Grid x:Name="AdRoleGroupsGrid" Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="160"/>
                                         <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto"/>
@@ -1389,24 +1390,36 @@
                                         <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
                                     <TextBlock Grid.Row="0" Grid.Column="0" Text="Домен:" VerticalAlignment="Center" Margin="0,0,8,8"/>
-                                    <TextBox Grid.Row="0" Grid.Column="1" x:Name="AdDomainInput" Height="34" Margin="0,0,0,8" ToolTip="напр. Elita"
+                                    <TextBox Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2" x:Name="AdDomainInput" Height="34" Margin="0,0,0,8" ToolTip="напр. Elita"
                                              LostFocus="AdSettings_LostFocus" KeyDown="AdSettings_KeyDown"/>
                                     <TextBlock Grid.Row="1" Grid.Column="0" Text="Группа супер-администратора:" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,8"/>
-                                    <TextBox Grid.Row="1" Grid.Column="1" x:Name="AdGroupSuperAdminInput" Height="34" Margin="0,0,0,8"
+                                    <TextBox Grid.Row="1" Grid.Column="1" x:Name="AdGroupSuperAdminInput" Height="34" Margin="0,0,8,8"
                                              ToolTip="Группа AD/Keycloak, дающая роль супер-администратора. Имеет приоритет над остальными группами. Пусто — группа не используется."
                                              LostFocus="AdSettings_LostFocus" KeyDown="AdSettings_KeyDown"/>
+                                    <Button Grid.Row="1" Grid.Column="2" Content="Выбрать…" Tag="superadmin"
+                                            Style="{StaticResource SecondaryButton}" HorizontalAlignment="Right" Height="34" Margin="0,0,0,8"
+                                            Click="PickAdGroup_Click"/>
                                     <TextBlock Grid.Row="2" Grid.Column="0" Text="Группа администратора:" VerticalAlignment="Center" Margin="0,0,8,8"/>
-                                    <TextBox Grid.Row="2" Grid.Column="1" x:Name="AdGroupAdminInput" Height="34" Margin="0,0,0,8"
+                                    <TextBox Grid.Row="2" Grid.Column="1" x:Name="AdGroupAdminInput" Height="34" Margin="0,0,8,8"
                                              ToolTip="Группа AD, дающая роль администратора — напр. AntarusAdmins. Пусто — группа для этой роли не используется, такой вход попадает в список «Пользователи»."
                                              LostFocus="AdSettings_LostFocus" KeyDown="AdSettings_KeyDown"/>
+                                    <Button Grid.Row="2" Grid.Column="2" Content="Выбрать…" Tag="administrator"
+                                            Style="{StaticResource SecondaryButton}" HorizontalAlignment="Right" Height="34" Margin="0,0,0,8"
+                                            Click="PickAdGroup_Click"/>
                                     <TextBlock Grid.Row="3" Grid.Column="0" Text="Группа программиста:" VerticalAlignment="Center" Margin="0,0,8,8"/>
-                                    <TextBox Grid.Row="3" Grid.Column="1" x:Name="AdGroupProgInput" Height="34" Margin="0,0,0,8"
+                                    <TextBox Grid.Row="3" Grid.Column="1" x:Name="AdGroupProgInput" Height="34" Margin="0,0,8,8"
                                              LostFocus="AdSettings_LostFocus" KeyDown="AdSettings_KeyDown"/>
+                                    <Button Grid.Row="3" Grid.Column="2" Content="Выбрать…" Tag="programmer"
+                                            Style="{StaticResource SecondaryButton}" HorizontalAlignment="Right" Height="34" Margin="0,0,0,8"
+                                            Click="PickAdGroup_Click"/>
                                     <TextBlock Grid.Row="4" Grid.Column="0" Text="Группа наладчика:" VerticalAlignment="Center" Margin="0,0,8,8"/>
-                                    <TextBox Grid.Row="4" Grid.Column="1" x:Name="AdGroupNaladchikInput" Height="34" Margin="0,0,0,8"
+                                    <TextBox Grid.Row="4" Grid.Column="1" x:Name="AdGroupNaladchikInput" Height="34" Margin="0,0,8,8"
                                              LostFocus="AdSettings_LostFocus" KeyDown="AdSettings_KeyDown"/>
+                                    <Button Grid.Row="4" Grid.Column="2" Content="Выбрать…" Tag="naladchik"
+                                            Style="{StaticResource SecondaryButton}" HorizontalAlignment="Right" Height="34" Margin="0,0,0,8"
+                                            Click="PickAdGroup_Click"/>
                                     <TextBlock Grid.Row="5" Grid.Column="0" Text="Адрес веб-проверки:" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                    <TextBox Grid.Row="5" Grid.Column="1" x:Name="AdHttpUrlInput" Height="34"
+                                    <TextBox Grid.Row="5" Grid.Column="1" Grid.ColumnSpan="2" x:Name="AdHttpUrlInput" Height="34"
                                              LostFocus="AdSettings_LostFocus" KeyDown="AdSettings_KeyDown"
                                              ToolTip="Напр. https://disk.antarus.su/cloud — нужен способам «веб-проверка» и «домен, при недоступности — веб-проверка». Пусто — веб-проверка не сработает. Логин/пароль уходят как введены, через Negotiate/NTLM."/>
                                 </Grid>

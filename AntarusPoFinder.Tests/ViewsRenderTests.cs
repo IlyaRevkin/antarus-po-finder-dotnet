@@ -1079,6 +1079,73 @@ public class ViewsRenderTests
                 $"страница «{label}» ({pageId}) есть в меню, но не проверяется на отрисовку");
     }
 
+    [Theory]
+    [InlineData("superadmin", "Супер-администратор")]
+    [InlineData("administrator", "Администратор")]
+    [InlineData("programmer", "Программист")]
+    [InlineData("naladchik", "Наладчик")]
+    public void AdGroupPicker_OpensWithoutAdAndInvalidatesResultsWhenDomainChanges(string role, string label)
+    {
+        Ui.Run(() =>
+        {
+            var dialog = new AdGroupPickerDialog(role, "Elita", @"Elita\user");
+            Render(dialog);
+            Assert.Equal($"Группа для роли «{label}»", dialog.Title);
+            Assert.Equal("Elita", dialog.DomainInput.Text);
+            Assert.Equal(@"Elita\user", dialog.LoginInput.Text);
+            Assert.Empty(dialog.PasswordInput.Password);
+            Assert.Empty(dialog.GroupsGrid.Items);
+            Assert.False(dialog.SelectButton.IsEnabled);
+
+            // Пустой пароль должен остановить обе кнопки до любой попытки обращения к AD.
+            foreach (var button in new[] { dialog.SearchButton, dialog.MyGroupsButton })
+            {
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Contains("Введите пароль", dialog.StatusText.Text);
+                Assert.True(button.IsEnabled);
+            }
+
+            var group = new AdGroupInfo("RoleAdmins", "Описание группы");
+            dialog.GroupsGrid.ItemsSource = new[] { group };
+            dialog.GroupsGrid.SelectedItem = group;
+            Render(dialog);
+            Assert.True(dialog.SelectButton.IsEnabled);
+            dialog.DomainInput.Text = "OtherDomain";
+            Assert.Empty(dialog.GroupsGrid.Items);
+            Assert.False(dialog.SelectButton.IsEnabled);
+            Assert.Null(dialog.SelectedGroupName);
+
+            dialog.PasswordInput.Password = "temporary";
+            dialog.Close();
+            Assert.Empty(dialog.PasswordInput.Password);
+        });
+    }
+
+    [Fact]
+    public void AdGroupPickers_HaveASeparateColumnForEveryRole()
+    {
+        Ui.Run(() =>
+        {
+            var services = Services();
+            var view = new SettingsView(services, new MainWindowViewModel(services));
+            var grid = view.AdRoleGroupsGrid;
+            Assert.Equal(3, grid.ColumnDefinitions.Count);
+            foreach (var (role, input) in new[]
+            {
+                ("superadmin", view.AdGroupSuperAdminInput),
+                ("administrator", view.AdGroupAdminInput),
+                ("programmer", view.AdGroupProgInput),
+                ("naladchik", view.AdGroupNaladchikInput),
+            })
+            {
+                var button = Assert.Single(grid.Children.OfType<Button>(), b => Equals(b.Tag, role));
+                Assert.Equal(Grid.GetRow(input), Grid.GetRow(button));
+                Assert.Equal(1, Grid.GetColumn(input));
+                Assert.Equal(2, Grid.GetColumn(button));
+            }
+        });
+    }
+
     // ── Почему проверяются не все окна ────────────────────────────────────────
     //
     // Большинство окон (StubLayoutWindow и другие диалоги) задают иконку коротким относительным

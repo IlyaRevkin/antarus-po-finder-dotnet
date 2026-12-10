@@ -2991,6 +2991,30 @@ public partial class SettingsView : UserControl
 
     private void AdSettings_Changed(object sender, RoutedEventArgs e) => SaveAdSettings();
 
+    private void PickAdGroup_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string role }) return;
+        var input = role switch
+        {
+            "superadmin" => AdGroupSuperAdminInput,
+            "administrator" => AdGroupAdminInput,
+            "programmer" => AdGroupProgInput,
+            "naladchik" => AdGroupNaladchikInput,
+            _ => null,
+        };
+        if (input is null) return;
+        var dialog = new AdGroupPickerDialog(role, AdDomainInput.Text, _services.CurrentAdLogin ?? "")
+        {
+            Owner = Window.GetWindow(this),
+        };
+        if (dialog.ShowDialog() != true) return;
+        input.Text = dialog.SelectedGroupName;
+        // Если домен уточнили в диалоге, выбранная группа должна проверяться именно там.
+        AdDomainInput.Text = dialog.Domain;
+        SaveAdSettings();
+        ShowDetectedDomain();
+    }
+
     /// <summary>Весь AD-блок сохраняется сам, без кнопки «Сохранить группы и способ»: текстовые поля —
     /// по уходу фокуса и по Enter, переключатель способа и галочка «требовать вход» — сразу по выбору.
     /// Пишем только те ключи, что реально изменились, и сообщаем в статус-строку одним сообщением —
@@ -3173,7 +3197,7 @@ public partial class SettingsView : UserControl
             {
                 AppMessageBox.Show(
                     "Ни одна AD-группа не настроена, поэтому спрашивать у домена нечего." + Environment.NewLine + Environment.NewLine +
-                    "Названия групп задаются в «Настройки → Подключение» — по одной на роль.",
+                    "В «Настройки → Подключение» выберите группу из домена кнопкой «Выбрать…» рядом с полем роли.",
                     "Обновить из домена", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
