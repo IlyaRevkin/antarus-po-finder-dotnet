@@ -1,6 +1,7 @@
 ﻿using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using AntarusPoFinder.Core.Domain;
 using AntarusPoFinder.Core.Infrastructure;
 using Microsoft.Data.Sqlite;
 
@@ -184,9 +185,8 @@ public partial class Database : IDisposable
              -- известен, и следующий по счёту вид не должен требовать нового релиза (см. FwAttachment).
              -- deleted_at — тумбстоун: таблица аддитивная (у каждой машины бывают свои вложения),
              -- поэтому «строки нет в снимке» никогда не значит «удалили», ровно как у fw_versions.
-             -- ON DELETE CASCADE: жёсткое удаление строки прошивки (Database.DeleteFwVersion, чистка
-             -- подтипов «—» в RunDataMigrations) не должно падать на FOREIGN KEY constraint — вложения
-             -- уходят вместе с ней.
+             -- ON DELETE CASCADE: явное жёсткое удаление строки прошивки (Database.DeleteFwVersion)
+             -- не должно падать на FOREIGN KEY constraint — вложения уходят вместе с ней.
              CREATE TABLE IF NOT EXISTS fw_attachments (
                  id            INTEGER PRIMARY KEY AUTOINCREMENT,
                  fw_version_id INTEGER NOT NULL REFERENCES fw_versions(id) ON DELETE CASCADE,
@@ -1284,22 +1284,49 @@ public partial class Database : IDisposable
         RenameLabelInstructionTextsOnce();
         ApplyLabelDesignDefaultsOnce();
 
-        // Remove '—' subtypes for groups that also have real subtypes (groups like НГР always
-        // have real subtypes; a leftover '—' entry would put controllers directly under the
-        // group folder, mixed in with subtype folders).
-        var staleIds = QueryInts("""
-            SELECT id FROM equipment_subtypes
-            WHERE name = '—' AND group_id IN (
-                SELECT DISTINCT group_id FROM equipment_subtypes WHERE name != '—'
-            )
-            """);
-        if (staleIds.Count == 0) return;
+        CleanupEmptyPlaceholderSubtypes();
+    }
 
-        var placeholders = IntParamPlaceholders(staleIds);
-        ExecWithIntParams($"DELETE FROM fw_versions WHERE subtype_id IN ({placeholders})", staleIds);
-        ExecWithIntParams($"DELETE FROM param_files WHERE subtype_id IN ({placeholders})", staleIds);
-        ExecWithIntParams($"DELETE FROM passports WHERE subtype_id IN ({placeholders})", staleIds);
-        ExecWithIntParams($"DELETE FROM equipment_subtypes WHERE name = '—' AND id IN ({placeholders})", staleIds);
+    private void CleanupEmptyPlaceholderSubtypes()
+    {
+        // Соседство с именованным подтипом не доказывает, что «—» и его данные — мусор:
+        // пользователь вправе хранить оба. Даже архивная запись запрещает уборку, а штатный
+        // «—» из каталога защищён и пустым: пересоздание меняет id/sync_id и ломает связи и обмен.
+        // Исполнения и резервирования тоже заданы пользователем, даже если файлов пока нет.
+        var protectedGroups = HierarchyDefaultsData.SubTypes
+            .Where(s => s.Name == "—")
+            .Select(s => s.GroupName).Distinct().ToArray();
+
+        using var transaction = _conn.BeginTransaction();
+        using var cmd = _conn.CreateCommand();
+        cmd.Transaction = transaction;
+        cmd.CommandText = """
+            DELETE FROM equipment_subtypes
+            WHERE name = '—'
+              AND EXISTS (
+                SELECT 1 FROM equipment_subtypes AS sibling
+                WHERE sibling.group_id = equipment_subtypes.group_id AND sibling.name != '—'
+              )
+              AND NOT EXISTS (SELECT 1 FROM fw_versions WHERE subtype_id = equipment_subtypes.id)
+              AND NOT EXISTS (SELECT 1 FROM param_files WHERE subtype_id = equipment_subtypes.id)
+              AND NOT EXISTS (SELECT 1 FROM passports WHERE subtype_id = equipment_subtypes.id)
+              AND NOT EXISTS (SELECT 1 FROM fw_subtype_executions WHERE subtype_id = equipment_subtypes.id)
+              AND NOT EXISTS (SELECT 1 FROM fw_version_reservations WHERE subtype_id = equipment_subtypes.id)
+            """;
+        if (protectedGroups.Length > 0)
+        {
+            var parameters = protectedGroups.Select((_, i) => $"@group{i}");
+            cmd.CommandText += $"""
+
+                  AND group_id NOT IN (SELECT id FROM equipment_groups WHERE name IN ({string.Join(",", parameters)}))
+                """;
+            for (var i = 0; i < protectedGroups.Length; i++)
+                cmd.Parameters.AddWithValue($"@group{i}", protectedGroups[i]);
+        }
+
+        cmd.ExecuteNonQuery();
+        transaction.Commit();
+        BumpDataRevisionIfNeeded(cmd.CommandText);
     }
 
     /// <summary>One-off cleanup for the config-sync duplication bug: param_files used to be matched
