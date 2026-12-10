@@ -1458,23 +1458,43 @@
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
 
-                        <!-- ЗНАК СЛЕВА — из того же набора Material Symbols, что и схема объекта
-                             (см. Icons.xaml). Своих нарисованных фигур здесь больше нет: они
-                             четырежды получали «кривые значки», а последняя попытка — «крыльчатка»
-                             из трёх линий — на 16 пикселях читалась как клякса. Фигуру выбирает
-                             триггер по Tag; движение у каждого мотива своё. -->
+                        <!-- Material Symbols сохраняет узнаваемый корпус. Вращается только
+                             вертушка внутри насоса: корпус станции и трубы вращаться не могут.
+                             Общий масштаб удерживает детали вместе; запас до 18 пикселей нужен,
+                             чтобы пульсация не обрезала знак. -->
                         <Grid Grid.Column="0" Width="18" Height="18" Margin="0,0,7,0" VerticalAlignment="Center">
-                            <Path x:Name="Glyph" Stretch="Uniform"
-                                  Data="{DynamicResource Icon.PumpSymbol}"
-                                  Fill="{TemplateBinding Foreground}"
-                                  RenderTransformOrigin="0.5,0.5">
-                                <Path.RenderTransform>
-                                    <TransformGroup>
-                                        <ScaleTransform x:Name="GlyphScale" ScaleX="1" ScaleY="1"/>
-                                        <RotateTransform x:Name="GlyphRotate" Angle="0"/>
-                                    </TransformGroup>
-                                </Path.RenderTransform>
-                            </Path>
+                            <Grid Width="16" Height="16" RenderTransformOrigin="0.5,0.5">
+                                <Grid.RenderTransform>
+                                    <ScaleTransform x:Name="GlyphScale"/>
+                                </Grid.RenderTransform>
+                                <Path x:Name="Glyph" Stretch="Uniform"
+                                      Data="{DynamicResource Icon.PumpSymbol}"
+                                      Fill="{TemplateBinding Foreground}"/>
+                                <!-- Капля внутри готового символа уступает место двум лопастям:
+                                     на шести пикселях наложенные рисунки слились бы в пятно. -->
+                                <Grid x:Name="WheelAssembly" Width="6" Height="6"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Ellipse Fill="{DynamicResource BgBrush}"/>
+                                    <Path x:Name="Wheel" Data="M1,1.5 Q3,0.5 3,3 Q3,5.5 5,4.5"
+                                          Stroke="{TemplateBinding Foreground}" StrokeThickness="1.1"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                          RenderTransformOrigin="0.5,0.5">
+                                        <Path.RenderTransform>
+                                            <RotateTransform x:Name="WheelRotate"/>
+                                        </Path.RenderTransform>
+                                    </Path>
+                                </Grid>
+                                <Grid x:Name="HandPump" Visibility="Collapsed">
+                                    <Ellipse Width="6" Height="6" Fill="{DynamicResource BgBrush}"/>
+                                    <Path x:Name="Lever" Data="M3,6 L8,8 L10,8"
+                                          Stroke="{TemplateBinding Foreground}" StrokeThickness="1.2"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round">
+                                        <Path.RenderTransform>
+                                            <RotateTransform x:Name="LeverRotate" CenterX="8" CenterY="8"/>
+                                        </Path.RenderTransform>
+                                    </Path>
+                                </Grid>
+                            </Grid>
                         </Grid>
 
                         <!-- ТРУБА. Снизу — пламя (только у пожарных), поверх него вода-заливка,
@@ -1546,12 +1566,11 @@
                     </Grid>
 
                     <ControlTemplate.Triggers>
+                        <!-- Явные периоды сохраняют прежний ритм воды: раньше длительность
+                             общих циклов задавалась в том числе движением значка. -->
                         <EventTrigger RoutedEvent="FrameworkElement.Loaded">
                             <BeginStoryboard x:Name="FlowRunLoaded">
-                                <Storyboard RepeatBehavior="Forever">
-                                    <DoubleAnimation Storyboard.TargetName="GlyphRotate"
-                                                     Storyboard.TargetProperty="Angle"
-                                                     From="0" To="360" Duration="0:0:1.1"/>
+                                <Storyboard Duration="0:0:1.1" RepeatBehavior="Forever">
                                     <DoubleAnimation Storyboard.TargetName="Jets"
                                                      Storyboard.TargetProperty="RenderTransform.X"
                                                      From="-16" To="0" Duration="0:0:0.75"/>
@@ -1559,17 +1578,25 @@
                             </BeginStoryboard>
                         </EventTrigger>
 
-                        <!-- Движение по умолчанию: вентиль крутится, вода идёт ровно. -->
+                        <!-- Движение значка не зависит от сторибоардов воды: после смены Tag
+                             корпус продолжает пульсировать без пересоздания шаблона. -->
                         <Trigger Property="IsVisible" Value="True">
                             <Trigger.EnterActions>
-                                <BeginStoryboard x:Name="FlowRun">
-                                    <Storyboard RepeatBehavior="Forever">
+                                <BeginStoryboard x:Name="GlyphRun">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="GlyphScale"
+                                                         Storyboard.TargetProperty="ScaleX"
+                                                         From="0.92" To="1.04" Duration="0:0:0.9" AutoReverse="True" RepeatBehavior="Forever"/>
                                         <DoubleAnimation Storyboard.TargetName="GlyphScale"
                                                          Storyboard.TargetProperty="ScaleY"
-                                                         From="0.88" To="1.06" Duration="0:0:0.9" AutoReverse="True"/>
-                                        <DoubleAnimation Storyboard.TargetName="GlyphRotate"
+                                                         From="0.92" To="1.04" Duration="0:0:0.9" AutoReverse="True" RepeatBehavior="Forever"/>
+                                        <DoubleAnimation Storyboard.TargetName="WheelRotate"
                                                          Storyboard.TargetProperty="Angle"
-                                                         From="0" To="360" Duration="0:0:1.1"/>
+                                                         From="0" To="360" Duration="0:0:1.1" RepeatBehavior="Forever"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                                <BeginStoryboard x:Name="FlowRun">
+                                    <Storyboard Duration="0:0:1.8" RepeatBehavior="Forever">
                                         <!-- Шаг струй — 12 пикселей: ровно период рисунка, поэтому
                                              на стыке цикла вода не дёргается. -->
                                         <DoubleAnimation Storyboard.TargetName="Jets"
@@ -1579,6 +1606,7 @@
                                 </BeginStoryboard>
                             </Trigger.EnterActions>
                             <Trigger.ExitActions>
+                                <StopStoryboard BeginStoryboardName="GlyphRun"/>
                                 <StopStoryboard BeginStoryboardName="FlowRun"/>
                                 <StopStoryboard BeginStoryboardName="FlowRunLoaded"/>
                             </Trigger.ExitActions>
@@ -1587,17 +1615,19 @@
                         <!-- КНС: ручной насос. Вода идёт ТОЛЧКАМИ — в такт рычагу, а не ровной
                              струёй: именно это отличает «качают» от «течёт само». -->
                         <Trigger Property="Tag" Value="hand">
+                            <Setter TargetName="WheelAssembly" Property="Visibility" Value="Collapsed"/>
+                            <Setter TargetName="HandPump" Property="Visibility" Value="Visible"/>
                             <Trigger.EnterActions>
                                 <StopStoryboard BeginStoryboardName="FlowRun"/>
                                 <StopStoryboard BeginStoryboardName="FlowRunLoaded"/>
                                 <BeginStoryboard x:Name="HandRun">
-                                    <Storyboard RepeatBehavior="Forever" AutoReverse="True">
+                                    <Storyboard Duration="0:0:1.3" RepeatBehavior="Forever" AutoReverse="True">
                                         <DoubleAnimation Storyboard.TargetName="GlyphScale"
                                                          Storyboard.TargetProperty="ScaleY"
-                                                         From="0.8" To="1.12" Duration="0:0:0.75"/>
-                                        <DoubleAnimation Storyboard.TargetName="GlyphRotate"
+                                                         From="0.92" To="1.04" Duration="0:0:0.75"/>
+                                        <DoubleAnimation Storyboard.TargetName="LeverRotate"
                                                          Storyboard.TargetProperty="Angle"
-                                                         From="0" To="360" Duration="0:0:1.3"/>
+                                                         From="-22" To="22" Duration="0:0:0.9"/>
                                         <DoubleAnimation Storyboard.TargetName="Jets"
                                                          Storyboard.TargetProperty="RenderTransform.X"
                                                          From="-16" To="0" Duration="0:0:0.9"/>
@@ -1611,6 +1641,7 @@
 
                         <!-- Тепловой пункт: ничего не бежит, труба греется. -->
                         <Trigger Property="Tag" Value="heat">
+                            <Setter TargetName="WheelAssembly" Property="Visibility" Value="Collapsed"/>
                             <Setter TargetName="Jets" Property="Opacity" Value="0"/>
                             <Setter TargetName="Glyph" Property="Data" Value="{DynamicResource Icon.HeaterSymbol}"/>
                             <Trigger.EnterActions>
@@ -1627,15 +1658,16 @@
                             </Trigger.ExitActions>
                         </Trigger>
 
-                        <!-- Задвижка: вентиль открывают медленно, четвертями оборота — как руками. -->
+                        <!-- У задвижки рабочая рукоять сверху, а не в центре корпуса. -->
                         <Trigger Property="Tag" Value="valve">
                             <Setter TargetName="Glyph" Property="Data" Value="{DynamicResource Icon.ValveSymbol}"/>
+                            <Setter TargetName="WheelAssembly" Property="VerticalAlignment" Value="Top"/>
                             <Trigger.EnterActions>
                                 <BeginStoryboard x:Name="ValveRun">
                                     <Storyboard RepeatBehavior="Forever">
                                         <DoubleAnimation Storyboard.TargetName="GlyphScale"
                                                          Storyboard.TargetProperty="ScaleX"
-                                                         From="0.92" To="1.08" Duration="0:0:1.6" AutoReverse="True"/>
+                                                         From="0.92" To="1.04" Duration="0:0:1.6" AutoReverse="True"/>
                                     </Storyboard>
                                 </BeginStoryboard>
                             </Trigger.EnterActions>
@@ -1648,6 +1680,7 @@
                              по мере роста процента скрывается ею слева направо — тушение видно
                              само, без отдельной анимации «гашения». -->
                         <Trigger Property="Tag" Value="fire">
+                            <Setter TargetName="WheelAssembly" Property="Visibility" Value="Collapsed"/>
                             <Setter TargetName="Fire" Property="Visibility" Value="Visible"/>
                             <!-- Слева ИСТОЧНИК ВОДЫ — гидрант. Пламя здесь было бы вторым огнём:
                                  огонь, тушащий огонь. Сам пожарный шкаф обозначает огонёк — но на
@@ -1657,13 +1690,10 @@
                                 <StopStoryboard BeginStoryboardName="FlowRun"/>
                                 <StopStoryboard BeginStoryboardName="FlowRunLoaded"/>
                                 <BeginStoryboard x:Name="FireRun">
-                                    <Storyboard RepeatBehavior="Forever">
+                                    <Storyboard Duration="0:0:1.3" RepeatBehavior="Forever">
                                         <DoubleAnimation Storyboard.TargetName="GlyphScale"
                                                          Storyboard.TargetProperty="ScaleY"
-                                                         From="0.82" To="1.12" Duration="0:0:0.45" AutoReverse="True"/>
-                                        <DoubleAnimation Storyboard.TargetName="GlyphRotate"
-                                                         Storyboard.TargetProperty="Angle"
-                                                         From="0" To="360" Duration="0:0:1.3"/>
+                                                         From="0.92" To="1.04" Duration="0:0:0.45" AutoReverse="True"/>
                                         <DoubleAnimation Storyboard.TargetName="Fire"
                                                          Storyboard.TargetProperty="Opacity"
                                                          From="0.65" To="1" Duration="0:0:0.35" AutoReverse="True"/>
