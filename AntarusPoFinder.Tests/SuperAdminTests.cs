@@ -1,4 +1,4 @@
-using AntarusPoFinder.App.ViewModels;
+﻿using AntarusPoFinder.App.ViewModels;
 using AntarusPoFinder.Core.Data;
 using AntarusPoFinder.Core.Domain;
 using AntarusPoFinder.Core.Infrastructure;
@@ -153,11 +153,13 @@ public class SuperAdminTests
     [Theory]
     [InlineData("superadmin", "administrator", "superadmin", true)]
     [InlineData("superadmin", "superadmin", "administrator", true)]
-    [InlineData("administrator", "naladchik", "administrator", true)]
-    [InlineData("administrator", "naladchik", "programmer", true)]
+    // Роли раздаёт только супер-администратор: обычному администратору отказываем и в тех
+    // назначениях, что раньше были ему позволены, — иначе он сам себе выпишет высшую роль.
+    [InlineData("administrator", "naladchik", "administrator", false)]
+    [InlineData("administrator", "naladchik", "programmer", false)]
     [InlineData("administrator", "administrator", "superadmin", false)]
     [InlineData("administrator", "superadmin", "administrator", false)]
     [InlineData("programmer", "naladchik", "administrator", false)]
-    public void AssigningRoles_OnlySuperAdminManagesSuperAdmins(string actor, string current, string next, bool allowed) =>
+    public void AssigningRoles_OnlySuperAdminAssignsAnyRole(string actor, string current, string next, bool allowed) =>
         Assert.Equal(allowed, RolesConfig.CanAssignUserRole(actor, current, next));
 }

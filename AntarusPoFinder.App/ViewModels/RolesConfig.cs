@@ -82,11 +82,13 @@ public static class RolesConfig
         ("superadmin", "Супер-администратор"),
     ];
 
-    /// <summary>Администратор по-прежнему управляет всеми прежними ролями. Высшую роль
-    /// назначает, понижает или удаляет только супер-администратор.</summary>
+    /// <summary>Роли раздаёт ТОЛЬКО супер-администратор (решение Ильи от 10.12.2026).
+    /// Прежде это мог любой администратор, и вместе с правом менять источник доверия
+    /// (AuthenticationPolicy) это давало обычному администратору способ поднять себя до высшей
+    /// роли. Одно без другого не закрывается: кто раздаёт роли — тот и определяет, кто главный.
+    /// Остальное управление пользователями администратору по-прежнему доступно.</summary>
     public static bool CanManageUser(string? actorRole, string userRole) =>
-        Core.Services.AppSessions.IsAdmin(actorRole) &&
-        (Core.Services.AppSessions.IsSuperAdmin(actorRole) || !Core.Services.AppSessions.IsSuperAdmin(userRole));
+        Core.Services.AppSessions.IsSuperAdmin(actorRole);
 
     public static bool CanAssignUserRole(string? actorRole, string currentRole, string newRole) =>
         CanManageUser(actorRole, currentRole) && CanManageUser(actorRole, newRole);
