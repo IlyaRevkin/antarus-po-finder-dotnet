@@ -53,12 +53,22 @@ public static class WindowsGroupAuth
     /// should resolve to the more privileged one. Call only after <see cref="ValidateAdCredentials"/>
     /// has already succeeded. Returns null if none match or none are configured — the caller then
     /// falls back to the app's own roster (see AppUserAuthService in AntarusPoFinder.Core.Services).</summary>
-    public static string? DetectRoleForUser(ConfigService cfg, string domain, string login, string password)
+    public static string? DetectRoleForUser(ConfigService cfg, string domain, string login, string password) =>
+        DetectRoleForUser(cfg, domain, login, password, out _);
+
+    public static string? DetectRoleForUser(ConfigService cfg, string domain, string login, string password,
+        out Task<AdGroupList> groups)
     {
+        groups = Task.FromResult(new AdGroupList(new(), false,
+            "Сведения о группах не снялись: учётная запись в каталоге недоступна.")
+            { ObservedAt = DateTime.UtcNow.ToString("O") });
+        PrincipalContext? ctx = null;
+        UserPrincipal? user = null;
+        string? detectedRole = null;
         try
         {
-            using var ctx = new PrincipalContext(ContextType.Domain, domain, login, password);
-            using var user = UserPrincipal.FindByIdentity(ctx, login);
+            ctx = new PrincipalContext(ContextType.Domain, domain, login, password);
+            user = UserPrincipal.FindByIdentity(ctx, login);
             if (user is null) return null;
 
             foreach (var role in RoleFromGroups.RolesHighestFirst)
@@ -69,19 +79,42 @@ public static class WindowsGroupAuth
                 {
                     using var groupPrincipal = GroupPrincipal.FindByIdentity(ctx, group);
                     if (groupPrincipal is not null && user.IsMemberOf(groupPrincipal))
-                        return role;
+                    {
+                        detectedRole = role;
+                        break;
+                    }
                 }
-                catch { /* this specific group lookup failed — try the next role */ }
+                catch { /* Отказ одной группы не мешает проверить следующую роль. */ }
             }
-            return null;
+
+            // Сначала заканчиваем прежнюю проверку роли, затем передаём владение в фон.
+            // GetAuthorizationGroups может ждать каталог долго: вход не ждёт снимка. Тот же
+            // principal и контекст используются последовательно, без нового bind и без
+            // захвата строки пароля фоновой задачей. Освобождать их до конца сбора нельзя.
+            var ownedUser = user;
+            var ownedContext = ctx;
+            groups = Task.Run(() => CollectOwnedGroups(ownedContext, ownedUser));
+            user = null;
+            ctx = null;
+            return detectedRole;
         }
-        // The AD bind/user lookup itself failed here (domain became unreachable moments after
-        // ValidateAdCredentials already succeeded, or lookup denied by AD permissions) — same "return
-        // null" contract as "no group matched"/"none configured": the caller (App/RoleSwitchDialog)
-        // falls back to the app's own roster either way, so there's nothing extra to distinguish here.
         catch
         {
-            return null;
+            // Если даже запуск фонового сбора не удался, уже найденная роль сохраняется.
+            // При отказе поиска пользователя результат, как и прежде, остаётся null.
+            return detectedRole;
         }
+        finally
+        {
+            try { user?.Dispose(); } catch { /* Уборка не должна отменять успешный вход. */ }
+            try { ctx?.Dispose(); } catch { /* Контекст мог потерять связь с каталогом. */ }
+        }
+    }
+
+    private static AdGroupList CollectOwnedGroups(PrincipalContext context, UserPrincipal user)
+    {
+        using (context)
+        using (user)
+            return AdGroupDirectory.GroupsOfUser(user) with { ObservedAt = DateTime.UtcNow.ToString("O") };
     }
 }

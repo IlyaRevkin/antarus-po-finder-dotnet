@@ -168,7 +168,7 @@ public partial class AdStartupLoginDialog : Window
         // У AD-провайдера identity.Groups пуст намеренно: роль определяется прямым запросом групп в
         // AD — тем же вызовом, что и до появления слоя провайдеров. Ветка «группы пришли claim'ом»
         // живёт в SsoAuth_Click ниже и считает роль по тем же настройкам через RoleFromGroups.
-        var groupRole = WindowsGroupAuth.DetectRoleForUser(_cfg, domain, login, password);
+        var groupRole = WindowsGroupAuth.DetectRoleForUser(_cfg, domain, login, password, out var groupSnapshot);
 
         string role;
         var isNewUser = false;
@@ -193,6 +193,7 @@ public partial class AdStartupLoginDialog : Window
             catch { /* share unreachable — next successful login or manual retry will catch it up */ }
         }
 
+        _ = AdGroupSnapshot.SaveAfterLoginAsync(_services, normalized, domain, groupSnapshot);
         RecordRememberChoice(normalized);
         _services.CurrentAdLogin = normalized;
         _cfg.SetRole(role);

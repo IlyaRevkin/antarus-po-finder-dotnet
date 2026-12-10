@@ -944,7 +944,14 @@ public partial class Database : IDisposable
             // Домен последнего входа: у установленных баз столбцов нет, а сид применяется только к
             // НОВОЙ базе — без этих двух строк правка доехала бы только до свежих установок.
             ("logon_domain", "TEXT NOT NULL DEFAULT ''"),
-            ("logon_domain_at", "TEXT NOT NULL DEFAULT ''"));
+            ("logon_domain_at", "TEXT NOT NULL DEFAULT ''"),
+            // JSON не ограничивает длину списка и сохраняет кириллицу; старая база означает
+            // «ещё не снимали», а не «у пользователя нет групп».
+            ("ad_groups_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("ad_groups_captured_at", "TEXT NOT NULL DEFAULT ''"),
+            ("ad_groups_domain", "TEXT NOT NULL DEFAULT ''"),
+            ("ad_groups_attempted_at", "TEXT NOT NULL DEFAULT ''"),
+            ("ad_groups_status", "TEXT NOT NULL DEFAULT ''"));
 
         AddColumnsIfMissing("fw_versions", ("deleted_at", "TEXT NOT NULL DEFAULT ''"));
 

@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using AntarusPoFinder.App.Services;
 using AntarusPoFinder.App.ViewModels;
+using AntarusPoFinder.Core.Domain;
 
 namespace AntarusPoFinder.App.Views;
 
@@ -9,16 +10,32 @@ public partial class AdGroupPickerDialog : Window
 {
     private bool _busy;
     private bool _closed;
+    private readonly IReadOnlyList<AppUser> _observedUsers;
 
     public string? SelectedGroupName { get; private set; }
     public string Domain => DomainInput.Text.Trim();
 
-    public AdGroupPickerDialog(string role, string domain, string suggestedLogin)
+    public AdGroupPickerDialog(string role, string domain, string suggestedLogin,
+        IReadOnlyList<AppUser>? observedUsers = null)
     {
+        _observedUsers = observedUsers ?? Array.Empty<AppUser>();
         InitializeComponent();
         Title = BuildTitle(role);
         DomainInput.Text = MachineDomainProbe.Suggest(domain);
         LoginInput.Text = suggestedLogin;
+        ShowObservedGroups();
+    }
+
+    private void ObservedGroups_Click(object sender, RoutedEventArgs e) => ShowObservedGroups();
+
+    private void ShowObservedGroups()
+    {
+        if (_busy) return;
+        var groups = AdGroupSnapshot.ObservedGroups(_observedUsers, Domain, NameFilterInput.Text);
+        GroupsGrid.ItemsSource = groups;
+        StatusText.Text = $"Из снимков входа в домен «{Domain}»: {groups.Count} групп. " +
+            "Каталог не запрашивается, пароль не нужен. Снимки могут устареть или быть неполными. " +
+            "Выбор сохраняет только имя группы для последующей проверки роли при входе.";
     }
 
     internal static string BuildTitle(string role) => $"Группа для роли «{RolesConfig.RoleLabel(role)}»";
@@ -112,7 +129,7 @@ public partial class AdGroupPickerDialog : Window
         // результат сбрасывается, иначе одинаковое имя могло бы дать права другой группе.
         if (GroupsGrid is null || StatusText is null) return;
         GroupsGrid.ItemsSource = null;
-        StatusText.Text = "Нажмите «Только мои группы» или задайте поиск по домену.";
+        StatusText.Text = "Нажмите «Из входов» для сохранённых снимков или запросите каталог.";
     }
 
     private void Select_Click(object sender, RoutedEventArgs e)

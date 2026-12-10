@@ -3048,7 +3048,8 @@ public partial class SettingsView : UserControl
             _ => null,
         };
         if (input is null) return;
-        var dialog = new AdGroupPickerDialog(role, AdDomainInput.Text, _services.CurrentAdLogin ?? "")
+        var dialog = new AdGroupPickerDialog(role, AdDomainInput.Text, _services.CurrentAdLogin ?? "",
+            _services.Db.GetAppUsers())
         {
             Owner = Window.GetWindow(this),
         };
@@ -3150,6 +3151,13 @@ public partial class SettingsView : UserControl
         public string LogonDomainLabel => AppUserRoleSource.LogonDomainLabel(Record);
         public string FirstLoginAt => Record.FirstLoginAt;
         public string LastLoginAt => Record.LastLoginAt;
+        public string GroupsDetails => Record.AdGroupsCapturedAt.Length == 0
+            ? $"Снимка групп ещё нет. {AttemptStatus}"
+            : $"Снимок групп: {Record.AdGroupsCapturedAt}; домен: {Record.AdGroupsDomain}; групп: {Record.AdGroups.Count}. " +
+              $"Состав мог измениться после входа; снимок может быть неполным. {AttemptStatus}\n" +
+              (Record.AdGroups.Count == 0 ? "Каталог вернул пустой список групп." : string.Join("\n", Record.AdGroups));
+        private string AttemptStatus => Record.AdGroupsAttemptedAt.Length == 0 ? ""
+            : $"Последняя попытка: {Record.AdGroupsAttemptedAt}. {Record.AdGroupsStatus}";
     }
 
     /// <summary>Полный ростер, загруженный из БД — источник для клиентского фильтра (см.

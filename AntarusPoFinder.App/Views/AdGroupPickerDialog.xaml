@@ -40,6 +40,7 @@
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <StackPanel Margin="0,0,8,0">
                 <TextBlock Text="Часть имени группы" Style="{StaticResource MutedText}" Margin="0,0,0,4"/>
@@ -48,7 +49,10 @@
             <Button x:Name="SearchButton" Grid.Column="1" Content="Искать" IsDefault="True"
                     VerticalAlignment="Bottom" Margin="0,0,8,0" Click="Search_Click"/>
             <Button x:Name="MyGroupsButton" Grid.Column="2" Content="Только мои группы"
-                    VerticalAlignment="Bottom" Style="{StaticResource SecondaryButton}" Click="MyGroups_Click"/>
+                    VerticalAlignment="Bottom" Style="{StaticResource SecondaryButton}" Click="MyGroups_Click" Margin="0,0,8,0"/>
+            <Button Grid.Column="3" Content="Из входов" VerticalAlignment="Bottom"
+                    Style="{StaticResource SecondaryButton}" Click="ObservedGroups_Click"
+                    ToolTip="Группы из сохранённых снимков входа в указанный домен — без запроса каталога"/>
         </Grid>
         <TextBlock x:Name="StatusText" Grid.Row="3" Text="Нажмите «Только мои группы» или задайте поиск по домену."
                    Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,8"/>

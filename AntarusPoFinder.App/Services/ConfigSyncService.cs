@@ -1070,6 +1070,9 @@ public static class ConfigSyncService
             // отправляет её обычно НЕ администратор, а та машина, за которой человек только что
             // вошёл. Без неё «из какого домена входит коллега» знала бы только она одна.
             LogonDomain = u.LogonDomain, LogonDomainAt = u.LogonDomainAt,
+            AdGroups = u.AdGroups, AdGroupsCapturedAt = u.AdGroupsCapturedAt,
+            AdGroupsDomain = u.AdGroupsDomain, AdGroupsAttemptedAt = u.AdGroupsAttemptedAt,
+            AdGroupsStatus = u.AdGroupsStatus,
         }).ToList();
 
         rootNode["app_users"] = JsonSerializer.SerializeToNode(mergedUsers);

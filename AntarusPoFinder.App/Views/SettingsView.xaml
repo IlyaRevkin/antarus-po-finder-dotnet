@@ -2128,6 +2128,7 @@
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <StackPanel Grid.Row="0" Margin="0,0,0,10">
                 <TextBlock Text="Кто работает в программе и откуда у него роль. Список наполняется входами по AD и кнопкой «Обновить из домена» (перечисляет состав групп, настроенных на вкладке «Подключение»). Вход по общим паролям ролей в список не попадает — там нет личности."
@@ -2162,7 +2163,12 @@
                     <DataGridTextColumn Header="Последний вход" Binding="{Binding LastLoginAt}" Width="Auto" MinWidth="160" ElementStyle="{StaticResource DataGridCellTextCentered}"/>
                 </DataGrid.Columns>
             </DataGrid>
-            <Grid Grid.Row="3" Margin="0,0,0,8">
+            <!-- Ограниченная высота и прокрутка не дают длинному списку раздвинуть таблицу. -->
+            <TextBox Grid.Row="3" Height="130" Margin="0,0,0,8" IsReadOnly="True"
+                     Text="{Binding SelectedItem.GroupsDetails, ElementName=UsersGrid, Mode=OneWay}"
+                     TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                     ToolTip="Группы выбранного пользователя на момент снимка; это сведения, а не источник прав"/>
+            <Grid Grid.Row="4" Margin="0,0,0,8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="200"/>
                     <ColumnDefinition Width="Auto"/>
@@ -2172,7 +2178,7 @@
                 <Button Grid.Column="1" Content="Сменить роль" Click="SetUserRole_Click"
                         ToolTip="Назначить выбранному в таблице пользователю роль из списка слева"/>
             </Grid>
-            <StackPanel Grid.Row="4" Orientation="Horizontal">
+            <StackPanel Grid.Row="5" Orientation="Horizontal">
                 <Button Content="Обновить" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="RefreshUsers_Click"
                         ToolTip="Перечитать список из базы этой машины"/>
                 <Button x:Name="RefreshFromDomainButton" Content="Обновить из домена" Margin="0,0,8,0" Click="RefreshUsersFromDomain_Click"

@@ -9,7 +9,11 @@ namespace AntarusPoFinder.App;
 public record AdGroupInfo(string Name, string? Description);
 
 public record AdGroupList(List<AdGroupInfo> Groups, bool Truncated, string? FatalError,
-    string? Warning = null);
+    string? Warning = null)
+{
+    // Время чтения отделено от времени сохранения: UI может быть занят другим диалогом.
+    internal string ObservedAt { get; init; } = "";
+}
 
 public static class AdGroupDirectory
 {
@@ -56,36 +60,54 @@ public static class AdGroupDirectory
                 return Failure(lookupError is null
                     ? UserNotFound(domain, ofLogin)
                     : DescribeError(lookupError, domain));
-            using var groups = user.GetGroups();
-            var skipped = false;
-            // Прямые группы сохраняют в том числе рассылки, а авторизационные добавляют
-            // вложенное членство и основную группу, через которые часто выдают роли.
-            var direct = ReadGroupEntries(groups, ReadGroup, () => skipped = true).ToList();
-            // Авторизационные группы каталог отдаёт не всем и не всегда: запрос требует
-            // больше прав и чаще падает. Его отказ не должен отнимать у человека прямые
-            // группы, которые уже прочитаны, — иначе починка вложенности сломала бы
-            // работавший случай. Поэтому неудача здесь понижается до предупреждения.
-            List<AdGroupInfo> nested;
-            try
-            {
-                using var authorizationGroups = user.GetAuthorizationGroups();
-                nested = ReadGroupEntries(authorizationGroups, ReadGroup, () => skipped = true).ToList();
-            }
-            catch (Exception ex) when (ex is PrincipalOperationException or NoMatchingPrincipalException
-                                          or UnauthorizedAccessException)
-            {
-                nested = new List<AdGroupInfo>();
-                skipped = true;
-            }
-            var result = MergeGroups(direct, nested);
-            return result with { Warning = skipped
-                ? "Часть сведений о членстве каталог не отдал, список может быть неполным. Если нужной группы нет — найдите её кнопкой «Искать» по имени."
-                : null };
+            return ReadUserGroups(user);
         }
         catch (Exception ex)
         {
             return Failure(DescribeError(ex, domain));
         }
+    }
+
+    /// <summary>Использует уже найденную учётную запись: при входе новое соединение не нужно.
+    /// Владение principal и контекстом остаётся у вызывающего кода.</summary>
+    public static AdGroupList GroupsOfUser(UserPrincipal user)
+    {
+        try { return ReadUserGroups(user); }
+        catch
+        {
+            // Для попутного сбора не выводим технические сообщения: они могут содержать
+            // реквизиты запроса, а вход должен продолжаться независимо от ответа каталога.
+            return Failure("Сведения о группах не снялись: каталог не отдал список.");
+        }
+    }
+
+    private static AdGroupList ReadUserGroups(UserPrincipal user)
+    {
+        using var groups = user.GetGroups();
+        var skipped = false;
+        // Прямые группы сохраняют в том числе рассылки, а авторизационные добавляют
+        // вложенное членство и основную группу, через которые часто выдают роли.
+        var direct = ReadGroupEntries(groups, ReadGroup, () => skipped = true).ToList();
+        // Авторизационные группы каталог отдаёт не всем и не всегда: запрос требует
+        // больше прав и чаще падает. Его отказ не должен отнимать у человека прямые
+        // группы, которые уже прочитаны, — иначе починка вложенности сломала бы
+        // работавший случай. Поэтому неудача здесь понижается до предупреждения.
+        List<AdGroupInfo> nested;
+        try
+        {
+            using var authorizationGroups = user.GetAuthorizationGroups();
+            nested = ReadGroupEntries(authorizationGroups, ReadGroup, () => skipped = true).ToList();
+        }
+        catch (Exception ex) when (ex is PrincipalOperationException or NoMatchingPrincipalException
+                                      or UnauthorizedAccessException)
+        {
+            nested = new List<AdGroupInfo>();
+            skipped = true;
+        }
+        var result = MergeGroups(direct, nested);
+        return result with { Warning = skipped
+            ? "Часть сведений о членстве каталог не отдал, список может быть неполным. Если нужной группы нет — найдите её кнопкой «Искать» по имени."
+            : null };
     }
 
     private static PrincipalContext CreateContext(string domain, string? login, string? password) =>

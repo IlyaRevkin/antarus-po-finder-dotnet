@@ -363,6 +363,12 @@ public class ExportedParamTableRow
 
 public class ExportedAppUser
 {
+    [JsonPropertyName("ad_groups")] public List<string> AdGroups { get; set; } = new();
+    [JsonPropertyName("ad_groups_captured_at")] public string AdGroupsCapturedAt { get; set; } = "";
+    [JsonPropertyName("ad_groups_domain")] public string AdGroupsDomain { get; set; } = "";
+    [JsonPropertyName("ad_groups_attempted_at")] public string AdGroupsAttemptedAt { get; set; } = "";
+    [JsonPropertyName("ad_groups_status")] public string AdGroupsStatus { get; set; } = "";
+
     [JsonPropertyName("sync_id")] public string SyncId { get; set; } = "";
     [JsonPropertyName("ad_login")] public string AdLogin { get; set; } = "";
     [JsonPropertyName("role")] public string Role { get; set; } = "naladchik";

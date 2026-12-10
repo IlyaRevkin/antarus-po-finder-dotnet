@@ -1,13 +1,18 @@
 namespace AntarusPoFinder.Core.Domain;
 
-/// <summary>A row in the app's own AD-login roster (Настройки → Пользователи) — assigns a role by
-/// AD login without depending on IT ever setting up/maintaining AD groups (see
-/// AppUserAuthService.Login, AntarusPoFinder.App.WindowsGroupAuth.DetectRoleForUser for the
-/// AD-group-based alternative this supplements). Source of truth for role ONLY for logins that come
-/// through the roster path — the AD-group login path (Часть 1) still derives its role from AD group
-/// membership directly and never touches this table.</summary>
+/// <summary>Запись ростера «Настройки → Пользователи». При входе настроенные группы ролей
+/// проверяются в каталоге, а если роль ими не определена — используется роль из ростера.
+/// Сохранённые снимки групп нужны для объяснения результата и не участвуют в выдаче прав.</summary>
 public class AppUser
 {
+    // Снимок служит только диагностике: права по нему никогда не вычисляются.
+    public List<string> AdGroups { get; set; } = new();
+    public string AdGroupsCapturedAt { get; set; } = "";
+    public string AdGroupsDomain { get; set; } = "";
+    // У отказа есть собственная дата: он не делает старый успешный снимок свежим.
+    public string AdGroupsAttemptedAt { get; set; } = "";
+    public string AdGroupsStatus { get; set; } = "";
+
     public int? Id { get; set; }
 
     /// <summary>Normalized AD login (domain/suffix stripped, lowercased — see

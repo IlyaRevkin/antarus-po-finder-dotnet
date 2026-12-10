@@ -116,7 +116,7 @@ public partial class RoleSwitchDialog : Window
 
         var normalized = AppUserAuthService.NormalizeAdLogin(login);
 
-        var groupRole = WindowsGroupAuth.DetectRoleForUser(_cfg, domain, login, password);
+        var groupRole = WindowsGroupAuth.DetectRoleForUser(_cfg, domain, login, password, out var groupSnapshot);
         if (groupRole is not null)
         {
             RecordRememberChoice(normalized);
@@ -124,6 +124,7 @@ public partial class RoleSwitchDialog : Window
             // Та же причина, что и в окне входа: роль из группы обязана доехать до ростера, иначе
             // «Настройки → Пользователи» показывают прошлогоднюю правду.
             RememberGroupRole(_services, _cfg, normalized, groupRole, login, domain);
+            _ = AdGroupSnapshot.SaveAfterLoginAsync(_services, normalized, domain, groupSnapshot);
             SelectedRole = groupRole;
             DialogResult = true;
             return;
@@ -133,6 +134,7 @@ public partial class RoleSwitchDialog : Window
         var user = _db.TouchOrCreateAppUser(normalized);
         // Тот же факт, что и в окне входа: из какого домена человек вошёл (см. AppUser.LogonDomain).
         if (user.Id is not null) _db.RecordAppUserLogonDomain(user.Id.Value, domain);
+        _ = AdGroupSnapshot.SaveAfterLoginAsync(_services, normalized, domain, groupSnapshot);
 
         // Best-effort — see ConfigSyncService.PushAppUsersOnly: this machine may not be an
         // administrator (the only role with a full config push), so without this, a brand new AD

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Text.Json;
 using AntarusPoFinder.Core.Domain;
 using Microsoft.Data.Sqlite;
 
@@ -8,7 +9,38 @@ public partial class Database
 {
     private const string AppUserSelectCols =
         "id, ad_login, role, first_login_at, last_login_at, role_updated_at, sync_id, role_source, " +
-        "domain_checked_at, domain_found, logon_domain, logon_domain_at";
+        "domain_checked_at, domain_found, logon_domain, logon_domain_at, " +
+        "ad_groups_json, ad_groups_captured_at, ad_groups_domain, ad_groups_attempted_at, ad_groups_status";
+
+    // SQLite NOCASE знает только ASCII: имена AD-групп сравниваем в .NET, включая кириллицу.
+    public static List<string> NormalizeAdGroups(IEnumerable<string> groups) => groups
+        .Where(g => !string.IsNullOrWhiteSpace(g)).Select(g => g.Trim())
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .OrderBy(g => g, StringComparer.OrdinalIgnoreCase).ThenBy(g => g, StringComparer.Ordinal).ToList();
+
+    /// <summary>Неудачная попытка не стирает последний снимок. Его собственная дата остаётся
+    /// прежней, чтобы администратор не принял старые сведения за только что прочитанные.</summary>
+    public void RecordAppUserGroups(string normalizedLogin, IEnumerable<string>? groups, string domain,
+        string attemptedAt, string status = "")
+    {
+        var existing = FindAppUserByLogin(normalizedLogin);
+        if (existing?.Id is null) return;
+        var success = groups is not null;
+        var snapshotWins = success && string.CompareOrdinal(attemptedAt, existing.AdGroupsCapturedAt) > 0;
+        var attemptWins = string.CompareOrdinal(attemptedAt, existing.AdGroupsAttemptedAt) > 0;
+        ExecuteNonQuery("""
+            UPDATE app_users SET ad_groups_json=@g, ad_groups_captured_at=@gc, ad_groups_domain=@gd,
+                                 ad_groups_attempted_at=@ga, ad_groups_status=@gs WHERE id=@id
+            """, cmd =>
+        {
+            cmd.Parameters.AddWithValue("@id", existing.Id.Value);
+            cmd.Parameters.AddWithValue("@g", JsonSerializer.Serialize(snapshotWins ? NormalizeAdGroups(groups!) : existing.AdGroups));
+            cmd.Parameters.AddWithValue("@gc", snapshotWins ? attemptedAt : existing.AdGroupsCapturedAt);
+            cmd.Parameters.AddWithValue("@gd", snapshotWins ? domain.Trim() : existing.AdGroupsDomain);
+            cmd.Parameters.AddWithValue("@ga", attemptWins ? attemptedAt : existing.AdGroupsAttemptedAt);
+            cmd.Parameters.AddWithValue("@gs", attemptWins ? status : existing.AdGroupsStatus);
+        });
+    }
 
     public AppUser? FindAppUserByLogin(string normalizedLogin)
     {
@@ -195,8 +227,9 @@ public partial class Database
                     var sync = string.IsNullOrEmpty(u.SyncId) ? Guid.NewGuid().ToString() : u.SyncId;
                     ExecuteNonQuery("""
                         INSERT INTO app_users(ad_login, role, first_login_at, last_login_at, role_updated_at, sync_id,
-                                              role_source, domain_checked_at, domain_found, logon_domain, logon_domain_at)
-                        VALUES(@l,@r,@f,@la,@ru,@sy,@src,@dc,@df,@ld,@lda)
+                                              role_source, domain_checked_at, domain_found, logon_domain, logon_domain_at,
+                                              ad_groups_json, ad_groups_captured_at, ad_groups_domain, ad_groups_attempted_at, ad_groups_status)
+                        VALUES(@l,@r,@f,@la,@ru,@sy,@src,@dc,@df,@ld,@lda,@g,@gc,@gd,@ga,@gs)
                         """, cmd =>
                     {
                         cmd.Parameters.AddWithValue("@l", u.AdLogin); cmd.Parameters.AddWithValue("@r", u.Role);
@@ -207,6 +240,11 @@ public partial class Database
                         cmd.Parameters.AddWithValue("@df", u.DomainFound ? 1 : 0);
                         cmd.Parameters.AddWithValue("@ld", u.LogonDomain ?? "");
                         cmd.Parameters.AddWithValue("@lda", u.LogonDomainAt ?? "");
+                        cmd.Parameters.AddWithValue("@g", JsonSerializer.Serialize(NormalizeAdGroups(u.AdGroups ?? new())));
+                        cmd.Parameters.AddWithValue("@gc", u.AdGroupsCapturedAt ?? "");
+                        cmd.Parameters.AddWithValue("@gd", u.AdGroupsDomain ?? "");
+                        cmd.Parameters.AddWithValue("@ga", u.AdGroupsAttemptedAt ?? "");
+                        cmd.Parameters.AddWithValue("@gs", u.AdGroupsStatus ?? "");
                     });
                 }
                 continue;
@@ -233,10 +271,21 @@ public partial class Database
             var wantLogonAt = incomingLogonWins ? (u.LogonDomainAt ?? "") : existing.LogonDomainAt;
             var adoptSyncId = !string.IsNullOrEmpty(u.SyncId) && u.SyncId != existing.SyncId;
 
+            // Снимок и последняя попытка сливаются независимо: свежий отказ каталога не должен
+            // уничтожить более старый, но полезный список. Решение по роли от них не зависит.
+            var snapshotWins = string.CompareOrdinal(u.AdGroupsCapturedAt ?? "", existing.AdGroupsCapturedAt) > 0;
+            var attemptWins = string.CompareOrdinal(u.AdGroupsAttemptedAt ?? "", existing.AdGroupsAttemptedAt) > 0;
+            var wantGroups = snapshotWins ? NormalizeAdGroups(u.AdGroups ?? new()) : existing.AdGroups;
+            var wantCaptured = snapshotWins ? u.AdGroupsCapturedAt : existing.AdGroupsCapturedAt;
+            var wantGroupDomain = snapshotWins ? (u.AdGroupsDomain ?? "") : existing.AdGroupsDomain;
+            var wantAttempted = attemptWins ? u.AdGroupsAttemptedAt : existing.AdGroupsAttemptedAt;
+            var wantStatus = attemptWins ? (u.AdGroupsStatus ?? "") : existing.AdGroupsStatus;
+
             var changed = wantRole != existing.Role || wantRoleSource != existing.RoleSource
                 || wantFirst != existing.FirstLoginAt || wantLast != existing.LastLoginAt
                 || wantCheckedAt != existing.DomainCheckedAt || wantFound != existing.DomainFound
-                || wantLogonDomain != existing.LogonDomain || wantLogonAt != existing.LogonDomainAt || adoptSyncId;
+                || wantLogonDomain != existing.LogonDomain || wantLogonAt != existing.LogonDomainAt || adoptSyncId
+                || snapshotWins || attemptWins;
             if (!changed) continue;
 
             if (wantRole != existing.Role) counts.AppUsersUpdated++;
@@ -245,7 +294,9 @@ public partial class Database
             ExecuteNonQuery("""
                 UPDATE app_users SET role=@r, role_source=@src, first_login_at=@f, last_login_at=@la,
                                      role_updated_at=@ru, sync_id=@sy, domain_checked_at=@dc, domain_found=@df,
-                                     logon_domain=@ld, logon_domain_at=@lda
+                                     logon_domain=@ld, logon_domain_at=@lda,
+                                     ad_groups_json=@g, ad_groups_captured_at=@gc, ad_groups_domain=@gd,
+                                     ad_groups_attempted_at=@ga, ad_groups_status=@gs
                 WHERE id=@id
                 """, cmd =>
             {
@@ -254,6 +305,11 @@ public partial class Database
                 cmd.Parameters.AddWithValue("@la", wantLast); cmd.Parameters.AddWithValue("@ru", wantRoleUpdatedAt);
                 cmd.Parameters.AddWithValue("@dc", wantCheckedAt); cmd.Parameters.AddWithValue("@df", wantFound ? 1 : 0);
                 cmd.Parameters.AddWithValue("@ld", wantLogonDomain); cmd.Parameters.AddWithValue("@lda", wantLogonAt);
+                cmd.Parameters.AddWithValue("@g", JsonSerializer.Serialize(wantGroups));
+                cmd.Parameters.AddWithValue("@gc", wantCaptured);
+                cmd.Parameters.AddWithValue("@gd", wantGroupDomain);
+                cmd.Parameters.AddWithValue("@ga", wantAttempted);
+                cmd.Parameters.AddWithValue("@gs", wantStatus);
                 cmd.Parameters.AddWithValue("@id", existing.Id!.Value);
                 cmd.Parameters.AddWithValue("@sy", adoptSyncId ? u.SyncId : existing.SyncId);
             });
@@ -299,5 +355,10 @@ public partial class Database
         DomainFound = GetInt(r, "domain_found") != 0,
         LogonDomain = GetString(r, "logon_domain"),
         LogonDomainAt = GetString(r, "logon_domain_at"),
+        AdGroups = JsonSerializer.Deserialize<List<string>>(GetString(r, "ad_groups_json")) ?? new(),
+        AdGroupsCapturedAt = GetString(r, "ad_groups_captured_at"),
+        AdGroupsDomain = GetString(r, "ad_groups_domain"),
+        AdGroupsAttemptedAt = GetString(r, "ad_groups_attempted_at"),
+        AdGroupsStatus = GetString(r, "ad_groups_status"),
     };
 }
