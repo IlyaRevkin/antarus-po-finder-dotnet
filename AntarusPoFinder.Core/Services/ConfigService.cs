@@ -242,6 +242,8 @@ public class ConfigService
         // Явно сохранённое «false» на конкретной машине фолбэк не перебивает (как app_auto_update).
         ["ad_require_login"] = "true",
         ["ad_require_login_default_days"] = "14",
+        // Ноль наследует срок логина: пока администратор не задал свой, обе политики меняются вместе.
+        ["session_keep_days"] = "0",
         ["ad_last_login"] = "",
         ["search_auto_sync"] = "true",
         ["loader_exe_path"] = "",
@@ -1699,6 +1701,11 @@ public class ConfigService
     /// number of days or "всегда". Replaces what used to be a hardcoded 14.</summary>
     public int AdRequireLoginDefaultDays() => int.TryParse(Get("ad_require_login_default_days"), out var v) && v > 0 ? v : 14;
     public void SetAdRequireLoginDefaultDays(int days) => Set("ad_require_login_default_days", Math.Max(1, days).ToString());
+
+    /// <summary>Общий срок хранения сеансов. Пусто/0 — как срок логина, чтобы не настраивать его дважды.</summary>
+    public int SessionKeepDays() => int.TryParse(Get("session_keep_days"), out var days) && days > 0
+        ? days : AdRequireLoginDefaultDays();
+    public void SetSessionKeepDays(int days) => Set("session_keep_days", Math.Max(0, days).ToString());
 
     /// <summary>Normalized AD login (see AppUserAuthService.NormalizeAdLogin) that last successfully
     /// authenticated on THIS machine — the one AdRequireLogin's startup gate checks a cached session

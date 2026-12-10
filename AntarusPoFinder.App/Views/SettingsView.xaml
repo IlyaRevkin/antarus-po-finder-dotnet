@@ -2035,7 +2035,19 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <TextBlock Grid.Row="0" x:Name="SessionsHintText" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+            <StackPanel Grid.Row="0">
+                <TextBlock x:Name="SessionsHintText" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                <StackPanel x:Name="SessionKeepDaysSection" Visibility="Collapsed" Margin="0,0,0,12">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Хранить сеансы, дней:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBox x:Name="SessionKeepDaysInput" Width="80" Height="34"
+                                 LostFocus="SessionKeepDays_LostFocus" KeyDown="SessionKeepDays_KeyDown"
+                                 ToolTip="Пусто или 0 — как срок логина. Старые сеансы удаляются по времени последней активности."/>
+                    </StackPanel>
+                    <TextBlock Text="Пусто или 0 — как срок логина. Настройка общая для всех машин."
+                               Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                </StackPanel>
+            </StackPanel>
 
             <!-- Фильтры по версии и машине — то, ради чего список и нужен администратору: найти
                  всех, кто сидит на старой версии, или всё, что идёт с одной машины. -->
@@ -2058,7 +2070,8 @@
                     <DataGridTextColumn Header="Компьютер" Binding="{Binding MachineName}" Width="Auto" MinWidth="130" ElementStyle="{StaticResource DataGridCellText}"/>
                     <DataGridTextColumn Header="Версия" Binding="{Binding AppVersion}" Width="Auto" MinWidth="90" ElementStyle="{StaticResource DataGridCellTextCentered}"/>
                     <DataGridTextColumn Header="Канал" Binding="{Binding Channel}" Width="Auto" MinWidth="80" ElementStyle="{StaticResource DataGridCellTextCentered}"/>
-                    <DataGridTextColumn Header="Начат" Binding="{Binding Started}" Width="Auto" MinWidth="130" ElementStyle="{StaticResource DataGridCellTextCentered}"/>
+                    <DataGridTextColumn Header="Первый запуск" Binding="{Binding Started}" Width="Auto" MinWidth="130" ElementStyle="{StaticResource DataGridCellTextCentered}"/>
+                    <DataGridTextColumn Header="Запусков" Binding="{Binding LaunchCount}" Width="Auto" MinWidth="70" ElementStyle="{StaticResource DataGridCellTextCentered}"/>
                     <DataGridTextColumn Header="Активность" Binding="{Binding Heartbeat}" Width="Auto" MinWidth="130" ElementStyle="{StaticResource DataGridCellTextCentered}"/>
                     <DataGridTextColumn Header="Состояние" Binding="{Binding State}" Width="*" MinWidth="170" ElementStyle="{StaticResource DataGridCellText}"/>
                 </DataGrid.Columns>

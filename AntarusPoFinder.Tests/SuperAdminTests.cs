@@ -30,14 +30,15 @@ public class SuperAdminTests
         string role, int count, bool canTerminate)
     {
         var now = new DateTime(2026, 12, 9, 12, 0, 0);
-        var own = new AppSession { SessionId = "mine", UserLogin = "Revkin.I", HeartbeatAt = "2026-12-09 12:00:00" };
-        var otherMachine = new AppSession { SessionId = "other-pc", UserLogin = "revkin.i", HeartbeatAt = own.HeartbeatAt };
+        // Машины задаём явно: пустые имена означали бы один ключ склейки, а здесь проверяются две машины.
+        var own = new AppSession { SessionId = "mine", MachineName = "PC-1", UserLogin = "Revkin.I", HeartbeatAt = "2026-12-09 12:00:00" };
+        var otherMachine = new AppSession { SessionId = "other-pc", MachineName = "PC-2", UserLogin = "revkin.i", HeartbeatAt = own.HeartbeatAt };
         var foreign = new AppSession { SessionId = "foreign", UserLogin = "petrov", HeartbeatAt = own.HeartbeatAt };
-        var visible = AppSessions.Visible(new[] { own, otherMachine, foreign }, role, "REVKIN.I");
+        var visible = AppSessions.Visible(new[] { own, otherMachine, foreign }, role, "REVKIN.I", now);
 
         Assert.Equal(count, visible.Count);
-        Assert.Contains(own, visible);
-        Assert.Contains(otherMachine, visible);
+        Assert.Contains(visible, s => s.SessionId == own.SessionId);
+        Assert.Contains(visible, s => s.SessionId == otherMachine.SessionId);
         Assert.Equal(canTerminate, AppSessions.CanTerminate(role, foreign, own.SessionId, now));
         Assert.False(AppSessions.CanTerminate(role, own, own.SessionId, now));
     }

@@ -681,6 +681,7 @@ public partial class SettingsView : UserControl
         // надёжнее, чем прятать вход, — спрятанный вход пришлось бы повторять в каждом новом месте,
         // откуда на страницу можно попасть.
         TabBtnSessions.Visibility = Visibility.Visible;
+        SessionKeepDaysSection.Visibility = isAdmin ? Visibility.Visible : Visibility.Collapsed;
         var remoteAccessAllowed = Core.Services.AppSessions.IsSuperAdmin(_services.Cfg.CurrentRole());
         TabBtnRemoteAccess.Visibility = remoteAccessAllowed ? Visibility.Visible : Visibility.Collapsed;
         if (!remoteAccessAllowed)
@@ -4676,6 +4677,7 @@ public partial class SettingsView : UserControl
         public string AppVersion { get; init; } = "";
         public string Channel { get; init; } = "";
         public string Started { get; init; } = "";
+        public int LaunchCount { get; init; }
         public string Heartbeat { get; init; } = "";
         public string State { get; init; } = "";
         public bool IsOwn { get; init; }
@@ -4719,6 +4721,12 @@ public partial class SettingsView : UserControl
     {
         var role = _services.Cfg.CurrentRole();
         var isSuperAdmin = Core.Services.AppSessions.IsSuperAdmin(role);
+        if (!SessionKeepDaysInput.IsKeyboardFocusWithin)
+            SessionKeepDaysInput.Text = _services.Cfg.Get("session_keep_days");
+        // Вкладку могут открыть через несколько дней после запуска, а подтягивание чужих строк
+        // способно вернуть удалённое. Чистим перед каждым чтением, чтобы список соблюдал срок сразу.
+        var now = DateTime.Now;
+        _services.Db.PruneOldSessions(now, TimeSpan.FromDays(_services.Cfg.SessionKeepDays()));
 
         SessionsHintText.Text = isSuperAdmin
             ? "Все запущенные копии программы: кто, с какой машины и под какой версией работает. " +
@@ -4729,7 +4737,7 @@ public partial class SettingsView : UserControl
               "признаки жизни. Чужие сеансы и завершение доступны супер-администратору.";
 
         _sessionsData = Core.Services.AppSessions.Visible(
-            _services.Db.GetSessions(), role, _services.CurrentUserName);
+            _services.Db.GetSessions(), role, _services.CurrentUserName, now);
 
         FillSessionFilter(SessionVersionFilterCombo, _sessionsData.Select(s => s.AppVersion), "Любая");
         FillSessionFilter(SessionMachineFilterCombo, _sessionsData.Select(s => s.MachineName), "Любой");
@@ -4781,7 +4789,8 @@ public partial class SettingsView : UserControl
                 MachineName = s.MachineName.Length > 0 ? s.MachineName : "(не представилась)",
                 AppVersion = s.AppVersion.Length > 0 ? s.AppVersion : "неизвестна",
                 Channel = s.Channel,
-                Started = ShortStamp(s.StartedAt),
+                Started = ShortStamp(s.FirstStartedAt),
+                LaunchCount = s.LaunchCount,
                 Heartbeat = ShortStamp(s.HeartbeatAt),
                 State = Core.Services.AppSessions.StateLabel(s, now),
                 IsOwn = string.Equals(s.SessionId, ownSessionId, StringComparison.Ordinal),
@@ -4800,6 +4809,36 @@ public partial class SettingsView : UserControl
         stamp.Length >= 16 ? stamp[..16].Replace('T', ' ') : stamp;
 
     private void RefreshSessions_Click(object sender, RoutedEventArgs e) => LoadSessionsTab();
+
+    private void SessionKeepDays_LostFocus(object sender, RoutedEventArgs e) => SaveSessionKeepDays();
+
+    private void SessionKeepDays_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) SaveSessionKeepDays();
+    }
+
+    private void SaveSessionKeepDays()
+    {
+        if (!Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole())) return;
+        var stored = int.TryParse(_services.Cfg.Get("session_keep_days"), out var days) ? Math.Max(0, days) : 0;
+        var text = string.IsNullOrWhiteSpace(SessionKeepDaysInput.Text) ? "0" : SessionKeepDaysInput.Text;
+        var edit = SettingsAutoSave.ParseNumber(text, stored, min: 0,
+            "Срок хранения сеансов: нужно целое число дней, 0 или пусто — как срок логина");
+        if (edit.Invalid)
+        {
+            SessionKeepDaysInput.Text = edit.Value.ToString();
+            _host.ShowStatus(edit.Message);
+            return;
+        }
+        if (!edit.Save) return;
+
+        _services.Cfg.SetSessionKeepDays(edit.Value);
+        _services.Cfg.MarkEditedHere(new[] { "session_keep_days" });
+        ReloadSessionsTab();
+        _host.ShowStatus(edit.Value == 0
+            ? $"Срок хранения сеансов: как срок логина ({_services.Cfg.SessionKeepDays()} дн.)"
+            : $"Срок хранения сеансов: {edit.Value} дн.");
+    }
 
     /// <summary>«Завершить сеанс» — ЗАПИСЬ ПРОСЬБЫ, а не убийство процесса. Программа на той машине
     /// увидит её своим тиком (MainWindowViewModel.SessionTick) и выйдет сама, дождавшись окончания

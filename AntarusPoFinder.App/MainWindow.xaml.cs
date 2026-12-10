@@ -87,7 +87,7 @@ public partial class MainWindow : Window
 
             // Уборка давно закрытых сеансов — здесь же, на старте: один запрос по дате, а делать
             // её по таймеру значило бы заводить таймер ради того, что успевает устареть за сутки.
-            services.Db.PruneOldSessions(DateTime.Now);
+            services.Db.PruneOldSessions(DateTime.Now, TimeSpan.FromDays(services.Cfg.SessionKeepDays()));
             _ = Task.Run(() =>
             {
                 try { ConfigSyncService.PushOwnSessions(services, services.Cfg.RootPath()); }

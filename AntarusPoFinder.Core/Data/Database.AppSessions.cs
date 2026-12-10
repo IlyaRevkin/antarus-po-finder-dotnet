@@ -159,13 +159,17 @@ public partial class Database
     }
 
     /// <summary>Убрать давно отработавшие сеансы — по ОТМЕТКЕ ЖИЗНИ, а не по признаку «закрыт»:
-    /// сеанс, который не отмечался два месяца, мёртв независимо от того, успел он записать момент
+    /// сеанс, который не отмечался весь срок хранения, мёртв независимо от того, успел он записать момент
     /// выхода или машину выключили по питанию. Чистка СВОЕЙ базы, а не удаление «у всех»: общий
-    /// конфиг удаления не переносит, и строка вернётся с машины, где срок ещё не вышел. Порог
-    /// (AppSessions.KeepClosedFor) поэтому и большой — чтобы он истёк у всех примерно разом.</summary>
+    /// конфиг удаления не переносит, и строка вернётся с машины, где срок ещё не вышел
+    /// (подробнее — AppSessions.KeepClosedFor).</summary>
     public int PruneOldSessions(DateTime now)
+        => PruneOldSessions(now, AppSessions.KeepClosedFor);
+
+    public int PruneOldSessions(DateTime now, TimeSpan keepFor)
     {
-        var cutoff = now.Subtract(AppSessions.KeepClosedFor).ToString("yyyy-MM-dd HH:mm:ss");
+        if (keepFor <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(keepFor));
+        var cutoff = now.Subtract(keepFor).ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
         return ExecuteNonQuery("""
             DELETE FROM app_sessions
              WHERE heartbeat_at <> ''

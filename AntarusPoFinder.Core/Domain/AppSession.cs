@@ -44,6 +44,14 @@ public class AppSession
 
     public string StartedAt { get; set; } = "";
 
+    // Это сведения для списка, а не поля запуска: в базу и общий конфиг их не переносим,
+    // иначе повторное чтение уже склеенной строки умножало бы число запусков.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int LaunchCount { get; set; } = 1;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string FirstStartedAt { get; set; } = "";
+
     /// <summary>Когда сеанс в последний раз подал признаки жизни. Обновляется самой программой,
     /// пока она запущена (см. AppSessions.HeartbeatInterval).</summary>
     public string HeartbeatAt { get; set; } = "";

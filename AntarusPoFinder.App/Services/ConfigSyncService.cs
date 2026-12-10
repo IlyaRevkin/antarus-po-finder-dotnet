@@ -1104,7 +1104,7 @@ public static class ConfigSyncService
 
         // Прунинг, чтобы файл не рос: по той же отметке жизни и порогу, что Database.PruneOldSessions.
         // Формат heartbeat_at — "yyyy-MM-dd HH:mm:ss", сравнение строк лексикографически корректно.
-        var cutoff = DateTime.Now.Subtract(Core.Services.AppSessions.KeepClosedFor)
+        var cutoff = DateTime.Now.Subtract(TimeSpan.FromDays(services.Cfg.SessionKeepDays()))
             .ToString("yyyy-MM-dd HH:mm:ss");
 
         var merged = others.Concat(mine)

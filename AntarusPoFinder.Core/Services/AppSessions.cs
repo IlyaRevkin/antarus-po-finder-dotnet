@@ -87,12 +87,50 @@ public static class AppSessions
     /// попадает и нормализованным (AppUserAuthService.NormalizeAdLogin), и как есть — именем учётки
     /// Windows (AppServices.CurrentUserName), а «Naladka3» и «naladka3» это один человек.</summary>
     public static List<AppSession> Visible(IEnumerable<AppSession> all, string? role, string ownLogin)
+        => Visible(all, role, ownLogin, DateTime.Now);
+
+    public static List<AppSession> Visible(IEnumerable<AppSession> all, string? role, string ownLogin, DateTime now)
     {
         var rows = all ?? Enumerable.Empty<AppSession>();
         if (!IsSuperAdmin(role))
             rows = rows.Where(s => SameUser(s.UserLogin, ownLogin));
         // Свежие сверху: список читают сверху вниз и ищут в нём того, кто мешает прямо сейчас.
-        return rows.OrderByDescending(s => s.HeartbeatAt, StringComparer.Ordinal).ToList();
+        return Collapse(rows, now);
+    }
+
+    /// <summary>Перезапуски одного человека на одной машине и в одном канале показываем одной строкой.
+    /// Копируем только для показа: исходные запуски нужны базе и завершению по конкретному SessionId.</summary>
+    public static List<AppSession> Collapse(IEnumerable<AppSession> all, DateTime now)
+    {
+        var groups = all
+            .GroupBy(s => s.MachineName.Trim(), StringComparer.OrdinalIgnoreCase)
+            .SelectMany(machine => machine.GroupBy(s => s.UserLogin.Trim(), StringComparer.OrdinalIgnoreCase))
+            .SelectMany(user => user.GroupBy(s => s.Channel.Trim(), StringComparer.OrdinalIgnoreCase));
+        var result = new List<AppSession>();
+        foreach (var group in groups)
+        {
+            var sorted = group.OrderByDescending(s => ParseStamp(s.HeartbeatAt) ?? DateTime.MinValue)
+                .ThenBy(s => s.SessionId, StringComparer.Ordinal).ToList();
+            var live = sorted.Where(s => IsLive(s, now)).ToList();
+            // Две живые копии — не перезапуск. Даже ожидающую выхода нельзя прятать:
+            // она ещё работает, и администратору нужно видеть, что просьба не исполнена.
+            var shown = live.Count > 1 ? live : sorted.Take(1).ToList();
+            var hidden = sorted.Except(shown).ToList();
+            for (var i = 0; i < shown.Count; i++)
+            {
+                var row = Copy(shown[i]);
+                // Историю относим только к самой свежей из видимых копий, чтобы одни и те же
+                // закрытые запуски не считались несколько раз при двух работающих программах.
+                var history = i == 0 ? hidden.Append(shown[i]).ToList() : new List<AppSession> { shown[i] };
+                row.LaunchCount = history.Count;
+                row.FirstStartedAt = history.Select(s => s.StartedAt)
+                    .Where(s => ParseStamp(s).HasValue)
+                    .OrderBy(s => ParseStamp(s)).FirstOrDefault() ?? row.StartedAt;
+                result.Add(row);
+            }
+        }
+        return result.OrderByDescending(s => ParseStamp(s.HeartbeatAt) ?? DateTime.MinValue)
+            .ThenBy(s => s.SessionId, StringComparer.Ordinal).ToList();
     }
 
     public static bool SameUser(string? left, string? right) =>
@@ -245,8 +283,9 @@ public static class AppSessions
     /// <summary>Сколько держим отработавший сеанс, прежде чем убрать строку из своей базы.
     ///
     /// Уборка МЕСТНАЯ, и строка может вернуться с чужой машины — ровно как у «Подключений»
-    /// (Database.ForgetParticipant): удаления общий конфиг не переносит. Поэтому порог большой и
-    /// одинаковый у всех: когда срок вышел у всех разом, возвращать строку становится некому.
-    /// Меньший порог означал бы бесконечное воскрешение чужих старых сеансов.</summary>
+    /// (Database.ForgetParticipant): удаления общий конфиг не переносит. Большой запас остаётся для
+    /// кода без конфига; приложение передаёт настраиваемый срок. Настройка едет в общем конфиге,
+    /// поэтому на практике срок у всех один. Если на машинах сроки разные, чужие старые сеансы могут
+    /// воскресать, пока срок не истечёт у всех: только тогда возвращать строку становится некому.</summary>
     public static readonly TimeSpan KeepClosedFor = TimeSpan.FromDays(60);
 }
