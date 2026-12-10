@@ -71,6 +71,10 @@ public sealed record FirmwareCardFlags
     public bool HasLfs { get; init; }
     public bool HasPsl { get; init; }
 
+    /// <summary>Резолвер нашёл реальный файл ПЛК этой версии, включая проекты других производителей.
+    /// Пустая папка, путь из БД и ещё не завершённый обход этого признака не дают.</summary>
+    public bool HasPlcFile { get; init; }
+
     /// <summary>Бывают ли у этой версии .psl/.lfs вообще (SegneticsProject.IsRelevant). У шкафа на
     /// KINCO их не бывает, и «LFS —» там означало бы потерянный файл вместо «не про эту версию».</summary>
     public bool IsSegnetics { get; init; }
@@ -464,12 +468,9 @@ public partial class FirmwareCard : UserControl
         MorePanel.Children.Clear();
 
         // ── Основной ряд ───────────────────────────────────────────────────
-        // Первой кнопкой — либо «Загрузить в ПЛК», либо «Открыть прошивку ПЛК», но не обе сразу:
-        //   • загрузка показывается, когда у версии есть LFS или PSL; доступность Automation
-        //     проверяется при нажатии, а PSL при необходимости собирает сам Loader;
-        //   • во всех остальных случаях — «Открыть прошивку ПЛК (.ext)»: расширение файла, который
-        //     реально откроется, пишется прямо на кнопке, и не только для .psl/.lfs, а для любого
-        //     проекта — считает его тот же PlcOpenResolver, который потом и открывает.
+        // Один PSL — ещё не опубликованная сборка. Предложение Loader пересобрать его выглядело
+        // как наличие готового LFS; поэтому выбор действий теперь проверяется отдельно в Core.
+        // Пустая папка не получает кнопку открытия прошивки — открыть папку можно через «Ещё».
         // Дальше — HMI-проект и параметры отдельными кнопками, если есть. Всё прочее (второй файл
         // пары, открыть проект при заливке, папка, документация, история) — в «Ещё».
         var openExt = flags.PlcOpenExtension;
@@ -478,24 +479,27 @@ public partial class FirmwareCard : UserControl
         // основной кнопкой остаётся «Открыть прошивку ПЛК (.psl)» — она и открывает проект в SMLogix
         // через ассоциацию ОС (см. SearchView.OpenPlc / PlcOpenResolver). Ровно жалоба «на Pixel нет
         // лоадера, а он через лоадер грузить пытается — должен открывать .psl».
-        var showLoad = (flags.HasLfs || flags.HasPsl) && flags.SupportsLoader;
+        var actions = FirmwareCardActions.Decide(flags.HasLfs, flags.HasPsl, flags.HasPlcFile,
+            flags.SupportsLoader, flags.DiskScanPending);
+        var showLoad = actions.ShowLoad;
 
         if (showLoad)
         {
             var loadBtn = MakeActionButton("Загрузить в ПЛК",
                 (_, _) => LoaderRequested?.Invoke(this, EventArgs.Empty));
             loadBtn.ToolTip = flags.LoaderConnected
-                ? "Загрузить найденный LFS или собрать и загрузить PSL через Segnetics Loader"
+                ? "Загрузить опубликованную сборку через Segnetics Loader"
                 : "Segnetics Loader Automation не найден; при нажатии будет показана причина";
             // Разделённая кнопка: режим подключения — её правой половиной, а не отдельным
             // выпадающим списком рядом (MakeConnectionModeBox, который для этого больше не
             // зовётся). Ряд действий на карточке и так тесный.
             ActionsPanel.Children.Add(WithConnectionSplit(loadBtn, flags));
         }
-        else
+        else if (actions.ShowOpen)
         {
             var plcBtn = MakeActionButton(
-                openExt is null ? "Открыть прошивку ПЛК" : $"Открыть прошивку ПЛК ({openExt})",
+                openExt == ".psl" ? "Открыть проект (PSL)"
+                    : openExt is null ? "Открыть прошивку ПЛК" : $"Открыть прошивку ПЛК ({openExt})",
                 (_, _) => OpenPlcRequested?.Invoke(this, EventArgs.Empty));
             plcBtn.ToolTip = PrimaryOpenTooltip(result, flags, openExt);
             ActionsPanel.Children.Add(plcBtn);
@@ -587,7 +591,7 @@ public partial class FirmwareCard : UserControl
                 AddMenuItem("Открыть прошивку (LFS)", () => OpenLfsRequested?.Invoke(this, EventArgs.Empty),
                     "Скомпилированный файл, который заливается в контроллер");
         }
-        // Запасного пункта «Загрузить в ПЛК» в меню нет: при наличии LFS/PSL это основная кнопка.
+        // Запасного пункта «Загрузить в ПЛК» в меню нет: при наличии LFS это основная кнопка.
         AddMenuItem("Обновить локальную копию с диска", () => DownloadRequested?.Invoke(this, EventArgs.Empty),
             "Скопировать версию с сетевого диска заново — если автосинхронизация выключена или не удалась");
 
@@ -773,6 +777,8 @@ public partial class FirmwareCard : UserControl
             if (flags.SupportsLoader) parts.Add(flags.HasLfs ? "LFS ✓" : "LFS —");
             parts.Add(flags.HasPsl ? "PSL ✓" : "PSL —");
         }
+        if (!flags.HasLfs && !flags.HasPsl && !flags.HasPlcFile)
+            parts.Add("файлы прошивки не найдены");
         if (flags.HasHmi) parts.Add(HmiSourceVersion(result) is { } from ? $"HMI ✓ (от {from})" : "HMI ✓");
         if (flags.HasParams) parts.Add("параметры ✓");
         if (flags.HasIoMap) parts.Add("карта ВВ ✓");

@@ -133,6 +133,33 @@ public class PlcOpenResolverTests
     }
 
     [Theory]
+    [InlineData(".lfs", true)]
+    [InlineData(".psl", true)]
+    [InlineData(".lfs", false)]
+    [InlineData(".psl", false)]
+    public void MissingFile_IsNeverTakenFromNeighbour_EvenWithHint(string extension, bool hinted)
+    {
+        using var root = new TempRoot();
+        var own = Path.Combine(root.Path, "own");
+        var neighbour = Path.Combine(root.Path, "neighbour");
+        Directory.CreateDirectory(own);
+        Touch(neighbour, "project" + extension);
+
+        // Раньше первый и последний шаги резолвера обходили CandidateFolders: защита только
+        // поиска PSL посередине не спасала ни явную подсказку, ни пустую собственную папку.
+        var target = PlcOpenResolver.Resolve(new PlcOpenSources
+        {
+            CandidateFolders = new[] { own, neighbour },
+            VersionFolders = new[] { own },
+            FilteredFolders = new[] { root.Path },
+            ExecutableHint = hinted ? "project" + extension : null,
+            NetworkFolder = own,
+        });
+        Assert.Equal(own, target);
+        Assert.False(File.Exists(target));
+    }
+
+    [Theory]
     [InlineData("C:\\ПО\\project.PSL", ".psl")]
     [InlineData("C:\\ПО\\version", null)]
     [InlineData("", null)]

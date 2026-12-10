@@ -15,12 +15,16 @@ public static class FirmwareSync
         var dst = Path.Combine(ConfigService.LocalFw, localDir, result.VersionRaw);
 
         // Копируем из РЕАЛЬНОЙ папки сборки, а не из записанного disk_path вслепую: точную папку могли
-        // переименовать/перезалить под другой датой, а disk_path устареть после синхры — файлы тогда
-        // лежат в соседней папке той же сборки (см. FirmwareDiskPresence.ResolveVersionDir). Без этого
+        // переименовать, а disk_path устареть после синхры — файлы тогда лежат в соседней папке
+        // с тем же номером и меткой сборки (см. FirmwareDiskPresence.ResolveVersionDir). Без этого
         // копирование падало «папки нет», хотя прошивка на диске есть — ровно жалоба про залипшую
         // «локальная копия устарела, обновляем» и «папка …\version не найдена». Соседняя папка и папка
         // контроллера (для карт/инструкций) берутся от того же реального источника.
-        var srcDir = FirmwareDiskPresence.ResolveVersionDir(result.FirmwareDir, result.VersionRaw) ?? result.FirmwareDir;
+        // Совпадения одного номера или даты недостаточно. Иначе чужая сборка попадёт в кэш
+        // под именем этой версии, и дальнейший строгий поиск LFS уже не сможет отличить подмену.
+        var srcDir = FirmwareDiskPresence.ResolveVersionDir(result.FirmwareDir, result.VersionRaw,
+            requireExactVersion: true)
+            ?? throw new DirectoryNotFoundException($"Папка именно этой версии не найдена: {result.FirmwareDir}");
 
         // СНАЧАЛА КОПИРУЕМ РЯДОМ, ПОТОМ ПОДМЕНЯЕМ. Раньше здесь стояло копирование поверх с
         // заменой, а оно первым делом сносило папку назначения целиком. Любая осечка посередине —

@@ -931,7 +931,7 @@ public partial class SearchView : UserControl
     // папка живёт на сетевом диске компании, который регулярно отвечает через раз. Поэтому карточки
     // рисуются сразу, а этот обход идёт следом в фоне и дорисовывает их по мере готовности.
 
-    private readonly record struct DiskScan(bool HasLfs, bool HasPsl, bool HasHmi,
+    private readonly record struct DiskScan(bool HasLfs, bool HasPsl, bool HasPlcFile, bool HasHmi,
         bool HasIoMap, bool HasInstructions, bool HasInstructionDocx, bool HasInstructionPrintable,
         bool HasInstructionStub, bool HasModbus,
         string? PlcOpenExtension, string? HmiOpenExtension, bool NetworkAlive, bool DiskMissing,
@@ -945,10 +945,10 @@ public partial class SearchView : UserControl
         // про то же самое место, а не вычислял его заново: каждый такой расчёт — поход на шару.
         string NetDir);
 
-    /// <summary>Один обход на версию вместо трёх (LFS/PSL + HMI по расширениям): все три признака
-    /// вытаскиваются за одно перечисление файлов первой же папки-кандидата, где вообще что-то
-    /// нашлось. Только папки САМОЙ версии (VersionFolders): признак «есть LFS» должен относиться к
-    /// той версии, на карточке которой он написан.
+    /// <summary>Фактические файлы проверяет FirmwareCardFiles теми же резолверами, которыми они
+    /// открываются. Только папки САМОЙ версии (VersionFolders): признак «есть LFS» должен относиться
+    /// к той версии, на карточке которой он написан. Обе копии проверяются до конца: один PSL
+    /// локально не доказывает отсутствия LFS на сервере этой же версии.
     ///
     /// Реальная папка версии на сетевом диске (<c>net</c>) считается ЗДЕСЬ ОДИН РАЗ и передаётся во
     /// все проверки ниже. Раньше её вычисляла каждая из них сама — ResolvedNetworkDir звался по
@@ -961,28 +961,12 @@ public partial class SearchView : UserControl
     {
         var net = ResolvedNetworkDir(result);
 
-        bool lfs = false, psl = false, hmiFile = false, networkAlive = false;
-        foreach (var dir in VersionFolders(result, net))
+        var files = FirmwareCardFiles.Scan(PlcSources(result, net), HmiSources(result, net));
+        var networkAlive = VersionLayout.FirmwareFolders(net).Any(dir =>
         {
-            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
-            try
-            {
-                foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
-                {
-                    networkAlive = true; // в папке версии на сетевом диске реально лежат файлы
-                    var ext = Path.GetExtension(file).ToLowerInvariant();
-                    if (ext == LoaderFiles.LfsExtension) lfs = true;
-                    else if (ext == LoaderFiles.PslExtension) psl = true;
-                    else if (PlcOpenResolver.HmiExtensions.Contains(ext)) hmiFile = true;
-                }
-            }
-            catch (Exception) { /* недоступная папка — просто «не нашли», см. LoaderFiles.Find */ }
-            if (lfs || psl || hmiFile) break;
-        }
-
-        var hasHmi = !string.IsNullOrEmpty(result.HmiPath)
-            || ExecutableHintResolver.Normalize(result.HmiExecutableHint) is not null
-            || hmiFile;
+            try { return Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Any(); }
+            catch (Exception) { return false; }
+        });
         // Карта ВВ / инструкция / карта Modbus — есть, только если реально найден файл (путь версии,
         // указывающий на существующий файл, ЛИБО непустая общая папка документа), а не просто
         // заполненное поле в БД. Тот же резолвер потом открывает самый свежий файл (см. OpenMap и др.).
@@ -1000,13 +984,7 @@ public partial class SearchView : UserControl
         // лишний обход папки на сетевом диске у каждой карточки.
         var hasInstrStub = !hasInstructions && InstructionStub.ExistingIn(instructionFolder) is not null;
         var hasModbus = ResolveDocFile(result, net, result.ModbusMapPath, "Карта Modbus") is not null;
-        // Расширение того файла, который реально откроет «Открыть прошивку ПЛК» — считается тем же
-        // резолвером, что и само открытие (PlcOpenResolver), поэтому подпись кнопки не может
-        // разойтись с тем, что откроется, и работает для ЛЮБОГО проекта, не только .psl/.lfs.
-        var plcExt = PlcOpenResolver.ResolveExtension(PlcSources(result, net));
-        // То же самое для панели: расширение считает HmiOpenResolver, он же потом и открывает (OpenHmi).
-        // Только когда панель вообще есть — иначе это лишний обход папок ради подписи несуществующей кнопки.
-        var hmiExt = hasHmi ? HmiOpenResolver.ResolveExtension(HmiSources(result, net)) : null;
+        // Наличие и расширения уже посчитаны Core теми же резолверами, которыми открываются файлы.
 
         // Проверка «прошивку удалили с диска» — тоже здесь, в фоне: она рекурсивно перечисляет папку
         // версии (и, если ту переименовали, соседей), а раньше делалась на потоке интерфейса сразу
@@ -1041,22 +1019,27 @@ public partial class SearchView : UserControl
                 Path.Combine(ConfigService.LocalFw, SanitizeName(result.Name), result.VersionRaw));
         var replacement = FirmwareFileReplace.LastReplacementNote(replacements);
 
-        return new DiskScan(lfs, psl, hasHmi, hasIoMap, hasInstructions, hasInstrDocx, hasInstrPrintable,
-            hasInstrStub, hasModbus, plcExt, hmiExt, networkAlive, diskMissing, builtExecutions,
+        return new DiskScan(files.HasLfs, files.HasPsl, files.HasPlcFile, files.HasHmi, hasIoMap, hasInstructions, hasInstrDocx, hasInstrPrintable,
+            hasInstrStub, hasModbus, files.PlcOpenExtension, files.HmiOpenExtension, networkAlive, diskMissing, builtExecutions,
             replacement, net);
     }
 
     /// <summary>Папки, по которым PlcOpenResolver ищет файл проекта ПЛК — см. его комментарий про
     /// разницу между наборами. <paramref name="net"/> — уже вычисленная папка версии на сетевом диске
     /// (см. ResolvedNetworkDir): в фоновом обходе она считается один раз на карточку.</summary>
-    private static PlcOpenSources PlcSources(HierarchyResult result, string net) => new()
+    private static PlcOpenSources PlcSources(HierarchyResult result, string net)
     {
-        CandidateFolders = CandidateFolders(result, net).ToList(),
-        VersionFolders = VersionFolders(result, net).ToList(),
-        FilteredFolders = new[] { Path.Combine(ConfigService.LocalFw, SanitizeName(result.Name)), net },
-        ExecutableHint = result.ExecutableHint,
-        NetworkFolder = net,
-    };
+        // Раскладку вычисляем один раз: проверка «есть ли Прошивка» тоже обращается к сетевому диску.
+        var folders = VersionLayout.FirmwareFolders(VersionFolders(result, net));
+        return new()
+        {
+            CandidateFolders = folders,
+            VersionFolders = folders,
+            FilteredFolders = folders,
+            ExecutableHint = result.ExecutableHint,
+            NetworkFolder = net,
+        };
+    }
 
     private static PlcOpenSources PlcSources(HierarchyResult result) => PlcSources(result, ResolvedNetworkDir(result));
 
@@ -1067,8 +1050,10 @@ public partial class SearchView : UserControl
         HmiPath = result.HmiPath,
         SiblingHmiFolder = FindSiblingFolder(result, net, "HMI"),
         ExecutableHint = result.HmiExecutableHint,
-        CandidateFolders = CandidateFolders(result, net).ToList(),
-        FilteredFolders = new[] { Path.Combine(ConfigService.LocalFw, SanitizeName(result.Name)), net },
+        CandidateFolders = VersionLayout.FirmwareFolders(VersionFolders(result, net)),
+        // HMI может лежать отдельно от «Прошивка», но искать его по всему кэшу подтипа нельзя:
+        // так карточка одной версии открывала бы панель соседней версии.
+        FilteredFolders = VersionFolders(result, net).ToList(),
     };
 
     private static HmiOpenSources HmiSources(HierarchyResult result) => HmiSources(result, ResolvedNetworkDir(result));
@@ -1165,6 +1150,7 @@ public partial class SearchView : UserControl
             {
                 HasLfs = scan.HasLfs,
                 HasPsl = scan.HasPsl,
+                HasPlcFile = scan.HasPlcFile,
                 HasHmi = scan.HasHmi,
                 HasIoMap = scan.HasIoMap,
                 HasInstructions = scan.HasInstructions,
@@ -1273,11 +1259,11 @@ public partial class SearchView : UserControl
             {
                 // Проверка существования — тоже поход на сетевой диск, поэтому вместе с копированием
                 // уходит в фоновый поток: на отвалившейся шаре она сама по себе висит секундами.
-                // Ищем РЕАЛЬНУЮ папку сборки (точную или переименованного/перезалитого соседа), а не
+                // Ищем РЕАЛЬНУЮ папку сборки (точную или однозначно переименованную ту же версию), а не
                 // слепо точный disk_path — иначе синхра падала «папки нет» на живой прошивке, и
                 // «локальная копия устарела, обновляем» висела вечно (см. FirmwareDiskPresence).
                 var dst = await Task.Run(() =>
-                    FirmwareDiskPresence.ResolveVersionDir(result.FirmwareDir, result.VersionRaw) is not null
+                    FirmwareDiskPresence.ResolveVersionDir(result.FirmwareDir, result.VersionRaw, requireExactVersion: true) is not null
                         ? FirmwareSync.CopyToLocal(result) : null);
                 if (generation != _searchGeneration) return;
                 card.SetSyncStatus(dst is null
@@ -2269,15 +2255,17 @@ public partial class SearchView : UserControl
         CandidateFolders(result, ResolvedNetworkDir(result));
 
     /// <summary>Реальная папка версии на сетевом диске: точный disk_path, если он на месте, иначе
-    /// соседняя папка ТОЙ ЖЕ сборки — точную могли переименовать/перезалить под другой датой, а
+    /// однозначно найденная переименованная папка ТОЙ ЖЕ версии с той же меткой сборки, а
     /// disk_path устареть после синхры (файлы лежат рядом под другим именем, см.
     /// FirmwareDiskPresence.ResolveVersionDir). Раньше открытие/синхра/обход шли по точному disk_path
     /// вслепую и упирались в «папки нет», хотя прошивка на диске есть — та же жалоба, что чинил показ
     /// карточки, но там робастной сделали только проверку «прятать ли», а открытие/синхру — нет.
+    /// Перезалив с другой датой или совпадение одной даты при другом номере для действий над
+    /// прошивкой не годятся: присутствие похожей сборки не даёт права подставлять её файл.
     /// Возвращаем исходный путь, если реальную папку не нашли: пусть вызывающий покажет его в «не
     /// найдено». Ходит на диск — звать из фонового обхода или по клику, не из отрисовки.</summary>
     private static string ResolvedNetworkDir(HierarchyResult result) =>
-        FirmwareDiskPresence.ResolveVersionDir(result.FirmwareDir, result.VersionRaw) ?? result.FirmwareDir;
+        FirmwareDiskPresence.ResolveVersionDir(result.FirmwareDir, result.VersionRaw, requireExactVersion: true) ?? result.FirmwareDir;
 
     /// <summary>Папки ИМЕННО этой версии — без соседних версий из локального кэша, в отличие от
     /// CandidateFolders.
@@ -2287,6 +2275,8 @@ public partial class SearchView : UserControl
     /// его не выкладывали, кнопка «Загрузить в ПЛК» подставляет .lfs ЧУЖОЙ версии, и в контроллер
     /// уезжает не та прошивка. Поймано живьём: версия с одним .psl показывала «LFS ✓», потому что
     /// рядом в кэше лежала более свежая версия с собранным файлом.</summary>
+    // Упомянутый выше фоллбэк «чем открыть» больше не применяется к открытию файлов ПЛК и
+    // автодетекту HMI: даже подсказка оператора должна разрешаться только внутри этой версии.
     private static IEnumerable<string> VersionFolders(HierarchyResult result, string net)
     {
         yield return Path.Combine(ConfigService.LocalFw, SanitizeName(result.Name), result.VersionRaw);
@@ -2701,7 +2691,8 @@ public partial class SearchView : UserControl
     {
         var result = card.Result;
         var target = ExecutionTargetFor(card);
-        var path = LoaderFiles.ResolvePreferHint(target.Folders, result.ExecutableHint, target.SkipFolders, extension);
+        var path = LoaderFiles.ResolvePreferHint(VersionLayout.FirmwareFolders(target.Folders),
+            result.ExecutableHint, target.SkipFolders, extension);
         if (path is null)
         {
             AppMessageBox.Show($"Файл {label} не найден ни в локальной копии, ни в папке версии на диске.",
@@ -2789,7 +2780,8 @@ public partial class SearchView : UserControl
         // ExecutableHint — выбранный оператором в модерации файл. Он обязателен здесь: в папке версии
         // может лежать пачка прошивок (пожарные шкафы), и «первый найденный .lfs» уезжал в контроллер
         // вместо нужного.
-        var files = LoaderFiles.FindDeploymentFiles(exec.Folders, result.ExecutableHint, exec.SkipFolders);
+        var files = LoaderFiles.FindDeploymentFiles(VersionLayout.FirmwareFolders(exec.Folders),
+            result.ExecutableHint, exec.SkipFolders);
         // ЧТО ИМЕННО УЙДЁТ В ПЛК — решает DeployArtifact, а не «что первым нашлось».
         //
         // Раньше здесь стояло files.LfsPath ?? files.PslPath, то есть предпочтение отдавалось уже

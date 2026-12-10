@@ -6,6 +6,27 @@ namespace AntarusPoFinder.Tests;
 public class FirmwareSyncSafetyTests
 {
     [Fact]
+    public void CopyToLocal_DoesNotCacheAnotherBuildUnderRequestedVersionName()
+    {
+        using var root = new AntarusPoFinder.Tests.TestHelpers.TempRoot();
+        const string version = "1.2.3.4.20261210_1200";
+        var other = Path.Combine(root.Path, "1.2.3.4.20261209_1200");
+        Directory.CreateDirectory(other);
+        File.WriteAllText(Path.Combine(other, "other.lfs"), "чужая сборка");
+        var name = "sync_exact_" + Guid.NewGuid().ToString("N");
+
+        // Чужой LFS нельзя даже копировать под именем выбранной версии: после этого карточка
+        // видела бы формально правильный путь к локальной копии и уже не распознала бы подмену.
+        Assert.Throws<DirectoryNotFoundException>(() => FirmwareSync.CopyToLocal(new HierarchyResult
+        {
+            Name = name,
+            VersionRaw = version,
+            FirmwareDir = Path.Combine(root.Path, version),
+        }));
+        Assert.False(Directory.Exists(LocalFirmwareCache.DirFor(name)));
+    }
+
+    [Fact]
     public void CopyToLocal_CopyFailsAfterFirstFile_PreservesOldCopyAndCleansStaging()
     {
         var name = "sync_test_" + Guid.NewGuid().ToString("N");

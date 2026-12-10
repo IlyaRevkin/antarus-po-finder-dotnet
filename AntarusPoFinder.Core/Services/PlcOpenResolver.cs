@@ -8,13 +8,12 @@ namespace AntarusPoFinder.Core.Services;
 /// <summary>Папки, в которых ищется файл проекта ПЛК. Разные шаги ищут в разных наборах — это не
 /// избыточность, а осознанная разница (см. SearchView.CandidateFolders/VersionFolders):
 /// <list type="bullet">
-/// <item><description><b>Candidate</b> — точная папка версии в локальном кэше, соседние версии этой
-/// же прошивки, и только потом сетевая папка. Для «чем открыть» подмена соседней версией —
-/// приемлемый фоллбэк.</description></item>
+/// <item><description><b>Candidate</b> — кандидаты для просмотра папок. Для открытия файла
+/// используется только Version: даже явная подсказка не разрешает брать чужую версию.</description></item>
 /// <item><description><b>Version</b> — строго папки ЭТОЙ версии. Для .psl/.lfs подмена соседней
 /// версией недопустима: в контроллер уехала бы чужая прошивка.</description></item>
-/// <item><description><b>Filtered</b> — вся папка прошивки в кэше + сетевая папка, обход со
-/// вложенными (проекты, где программа ПЛК и панель лежат рядом).</description></item>
+/// <item><description><b>Filtered</b> — прежний набор для детекта смешанных проектов. Сохранён для
+/// совместимости вызывающего кода; поиск ПЛК теперь ограничен Version на каждом шаге.</description></item>
 /// </list></summary>
 public sealed record PlcOpenSources
 {
@@ -66,7 +65,8 @@ public static class PlcOpenResolver
         && HmiExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Сопроводительные файлы — открывать их вместо проекта бессмысленно.</summary>
-    private static readonly string[] DocExtensions = { ".md", ".txt", ".log" };
+    private static readonly string[] DocExtensions =
+        { ".md", ".txt", ".log", ".pdf", ".doc", ".docx", ".xls", ".xlsx" };
 
     /// <summary>Путь, который откроется по «Открыть прошивку ПЛК», или null — открывать нечего.
     /// Может вернуть ПАПКУ (последний фоллбэк), а не файл.</summary>
@@ -75,7 +75,7 @@ public static class PlcOpenResolver
         // 1. Явно указанный оператором файл — работает для любого проекта и для файлов во вложенных
         //    папках; ему приоритет над любой эвристикой.
         if (ExecutableHintResolver.Normalize(src.ExecutableHint) is not null)
-            foreach (var dir in src.CandidateFolders)
+            foreach (var dir in src.VersionFolders)
                 if (ExecutableHintResolver.Resolve(dir, src.ExecutableHint) is { } hinted)
                     return hinted;
 
@@ -83,14 +83,15 @@ public static class PlcOpenResolver
         //    ничем, кроме лоадера, а общая эвристика «первый непонятный файл в папке» вполне могла
         //    взять его и молча открыть блокнот.
         if (LoaderFiles.FindIn(src.VersionFolders, LoaderFiles.PslExtension) is { } psl) return psl;
+        if (LoaderFiles.FindIn(src.VersionFolders, LoaderFiles.LfsExtension) is { } lfs) return lfs;
+        if (LoaderFiles.FindIn(src.VersionFolders, LoaderFiles.ZopExtension) is { } zop) return zop;
 
-        // 3. Программа ПЛК и панель рядом — берём именно программу ПЛК, иначе «первый подходящий
-        //    файл в папке» может открыть файл панели.
-        if (FindByExtensions(src.FilteredFolders, HmiExtensions) is not null
-            && FindByExtensions(src.FilteredFolders, PlcExtensions) is { } plc) return plc;
+        // 3. Программа ПЛК может лежать во вложенной папке, рядом с панелью или без неё. Искать
+        //    по всему кэшу нельзя: иначе нашли бы программу другой версии того же подтипа.
+        if (FindByExtensions(src.VersionFolders, PlcExtensions) is { } plc) return plc;
 
-        // 4. Общий детект «первый непонятный файл» по тем же папкам-кандидатам.
-        foreach (var dir in src.CandidateFolders)
+        // 4. Общий детект — тоже только в этой версии, без подстановки соседней при пустой папке.
+        foreach (var dir in src.VersionFolders)
             if (FindUsableFile(dir, src.ExecutableHint) is { } target) return target;
 
         return !string.IsNullOrEmpty(src.NetworkFolder) && Directory.Exists(src.NetworkFolder)
@@ -148,7 +149,8 @@ public static class PlcOpenResolver
         try
         {
             return Directory.EnumerateFiles(dir)
-                .FirstOrDefault(f => !DocExtensions.Contains(Path.GetExtension(f).ToLowerInvariant()));
+                .FirstOrDefault(f => !DocExtensions.Contains(Path.GetExtension(f).ToLowerInvariant())
+                    && !IsHmiProjectFile(f) && !VersionLayout.IsServiceFile(f) && !JunkFiles.IsJunk(f));
         }
         catch (Exception)
         {
