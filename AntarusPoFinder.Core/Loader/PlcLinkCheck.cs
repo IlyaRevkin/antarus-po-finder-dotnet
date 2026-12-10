@@ -76,43 +76,44 @@ public static class PlcLinkCheck
         }
     }
 
-    /// <summary>Сетевые адаптеры машины, годные для подключения к шкафу: включённые, не loopback и
-    /// не туннели. Имена — те же, что видит наладчик в «Сетевых подключениях», поэтому по ним же он
-    /// и выбирает переходник USB-Ethernet.</summary>
-    public static IReadOnlyList<string> Adapters()
+    /// <summary>Не loopback и не туннели. Отключённые интерфейсы тоже показываем: кабель могут
+    /// воткнуть уже после выбора. Ошибка чтения одного переходника не скрывает остальные.</summary>
+    public static IReadOnlyList<PlcNetworkAdapterInfo> AdapterDetails()
     {
         try
         {
-            return NetworkInterface.GetAllNetworkInterfaces()
+            var result = new List<PlcNetworkAdapterInfo>();
+            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces()
                 .Where(n => n.NetworkInterfaceType != NetworkInterfaceType.Loopback
-                            && n.NetworkInterfaceType != NetworkInterfaceType.Tunnel)
-                .OrderByDescending(n => n.OperationalStatus == OperationalStatus.Up)
-                .ThenBy(n => n.Name, StringComparer.CurrentCultureIgnoreCase)
-                .Select(n => n.Name)
-                .Distinct(StringComparer.CurrentCultureIgnoreCase)
-                .ToList();
+                            && n.NetworkInterfaceType != NetworkInterfaceType.Tunnel))
+            {
+                try
+                {
+                    var address = PreferredAddress(nic.GetIPProperties().UnicastAddresses
+                        .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork)
+                        .Select(a => (a.Address.ToString(), OperatingSystem.IsWindows() && a.PrefixOrigin == PrefixOrigin.Dhcp)));
+                    result.Add(new(nic.Id, nic.Name, address, nic.OperationalStatus == OperationalStatus.Up));
+                }
+                catch (NetworkInformationException) { /* Переходник могли вынуть во время перечисления. */ }
+            }
+            return result.OrderByDescending(n => n.IsUp)
+                .ThenBy(n => n.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         }
         catch (Exception)
         {
-            return Array.Empty<string>();
+            return Array.Empty<PlcNetworkAdapterInfo>();
         }
     }
 
+    public static IReadOnlyList<string> Adapters() => AdapterDetails().Select(a => a.Name).ToList();
+
+    // Провайдер Loader на Windows исключает DHCP-адреса, если у интерфейса есть статический.
+    // Та же очередность нужна здесь, иначе ключ с первым адресом ОС может не найтись у Loader.
+    internal static string PreferredAddress(IEnumerable<(string Address, bool IsDhcp)> addresses) =>
+        addresses.OrderBy(a => a.IsDhcp).Select(a => a.Address).FirstOrDefault() ?? "";
+
     /// <summary>Адрес, на который сейчас настроен этот адаптер, — подсказка в настройках: увидев
     /// «192.168.1.5», наладчик сразу понимает, тот ли переходник выбран. Пусто — адреса нет.</summary>
-    public static string AdapterAddress(string adapterName)
-    {
-        try
-        {
-            var nic = NetworkInterface.GetAllNetworkInterfaces()
-                .FirstOrDefault(n => string.Equals(n.Name, adapterName, StringComparison.CurrentCultureIgnoreCase));
-            var ipv4 = nic?.GetIPProperties().UnicastAddresses
-                .FirstOrDefault(a => a.Address.AddressFamily == AddressFamily.InterNetwork);
-            return ipv4?.Address.ToString() ?? "";
-        }
-        catch (Exception)
-        {
-            return "";
-        }
-    }
+    public static string AdapterAddress(string selection) =>
+        PlcNetworkAdapterInfo.Find(AdapterDetails(), selection)?.Address ?? "";
 }

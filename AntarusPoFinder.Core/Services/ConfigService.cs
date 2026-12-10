@@ -1257,8 +1257,9 @@ public partial class ConfigService
     public string LoaderPlcIp() => Get("loader_plc_ip");
     public void SetLoaderPlcIp(string ip) => Set("loader_plc_ip", ip.Trim());
 
-    /// <summary>Имя сетевого адаптера, через который идти к ПЛК (у наладчика их обычно два: рабочая
-    /// сеть и переходник USB-Ethernet в шкаф). Пусто — выбор Loader'а не трогаем.</summary>
+    /// <summary>ID сетевого адаптера, через который идти к ПЛК (у наладчика их обычно два: рабочая
+    /// сеть и переходник USB-Ethernet в шкаф). Старые имена разрешаются по текущему списку ОС,
+    /// поэтому установленным копиям не требуется миграция данных. Пусто — выбор Loader'а не трогаем.</summary>
     public string LoaderNetworkAdapter() => Get("loader_network_adapter");
     public void SetLoaderNetworkAdapter(string adapter) => Set("loader_network_adapter", adapter.Trim());
 

@@ -4,7 +4,8 @@ using System.Text.Json.Nodes;
 namespace AntarusPoFinder.Core.Loader;
 
 /// <summary>Содержимое именно прочитанного settings.json, а не повторное чтение после заливки.
-/// Сохраняем всю структуру. Значения раскрываем только для режима подключения; остальные
+/// Сохраняем всю структуру. Значения раскрываем только для режима подключения (строка либо
+/// проверенная галочка UseUsbConnection); остальные
 /// скаляры и целые секции учётных данных скрыты, в том числе в массивах и неизвестных схемах.</summary>
 public sealed record LoaderSettingsSnapshot(
     string Path, JsonNode? Content, IReadOnlyList<LoaderModeField> ModeFields, string? Error = null)
@@ -45,6 +46,13 @@ public sealed record LoaderSettingsSnapshot(
                     continue;
                 }
                 var fieldPath = path + "[" + JsonSerializer.Serialize(key) + "]";
+                if (LoaderConnectionSettings.IsUsbModeField(obj, key)
+                    && value is JsonValue flag && flag.TryGetValue<bool>(out var usb))
+                {
+                    fields.Add(new(fieldPath, key, value.GetValueKind().ToString(), value.ToJsonString(), true));
+                    clean[key] = usb;
+                    continue;
+                }
                 var named = LoaderConnectionSettings.IsModeField(obj, key);
                 var raw = value is JsonValue scalar && scalar.TryGetValue<string>(out var text) ? text : null;
                 var mode = LoaderConnectionSettings.ParseMode(raw);

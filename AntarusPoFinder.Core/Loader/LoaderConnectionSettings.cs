@@ -137,7 +137,10 @@ public sealed record LoaderConnectionApplyResult(bool Applied, IReadOnlyList<str
 /// ГЛАВНОЕ ПРАВИЛО: файл ЧУЖОЙ, его схема нами не документирована и может меняться от версии к
 /// версии Loader. Поэтому мы **никогда не придумываем структуру**: правим только те поля, которые в
 /// файле УЖЕ есть (имя ищется без учёта регистра среди известных синонимов, на любой глубине), и
-/// только если тип значения подходит. Нет файла или нет подходящего поля — ничего не пишем и честно
+/// только если тип значения подходит. У поставляемого Loader 2.8.9 проверена также реальная схема:
+/// корневые UseUsbConnection (bool), PlcHost и SelectedNetworkAdapterKey (ID|текущий IPv4 интерфейса).
+/// UseEthernetDhcp сохраняем: переключение USB/Ethernet не означает смены DHCP на статический адрес.
+/// Нет файла или нет подходящего поля — ничего не пишем и честно
 /// говорим об этом наладчику: «выберите режим один раз в самом Loader». Так мы физически не можем
 /// сломать его настройки, даже если схема окажется другой.
 ///
@@ -166,6 +169,8 @@ public static class LoaderConnectionSettings
 
     internal static bool IsModeField(JsonObject parent, string key)
     {
+        if (IsUsbModeField(parent, key))
+            return parent[key] is JsonValue flag && flag.TryGetValue<bool>(out _);
         // Не ищем настройки подключения внутри учётных данных.
         for (JsonNode? node = parent; node?.Parent is not null; node = node.Parent)
             if (node.Parent is JsonArray) return false; // профили в списке не означают активный режим
@@ -184,12 +189,15 @@ public static class LoaderConnectionSettings
         return ModeKeys.Any(n => NormalizeName(n) == name);
     }
 
+    internal static bool IsUsbModeField(JsonObject parent, string key) =>
+        parent.Parent is null && string.Equals(key, "UseUsbConnection", StringComparison.OrdinalIgnoreCase);
+
     internal static bool CanWriteEmptyMode(string key) => NormalizeName(key) is not
         ("mode" or "type" or "kind" or "method" or "connection" or "connect" or "connectionname"
         or "link" or "transport" or "plcconnection" or "plclink");
 
     private static readonly string[] IpKeys =
-        { "ipAddress", "ip", "host", "address", "plcIp", "plcAddress", "targetIp" };
+        { "ipAddress", "ip", "host", "address", "plcIp", "plcAddress", "targetIp", "PlcHost" };
 
     private static readonly string[] AdapterKeys =
         { "networkAdapter", "adapter", "networkInterface", "interface", "nic", "adapterName" };
@@ -258,9 +266,10 @@ public static class LoaderConnectionSettings
     /// Одна точка входа на всех: окно загрузки, страница настроек и карточка версии обязаны
     /// говорить одно и то же, иначе переключатель снова начнёт жить своей жизнью.</summary>
     public static (LoaderConnectionApplyResult Apply, LoaderConnectionState State) ApplyAndDescribe(
-        PlcConnectionMode mode, string? ip, string? adapter, string? settingsPath = null)
+        PlcConnectionMode mode, string? ip, string? adapter, string? settingsPath = null,
+        IReadOnlyList<PlcNetworkAdapterInfo>? availableAdapters = null)
     {
-        var applied = Apply(mode, ip, adapter, settingsPath);
+        var applied = Apply(mode, ip, adapter, settingsPath, availableAdapters);
         var (inLoader, snapshot) = ReadModeAndSnapshot(settingsPath);
         applied = applied with { SettingsAfter = snapshot };
         var state = Describe(mode, inLoader);
@@ -269,7 +278,7 @@ public static class LoaderConnectionSettings
         // сейчас пойдёт не тем способом, который человек выбрал. Раньше сообщение уходило только
         // строкой в журнал, а состояние об этом не знало — и все экраны продолжали говорить
         // «выбрано Ethernet», как будто выбор действует.
-        if (!applied.Applied && mode != PlcConnectionMode.Unspecified
+        if (!applied.Applied
             && applied.Message is { Length: > 0 } problem)
             state = state with { TransferProblem = problem };
         else if (mode != PlcConnectionMode.Unspecified && state.Agreement != LoaderConnectionAgreement.Agreed)
@@ -279,9 +288,11 @@ public static class LoaderConnectionSettings
     }
 
     /// <summary>Записывает выбор в настройки Loader. Ничего не бросает: любая неудача — это
-    /// Applied=false с объяснением, потому что из-за настроек подключения нельзя рушить заливку.</summary>
+    /// Applied=false с объяснением, потому что из-за настроек подключения нельзя рушить заливку.
+    /// <paramref name="availableAdapters"/> — снимок для воспроизводимой проверки без сети;
+    /// при обычной работе читается текущий список интерфейсов ОС.</summary>
     public static LoaderConnectionApplyResult Apply(PlcConnectionMode mode, string? ip, string? adapter,
-        string? settingsPath = null)
+        string? settingsPath = null, IReadOnlyList<PlcNetworkAdapterInfo>? availableAdapters = null)
     {
         if (mode == PlcConnectionMode.Unspecified && string.IsNullOrWhiteSpace(ip) && string.IsNullOrWhiteSpace(adapter))
             return LoaderConnectionApplyResult.Skipped();
@@ -344,23 +355,63 @@ public static class LoaderConnectionSettings
         if (!string.IsNullOrWhiteSpace(ip) && mode != PlcConnectionMode.Usb)
             TrySetString(obj, IpKeys, ip!.Trim(), changed);
         if (!string.IsNullOrWhiteSpace(adapter))
-            TrySetString(obj, AdapterKeys, adapter!.Trim(), changed);
+        {
+            var selection = adapter.Trim();
+            var nativeKey = obj.FirstOrDefault(p => string.Equals(p.Key, "SelectedNetworkAdapterKey", StringComparison.OrdinalIgnoreCase)
+                && p.Value is JsonValue v && v.TryGetValue<string>(out _)).Key;
+            if (nativeKey is not null)
+            {
+                var nic = PlcNetworkAdapterInfo.Find(availableAdapters ?? PlcLinkCheck.AdapterDetails(), selection);
+                if (nic is null)
+                    return Finish(LoaderConnectionApplyResult.Skipped(
+                        "Выбранный сетевой адаптер не найден или его имя неоднозначно — выберите адаптер заново в настройках Finder."));
+                if (nic.Address.Length == 0)
+                    return Finish(LoaderConnectionApplyResult.Skipped(
+                        "У выбранного сетевого адаптера пока нет IPv4-адреса — проверьте его сетевые настройки и повторите подключение."));
+                // Finder хранит ID, а Ethernet-резолвер Loader требует точный ID|IPv4.
+                // Старый IP из сохранённого ключа нельзя повторять после DHCP.
+                TrySetString(obj, [nativeKey], nic.LoaderKey, changed, StringComparison.Ordinal);
+            }
+            else
+            {
+                // Старые схемы со строковым adapterName по-прежнему ждут имя, а Finder уже хранит ID.
+                if (Guid.TryParse(selection.Split('|')[0], out _))
+                {
+                    var nic = PlcNetworkAdapterInfo.Find(availableAdapters ?? PlcLinkCheck.AdapterDetails(), selection);
+                    if (nic is null)
+                        return Finish(LoaderConnectionApplyResult.Skipped("Выбранный сетевой адаптер не найден — выберите его заново в настройках Finder."));
+                    selection = nic.Name;
+                }
+                var hasField = FindStringProperties(obj).Any(p => AdapterKeys.Contains(p.Key, StringComparer.OrdinalIgnoreCase));
+                if (!hasField)
+                    return Finish(LoaderConnectionApplyResult.Skipped("В settings.json Loader нет поддерживаемого поля адаптера — выберите адаптер в самом Loader."));
+                TrySetString(obj, AdapterKeys, selection, changed);
+            }
+        }
 
         // Писать нечего — всё уже стоит как надо. Это УСПЕХ: выбор действует.
         if (changed.Count == 0)
             return Finish(new LoaderConnectionApplyResult(mode != PlcConnectionMode.Unspecified,
                 Array.Empty<string>(), null));
 
+        var temporary = path + ".antarus-" + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             var backup = path + ".antarus-backup";
             if (!File.Exists(backup)) File.Copy(path, backup);
-            File.WriteAllText(path, obj.ToJsonString(new JsonSerializerOptions { WriteIndented = true }),
+            File.WriteAllText(temporary, obj.ToJsonString(new JsonSerializerOptions { WriteIndented = true }),
                 new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            // Обрыв записи не должен оставлять Loader с обрезанным settings.json.
+            File.Move(temporary, path, overwrite: true);
         }
         catch (Exception ex)
         {
             return Finish(LoaderConnectionApplyResult.Skipped($"Не удалось сохранить настройки Loader: {ex.Message}"));
+        }
+        finally
+        {
+            try { if (File.Exists(temporary)) File.Delete(temporary); }
+            catch (Exception) { /* Остаток временного файла безопаснее потери исходной ошибки. */ }
         }
 
         return Finish(new LoaderConnectionApplyResult(true, changed, null));
@@ -370,7 +421,8 @@ public static class LoaderConnectionSettings
     ///
     /// Зачем читать, если мы же их и пишем. Потому что пишем мы их УГАДЫВАЯ: подменяется строковое
     /// свойство с одним из знакомых имён (см. ModeKeys), и если в этой версии Loader режим хранится
-    /// иначе — числом, галочкой, другим именем, — подмена молча не происходит. Снаружи это выглядит
+    /// иначе — числом, неизвестной галочкой, другим именем, — подмена не происходит. Корневая
+    /// галочка UseUsbConnection теперь поддержана по проверенной схеме Loader 2.8.9. Снаружи отказ выглядит
     /// так: в программе выбран USB, а Loader работает по Ethernet.
     ///
     /// Так и поймали 15.10.2026 на машине коллеги: заливка с подготовкой упала с «Обновление ядра
@@ -397,7 +449,7 @@ public static class LoaderConnectionSettings
 
             var fields = FindModeProperties(obj).ToList();
             if (fields.Count == 1)
-                return (ParseMode(fields[0].Parent[fields[0].Key]?.GetValue<string>()), snapshot);
+                return (ReadFieldMode(fields[0].Parent, fields[0].Key), snapshot);
             return (PlcConnectionMode.Unspecified, snapshot);
         }
         catch (Exception ex)
@@ -406,13 +458,14 @@ public static class LoaderConnectionSettings
         }
     }
 
-    private static bool TrySetString(JsonObject obj, string[] names, string value, List<string> changed)
+    private static bool TrySetString(JsonObject obj, string[] names, string value, List<string> changed,
+        StringComparison valueComparison = StringComparison.OrdinalIgnoreCase)
     {
         foreach (var (parent, key) in FindStringProperties(obj))
         {
             if (!names.Any(n => string.Equals(n, key, StringComparison.OrdinalIgnoreCase))) continue;
             var old = parent[key]?.GetValue<string>();
-            if (string.Equals(old, value, StringComparison.OrdinalIgnoreCase)) return false;
+            if (string.Equals(old, value, valueComparison)) return false;
             parent[key] = value;
             changed.Add(Describe(key, old, value));
             return true;
@@ -446,9 +499,18 @@ public static class LoaderConnectionSettings
         if (fields.Count == 0) return FieldOutcome.NotFound;
         if (fields.Count > 1) return FieldOutcome.Ambiguous;
         var (parent, key) = fields[0];
-        var old = parent[key]?.GetValue<string>();
-        if (ParseMode(old) == mode) return FieldOutcome.AlreadySet;
+        if (ReadFieldMode(parent, key) == mode) return FieldOutcome.AlreadySet;
 
+        if (IsUsbModeField(parent, key))
+        {
+            var oldUsb = parent[key]!.GetValue<bool>();
+            var usb = mode == PlcConnectionMode.Usb;
+            parent[key] = usb;
+            changed.Add(Describe(key, oldUsb.ToString(), usb.ToString()));
+            return FieldOutcome.Changed;
+        }
+
+        var old = parent[key]?.GetValue<string>();
         var value = ModeToConfig(mode);
         parent[key] = value;
         changed.Add(Describe(key, old, value));
@@ -456,8 +518,15 @@ public static class LoaderConnectionSettings
     }
 
     private static IEnumerable<(JsonObject Parent, string Key)> FindModeProperties(JsonObject obj) =>
-        FindStringProperties(obj).Where(p => IsModeField(p.Parent, p.Key)
-            && LooksLikeMode(p.Key, p.Parent[p.Key]?.GetValue<string>()));
+        FindStringProperties(obj).Where(p => !IsUsbModeField(p.Parent, p.Key) && IsModeField(p.Parent, p.Key)
+            && LooksLikeMode(p.Key, p.Parent[p.Key]?.GetValue<string>()))
+        .Concat(obj.Where(p => IsUsbModeField(obj, p.Key) && p.Value is JsonValue v && v.TryGetValue<bool>(out _))
+            .Select(p => (obj, p.Key)));
+
+    private static PlcConnectionMode ReadFieldMode(JsonObject parent, string key) =>
+        IsUsbModeField(parent, key)
+            ? parent[key]!.GetValue<bool>() ? PlcConnectionMode.Usb : PlcConnectionMode.Ethernet
+            : ParseMode(parent[key]?.GetValue<string>());
 
     /// <summary>«connectionMode: usb → ethernet». Старое значение в журнале нужно: если Loader
     /// окажется разборчив к написанию («UsbRndis» вместо «usb»), по журналу заливки это будет

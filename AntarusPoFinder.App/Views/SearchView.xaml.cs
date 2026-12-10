@@ -2731,7 +2731,13 @@ public partial class SearchView : UserControl
         var ip = _services.Cfg.LoaderPlcIp();
         if (ip.Length > 0) parts.Add($"адрес ПЛК: {ip}");
         var adapter = _services.Cfg.LoaderNetworkAdapter();
-        if (adapter.Length > 0) parts.Add($"адаптер: {adapter}");
+        if (adapter.Length > 0)
+        {
+            // В настройках хранится ID интерфейса, а не имя: ID переживает DHCP и переименование.
+            // Человеку ID ничего не говорит, поэтому подсказка показывает имя из текущего списка ОС.
+            var name = PlcNetworkAdapterInfo.Find(PlcLinkCheck.AdapterDetails(), adapter)?.Name;
+            parts.Add(name is null ? "сохранённый адаптер сейчас недоступен" : $"адаптер: {name}");
+        }
         // Что стоит в самом Loader — первой строкой подсказки: подпись «Ethernet» на кнопке
         // означает только наш выбор, а грузит ПЛК всё равно Loader по своим настройкам. Пока эти
         // два ответа не стояли рядом, расхождение замечали уже посреди неудачной заливки.

@@ -25,6 +25,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AntarusPoFinder.Core\AntarusPoFinder.Core.csproj" />
+    <!-- Проверяем настройки и ключи адаптеров по реальному контракту поставляемого Loader,
+         чтобы очередное обновление DLL не оставило переключатели Finder без действия. -->
+    <None Include="..\installer\loader\SegneticsLoader.Core.dll"
+          Link="TestData\SegneticsLoader.Core.dll" CopyToOutputDirectory="PreserveNewest" />
     <!-- App is net8.0-windows (WPF) — referenced only for AppServices/ConfigSyncService/
          TicketSyncService, which are plain C# with no XAML/UI dependency, so this test project
          itself stays net8.0 (no UseWPF needed). See EndToEndSyncTests. -->

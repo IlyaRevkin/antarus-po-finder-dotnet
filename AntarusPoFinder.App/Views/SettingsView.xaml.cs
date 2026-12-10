@@ -1508,14 +1508,19 @@ public partial class SettingsView : UserControl
             var saved = _services.Cfg.LoaderNetworkAdapter();
             LoaderAdapterCombo.Items.Clear();
             LoaderAdapterCombo.Items.Add("Как в Loader");
-            foreach (var name in PlcLinkCheck.Adapters()) LoaderAdapterCombo.Items.Add(name);
+            var adapters = PlcLinkCheck.AdapterDetails();
+            foreach (var adapter in adapters) LoaderAdapterCombo.Items.Add(adapter);
             // Сохранённого адаптера может уже не быть в системе (переходник вынут) — показываем его
             // отдельной строкой, иначе выбор молча слетел бы на «Как в Loader».
-            if (saved.Length > 0 && !LoaderAdapterCombo.Items.Cast<string>().Any(s => string.Equals(s, saved, StringComparison.CurrentCultureIgnoreCase)))
-                LoaderAdapterCombo.Items.Add(saved);
+            var selected = PlcNetworkAdapterInfo.Find(adapters, saved);
+            if (saved.Length > 0 && selected is null)
+            {
+                selected = new(saved, "Сохранённый адаптер", "", false);
+                LoaderAdapterCombo.Items.Add(selected);
+            }
             LoaderAdapterCombo.SelectedItem = saved.Length == 0
                 ? LoaderAdapterCombo.Items[0]
-                : LoaderAdapterCombo.Items.Cast<string>().First(s => string.Equals(s, saved, StringComparison.CurrentCultureIgnoreCase));
+                : selected;
 
             LoaderCheckLinkCheck.IsChecked = _services.Cfg.LoaderCheckLink();
             LoaderLinkTimeoutInput.Text = _services.Cfg.LoaderLinkTimeoutMs().ToString();
@@ -1563,10 +1568,12 @@ public partial class SettingsView : UserControl
             LoaderAdapterHint.Text = "Адаптер выбирает сам Loader.";
             return;
         }
-        var address = PlcLinkCheck.AdapterAddress(adapter);
-        LoaderAdapterHint.Text = address.Length > 0
-            ? $"Адрес этого адаптера сейчас: {address}"
-            : "У этого адаптера сейчас нет адреса — он выключен или кабель не воткнут.";
+        var nic = PlcNetworkAdapterInfo.Find(PlcLinkCheck.AdapterDetails(), adapter);
+        LoaderAdapterHint.Text = nic is null
+            ? "Сохранённый адаптер сейчас не найден — подключите переходник или выберите другой."
+            : !nic.IsUp ? $"{nic.Name}: нет связи — проверьте кабель и состояние адаптера."
+            : nic.Address.Length > 0 ? $"Адрес этого адаптера сейчас: {nic.Address}"
+            : "У этого адаптера сейчас нет IPv4-адреса — проверьте его сетевые настройки.";
     }
 
     private void LoaderMode_Changed(object sender, SelectionChangedEventArgs e)
@@ -1584,11 +1591,16 @@ public partial class SettingsView : UserControl
 
     private void LoaderAdapter_Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (_loaderTabFilling || LoaderAdapterCombo.SelectedItem is not string name) return;
+        if (_loaderTabFilling || LoaderAdapterCombo.SelectedItem is null) return;
         // Первая строка списка — «как в Loader», то есть пустое значение настройки.
-        _services.Cfg.SetLoaderNetworkAdapter(LoaderAdapterCombo.SelectedIndex == 0 ? "" : name);
+        // ID переживает смену IP и имени интерфейса; старое имя разрешается при чтении списка.
+        _services.Cfg.SetLoaderNetworkAdapter(LoaderAdapterCombo.SelectedIndex == 0 ? ""
+            : LoaderAdapterCombo.SelectedItem is PlcNetworkAdapterInfo adapter ? adapter.Id
+            : (string)LoaderAdapterCombo.SelectedItem);
         RefreshAdapterHint();
-        _host.ShowStatus("Сетевой адаптер для ПЛК сохранён");
+        var state = LoaderDialog.ApplyConnectionChoice(_services.Cfg);
+        RefreshLoaderConnectionHint(state);
+        _host.ShowStatus(state.Trouble ?? "Сетевой адаптер для ПЛК сохранён");
     }
 
     private void LoaderIp_LostFocus(object sender, RoutedEventArgs e) => SaveLoaderIp();
