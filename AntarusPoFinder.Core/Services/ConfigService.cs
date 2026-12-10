@@ -17,7 +17,7 @@ public class QuickApp
 }
 
 /// <summary>Typed settings access backed by the SQLite settings table. Mirrors config_service.py.</summary>
-public class ConfigService
+public partial class ConfigService
 {
     public static readonly string AppData =
         Environment.GetEnvironmentVariable("ANTARUS_TEST_APPDATA") is { Length: > 0 } testDir
@@ -138,13 +138,9 @@ public class ConfigService
         // иначе одна машина будет разбирать папку версии обратно в плоскую.
         ["disk_layout_v2"] = "false",
         ["inspection_folder"] = "",
-        // Значения ниже — фолбэк ТОЛЬКО для Get("admin_password")/Get("programmer_password"), если
-        // строки settings ещё нет вовсе (крайне маловероятно после Database.SeedDefaultAdminPasswordHash,
-        // который заводит хешированный "12345" уже при создании/открытии БД — см. её doc-комментарий).
-        // Не хеш, потому что PasswordHasher (Core.Infrastructure) сюда не тянется как константа — но
-        // VerifyAdminPassword/VerifyProgrammerPassword ниже сравнивают именно хешем, поэтому в реальности
-        // этот текстовый фолбэк никогда не участвует в сравнении пароля, только в отображении/логах.
-        ["admin_password"] = "12345",
+        // Отсутствующий пароль привилегированной роли закрывает вход. Начальные хеши
+        // создаёт Database только на новой базе, а не подстановка умолчания при чтении.
+        ["admin_password"] = "",
         ["superadmin_password"] = "",
         ["programmer_password"] = "",
         ["current_role"] = "naladchik",
@@ -1412,10 +1408,10 @@ public class ConfigService
 
     /// <summary>Базовый URL внутреннего веб-сервера компании для способа №2 (HTTP-проверка пароля,
     /// см. HttpAdCredentialValidator). По умолчанию предустановлен рабочий адрес диска предприятия
-    /// (https://disk.antarus.su/cloud, см. Defaults); администратор может сменить его в Настройки →
-    /// Общие или в «Доп. параметрах» окна входа, если IT поменяет формат (см. AdHttpUrlPlaceholder
-    /// в SettingsView для подсказки в самом поле). Синхронизируемая политика входа — задаётся один
-    /// раз администратором и доезжает до всех машин (нет в ConfigSyncService.SkipSettingsKeys).</summary>
+    /// (https://disk.antarus.su/cloud, см. Defaults); супер-администратор может сменить его в
+    /// Настройки → Подключение. В окне входа адрес доступен только для чтения: до проверки личности
+    /// нельзя выбирать, кому доверить проверку. Политика доезжает до всех машин
+    /// (нет в ConfigSyncService.SkipSettingsKeys).</summary>
     public string AdHttpUrl() => Get("ad_http_url");
     public void SetAdHttpUrl(string url) => Set("ad_http_url", url.Trim());
 
@@ -1432,6 +1428,8 @@ public class ConfigService
     public string SuperAdminPassword() => Get("superadmin_password");
     public void SetSuperAdminPassword(string plainPassword) => Set("superadmin_password", PasswordHasher.Hash(plainPassword ?? ""));
     public bool VerifySuperAdminPassword(string input) => PasswordHasher.Verify(input ?? "", SuperAdminPassword());
+
+    public bool IsSuperAdminPasswordDefault() => VerifySuperAdminPassword("12345");
 
     /// <summary>Хеширует и сохраняет новый пароль программиста — кроме одного случая: пустая
     /// строка сохраняется как есть (не хешируется), потому что пустое значение — это сигнал

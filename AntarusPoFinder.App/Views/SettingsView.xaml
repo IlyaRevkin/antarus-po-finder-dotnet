@@ -354,6 +354,11 @@
                         <Border Style="{StaticResource CardBorder}" Margin="0,0,0,16">
                             <StackPanel>
                                 <TextBlock Text="ПАРОЛИ ДОСТУПА" Style="{StaticResource MutedText}" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                <Border x:Name="SuperAdminDefaultPasswordWarning" Visibility="Collapsed"
+                                        BorderBrush="{DynamicResource WarningBrush}" BorderThickness="2" Padding="12" Margin="0,0,0,12">
+                                    <TextBlock Text="У супер-администратора установлен общеизвестный пароль 12345. Любой, кто его знает, может получить высшие права. Задайте новый пароль супер-администратора в поле ниже."
+                                               Foreground="{DynamicResource WarningBrush}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                </Border>
                                 <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="210"/>
@@ -1364,6 +1369,8 @@
                     <Border Style="{StaticResource CardBorder}" Margin="0,0,0,16">
                         <StackPanel>
                             <TextBlock Text="ВХОД: ЧЕМ ПОДТВЕРЖДАЕМ ЛИЧНОСТЬ" Style="{StaticResource MutedText}" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                            <TextBlock x:Name="AuthenticationPolicyNotice" Foreground="{DynamicResource WarningBrush}"
+                                       FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,12" Visibility="Collapsed"/>
                             <ComboBox x:Name="AuthKindCombo" Height="34" Margin="0,0,0,10" SelectionChanged="AuthKind_Changed"
                                       ToolTip="Домен — прямой запрос к контроллеру домена. Веб-проверка — запрос к веб-адресу компании, работает там, где до домена не достучаться. Оба вместе — сначала домен, при недоступном домене веб-проверка. Корпоративный вход (Keycloak / OpenID Connect) — вход через браузер, пароль приложение не видит вовсе."/>
 
@@ -1396,26 +1403,26 @@
                                     <TextBox Grid.Row="1" Grid.Column="1" x:Name="AdGroupSuperAdminInput" Height="34" Margin="0,0,8,8"
                                              ToolTip="Группа AD/Keycloak, дающая роль супер-администратора. Имеет приоритет над остальными группами. Пусто — группа не используется."
                                              LostFocus="AdSettings_LostFocus" KeyDown="AdSettings_KeyDown"/>
-                                    <Button Grid.Row="1" Grid.Column="2" Content="Выбрать…" Tag="superadmin"
+                                    <Button x:Name="PickSuperAdminGroupButton" Grid.Row="1" Grid.Column="2" Content="Выбрать…" Tag="superadmin"
                                             Style="{StaticResource SecondaryButton}" HorizontalAlignment="Right" Height="34" Margin="0,0,0,8"
                                             Click="PickAdGroup_Click"/>
                                     <TextBlock Grid.Row="2" Grid.Column="0" Text="Группа администратора:" VerticalAlignment="Center" Margin="0,0,8,8"/>
                                     <TextBox Grid.Row="2" Grid.Column="1" x:Name="AdGroupAdminInput" Height="34" Margin="0,0,8,8"
                                              ToolTip="Группа AD, дающая роль администратора — напр. AntarusAdmins. Пусто — группа для этой роли не используется, такой вход попадает в список «Пользователи»."
                                              LostFocus="AdSettings_LostFocus" KeyDown="AdSettings_KeyDown"/>
-                                    <Button Grid.Row="2" Grid.Column="2" Content="Выбрать…" Tag="administrator"
+                                    <Button x:Name="PickAdminGroupButton" Grid.Row="2" Grid.Column="2" Content="Выбрать…" Tag="administrator"
                                             Style="{StaticResource SecondaryButton}" HorizontalAlignment="Right" Height="34" Margin="0,0,0,8"
                                             Click="PickAdGroup_Click"/>
                                     <TextBlock Grid.Row="3" Grid.Column="0" Text="Группа программиста:" VerticalAlignment="Center" Margin="0,0,8,8"/>
                                     <TextBox Grid.Row="3" Grid.Column="1" x:Name="AdGroupProgInput" Height="34" Margin="0,0,8,8"
                                              LostFocus="AdSettings_LostFocus" KeyDown="AdSettings_KeyDown"/>
-                                    <Button Grid.Row="3" Grid.Column="2" Content="Выбрать…" Tag="programmer"
+                                    <Button x:Name="PickProgrammerGroupButton" Grid.Row="3" Grid.Column="2" Content="Выбрать…" Tag="programmer"
                                             Style="{StaticResource SecondaryButton}" HorizontalAlignment="Right" Height="34" Margin="0,0,0,8"
                                             Click="PickAdGroup_Click"/>
                                     <TextBlock Grid.Row="4" Grid.Column="0" Text="Группа наладчика:" VerticalAlignment="Center" Margin="0,0,8,8"/>
                                     <TextBox Grid.Row="4" Grid.Column="1" x:Name="AdGroupNaladchikInput" Height="34" Margin="0,0,8,8"
                                              LostFocus="AdSettings_LostFocus" KeyDown="AdSettings_KeyDown"/>
-                                    <Button Grid.Row="4" Grid.Column="2" Content="Выбрать…" Tag="naladchik"
+                                    <Button x:Name="PickNaladchikGroupButton" Grid.Row="4" Grid.Column="2" Content="Выбрать…" Tag="naladchik"
                                             Style="{StaticResource SecondaryButton}" HorizontalAlignment="Right" Height="34" Margin="0,0,0,8"
                                             Click="PickAdGroup_Click"/>
                                     <TextBlock Grid.Row="5" Grid.Column="0" Text="Адрес веб-проверки:" VerticalAlignment="Center" Margin="0,0,8,0"/>

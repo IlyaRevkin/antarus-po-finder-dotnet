@@ -95,7 +95,8 @@ public partial class RoleSwitchDialog : Window
     /// откуда берётся роль после успешной проверки.</summary>
     private void AdAuth_Click(object sender, RoutedEventArgs e)
     {
-        var domain = AdDomainInput.Text.Trim();
+        // Домен берём из доверенной политики, а не из доступного до входа элемента GUI.
+        var domain = Services.MachineDomainProbe.Suggest(_cfg.Get("ad_domain"));
         var login = AdLoginInput.Text.Trim();
         var password = AdPasswordInput.Password;
 

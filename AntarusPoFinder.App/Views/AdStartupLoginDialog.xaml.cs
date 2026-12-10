@@ -22,9 +22,8 @@ public partial class AdStartupLoginDialog : Window
     private readonly AppServices _services;
     private readonly ConfigService _cfg;
     /// <summary>Ненулевой только в тестах: валидатор передали снаружи, тогда он и используется. В
-    /// боевом пути валидатор строится в AdAuth_Click по текущим полям домена/сервера (их могли
-    /// поправить в «Доп. параметрах»), а не фиксируется в конструкторе — иначе правка адреса сервера
-    /// не подхватилась бы до перезапуска.</summary>
+    /// боевом пути валидатор строится по сохранённой политике входа: до аутентификации
+    /// пользователь не может выбирать сервер, которому программа доверит его права.</summary>
     private readonly IAdCredentialValidator? _injectedValidator;
 
     public string? SelectedRole { get; private set; }
@@ -134,10 +133,9 @@ public partial class AdStartupLoginDialog : Window
     /// is no MainWindowViewModel yet to hand it to at this point in startup.</summary>
     private async void AdAuth_Click(object sender, RoutedEventArgs e)
     {
-        var domain = AdDomainInput.Text.Trim();
+        var domain = MachineDomainProbe.Suggest(_cfg.Get("ad_domain"));
         var login = AdLoginInput.Text.Trim();
         var password = AdPasswordInput.Password;
-        var httpUrl = AdHttpUrlInput.Text.Trim();
 
         if (string.IsNullOrEmpty(domain) || string.IsNullOrEmpty(login))
         {
@@ -145,25 +143,10 @@ public partial class AdStartupLoginDialog : Window
             return;
         }
 
-        // Вход идёт через IIdentityProvider (см. AdIdentityProvider) — слой «получи подтверждённую
-        // личность» вместо прямого «проверь логин+пароль». Поведение то же самое: провайдер внутри
-        // зовёт тот же самый IAdCredentialValidator, что вызывался здесь раньше. Смысл перехода —
-        // будущий OIDC, при котором приложение вообще не увидит пароль (docs/corporate-auth-and-network.md).
-        // Оба делегата ниже — это буквально те два действия, что стояли здесь до рефакторинга, и в том
-        // же порядке: сначала сохранить правки домена/сервера, потом собрать валидатор по текущим полям.
+        // Политика входа меняется только супер-администратором в настройках. Поля этого
+        // окна служат справкой: подмена домена/сервера до входа обходила бы эту границу доверия.
         var provider = new AdIdentityProvider(
-            () =>
-            {
-                // Правки домена/сервера (из «Доп. параметров») сохраняем ДО проверки: во-первых, их
-                // подхватит фабрика валидатора ниже (иначе новый адрес HTTP-сервера заработал бы только
-                // после перезапуска), во-вторых, они закрепляются на этой машине — оператору не придётся
-                // вписывать их заново при следующем входе, если дефолт не подошёл. Per-machine, как весь AD-блок.
-                _cfg.Set("ad_domain", domain);
-                _cfg.SetAdHttpUrl(httpUrl);
-                return new AdCredentials(domain, login, password);
-            },
-            // Валидатор пересобирается на КАЖДОЕ нажатие по текущим настройкам — как и раньше
-            // (см. комментарий к _injectedValidator), а не фиксируется в конструкторе окна.
+            () => new AdCredentials(domain, login, password),
             _ => _injectedValidator ?? AdCredentialValidatorFactory.Create(_cfg));
 
         // SignInAsync у AD-провайдера возвращает уже завершённый Task (проверка пароля осталась

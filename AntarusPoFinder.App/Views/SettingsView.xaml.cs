@@ -664,6 +664,8 @@ public partial class SettingsView : UserControl
         SuperAdminPwdLabel.Visibility = superAdminVisibility;
         SuperAdminPwdInput.Visibility = superAdminVisibility;
         if (superAdminVisibility != Visibility.Visible) SuperAdminPwdInput.Clear();
+        UpdateSuperAdminPasswordWarning();
+        ApplyAuthenticationPolicyAccess();
         // Общая папка обновлений пишется в общий конфиг и уезжает на все машины — задавать её может
         // только администратор. Локальное поле выше остаётся доступно всем: это настройка своей машины.
         SharedUpdatePathSection.Visibility = isAdmin ? Visibility.Visible : Visibility.Collapsed;
@@ -1357,6 +1359,7 @@ public partial class SettingsView : UserControl
         // пароль программиста можно только явной кнопкой (см. ClearProgrammerPassword_Click).
         AdminPwdInput.Password = "";
         SuperAdminPwdInput.Password = "";
+        UpdateSuperAdminPasswordWarning();
         ProgPwdInput.Password = "";
 
         // Поля AD (домен, группы, адрес веб-проверки, «требовать вход», срок) заполняются не здесь, а
@@ -2130,6 +2133,40 @@ public partial class SettingsView : UserControl
 
     private bool _connectionTabFilling;
 
+    private void ApplyAuthenticationPolicyAccess()
+    {
+        var canEdit = AuthenticationPolicy.CanEdit(_services.Cfg.CurrentRole());
+        AuthenticationPolicyNotice.Text = AuthenticationPolicy.ReadOnlyNotice;
+        AuthenticationPolicyNotice.Visibility = canEdit ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var input in new[] { AdDomainInput, AdGroupSuperAdminInput, AdGroupAdminInput,
+                     AdGroupProgInput, AdGroupNaladchikInput, AdHttpUrlInput, OidcAuthorityInput,
+                     OidcClientIdInput, OidcGroupsClaimInput })
+            input.IsReadOnly = !canEdit;
+        AuthKindCombo.IsEnabled = canEdit;
+        AdRequireLoginCheck.IsEnabled = canEdit;
+        foreach (var button in new[] { PickSuperAdminGroupButton, PickAdminGroupButton,
+                     PickProgrammerGroupButton, PickNaladchikGroupButton, UseDetectedDomainButton })
+            button.IsEnabled = canEdit;
+    }
+
+    private bool SaveAuthenticationPolicy(IReadOnlyDictionary<string, string> changes)
+    {
+        if (_connectionTabFilling) return false;
+        if (_services.Cfg.TrySaveAuthenticationPolicy(_services.Cfg.CurrentRole(), changes, out var message))
+            return true;
+
+        _host.ShowStatus(message);
+        // Роль могла измениться после открытия вкладки: возвращаем сохранённые значения,
+        // чтобы экран не обещал пользователю несуществующую правку.
+        LoadConnectionTab();
+        return false;
+    }
+
+    private void UpdateSuperAdminPasswordWarning() =>
+        SuperAdminDefaultPasswordWarning.Visibility =
+            Core.Services.AppSessions.IsSuperAdmin(_services.Cfg.CurrentRole()) && _services.Cfg.IsSuperAdminPasswordDefault()
+                ? Visibility.Visible : Visibility.Collapsed;
+
     private void LoadConnectionTab()
     {
         _connectionTabFilling = true;
@@ -2171,6 +2208,7 @@ public partial class SettingsView : UserControl
         }
 
         UpdateConnectionSections();
+        ApplyAuthenticationPolicyAccess();
     }
 
     /// <summary>Поля SSO и сервера показываются всегда, но приглушаются, когда соответствующий
@@ -2180,8 +2218,8 @@ public partial class SettingsView : UserControl
     {
         var oidc = (AuthKindCombo.SelectedItem as AuthOption)?.Value == "oidc";
         OidcSection.Opacity = oidc ? 1.0 : 0.6;
-        // Домен и группы при корпоративном входе не используются (роль считается по claim из токена),
-        // но и там остаются заполнимыми — приглушаем так же, как SSO при доменном входе.
+        // При корпоративном входе домен не используется, а группы берутся из claim токена.
+        // Поля видны и в другом режиме, чтобы супер-администратор мог настроить их до переключения.
         AdSection.Opacity = oidc ? 0.6 : 1.0;
         // Служба обмена: пока адрес не задан, раздел приглушён — но остаётся заполнимым, потому что
         // именно в этот момент его и заполняют.
@@ -2202,32 +2240,35 @@ public partial class SettingsView : UserControl
             return;
         }
 
-        _services.Cfg.SetAdAuthMode(option.Value);
+        if (!SaveAuthenticationPolicy(new Dictionary<string, string> { ["ad_auth_mode"] = option.Value })) return;
         UpdateConnectionSections();
         _host.ShowStatus($"Способ входа сохранён: {option.Caption}. Подействует при следующем запуске программы.");
     }
 
     private void OidcAuthority_LostFocus(object sender, RoutedEventArgs e)
     {
+        if (_connectionTabFilling) return;
         var url = OidcAuthorityInput.Text.Trim().TrimEnd('/');
         if (url == _services.Cfg.OidcAuthority()) return;
-        _services.Cfg.SetOidcAuthority(url);
+        if (!SaveAuthenticationPolicy(new Dictionary<string, string> { ["oidc_authority"] = url })) return;
         _host.ShowStatus("Адрес сервера входа сохранён");
     }
 
     private void OidcClientId_LostFocus(object sender, RoutedEventArgs e)
     {
+        if (_connectionTabFilling) return;
         var id = OidcClientIdInput.Text.Trim();
         if (id == _services.Cfg.OidcClientId()) return;
-        _services.Cfg.SetOidcClientId(id);
+        if (!SaveAuthenticationPolicy(new Dictionary<string, string> { ["oidc_client_id"] = id })) return;
         _host.ShowStatus("Клиент сервера входа сохранён");
     }
 
     private void OidcGroupsClaim_LostFocus(object sender, RoutedEventArgs e)
     {
+        if (_connectionTabFilling) return;
         var claim = OidcGroupsClaimInput.Text.Trim();
         if (claim.Length == 0 || claim == _services.Cfg.OidcGroupsClaim()) return;
-        _services.Cfg.SetOidcGroupsClaim(claim);
+        if (!SaveAuthenticationPolicy(new Dictionary<string, string> { ["oidc_groups_claim"] = claim })) return;
         _host.ShowStatus("Поле с ролями сохранено");
     }
 
@@ -2927,6 +2968,7 @@ public partial class SettingsView : UserControl
         {
             if (!Core.Services.AppSessions.IsSuperAdmin(_services.Cfg.CurrentRole())) return;
             _services.Cfg.SetSuperAdminPassword(box.Password);
+            UpdateSuperAdminPasswordWarning();
             _host.ShowStatus("Пароль супер-администратора сохранён");
             box.Clear();
             return;
@@ -2972,6 +3014,7 @@ public partial class SettingsView : UserControl
 
     private void UseDetectedDomain_Click(object sender, RoutedEventArgs e)
     {
+        if (!SaveAuthenticationPolicy(new Dictionary<string, string>())) return;
         AdDomainInput.Text = MachineDomainProbe.Current().Best;
         SaveAdSettings();
         ShowDetectedDomain();
@@ -2994,6 +3037,7 @@ public partial class SettingsView : UserControl
 
     private void PickAdGroup_Click(object sender, RoutedEventArgs e)
     {
+        if (!SaveAuthenticationPolicy(new Dictionary<string, string>())) return;
         if (sender is not Button { Tag: string role }) return;
         var input = role switch
         {
@@ -3030,10 +3074,11 @@ public partial class SettingsView : UserControl
         if (_connectionTabFilling) return;
 
         var changed = new List<string>();
+        var changes = new Dictionary<string, string>();
         void SaveKey(string key, string value, string label)
         {
             if (!SettingsAutoSave.TextChanged(value, _services.Cfg.Get(key))) return;
-            _services.Cfg.Set(key, value.Trim());
+            changes[key] = value.Trim();
             changed.Add(label);
         }
 
@@ -3043,12 +3088,7 @@ public partial class SettingsView : UserControl
         SaveKey("ad_group_programmer", AdGroupProgInput.Text, "группа программиста");
         SaveKey("ad_group_naladchik", AdGroupNaladchikInput.Text, "группа наладчика");
 
-        var url = AdHttpUrlInput.Text.Trim();
-        if (SettingsAutoSave.TextChanged(url, _services.Cfg.AdHttpUrl()))
-        {
-            _services.Cfg.SetAdHttpUrl(url);
-            changed.Add("URL веб-сервера");
-        }
+        SaveKey("ad_http_url", AdHttpUrlInput.Text, "URL веб-сервера");
 
         // Способ проверки пароля здесь больше не сохраняется: он задаётся комбобоксом «Чем
         // подтверждаем личность» на этой же вкладке (AuthKind_Changed) — один ключ, одно место.
@@ -3056,11 +3096,12 @@ public partial class SettingsView : UserControl
         var requireLogin = AdRequireLoginCheck.IsChecked == true;
         if (requireLogin != _services.Cfg.AdRequireLogin())
         {
-            _services.Cfg.SetAdRequireLogin(requireLogin);
+            changes["ad_require_login"] = requireLogin ? "true" : "false";
             changed.Add(requireLogin ? "вход по AD включён" : "вход по AD выключен");
         }
 
         if (changed.Count == 0) return;
+        if (!SaveAuthenticationPolicy(changes)) return;
         _host.ShowStatus("Настройки AD сохранены: " + string.Join(", ", changed));
     }
 

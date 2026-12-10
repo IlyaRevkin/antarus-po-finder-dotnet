@@ -3,6 +3,7 @@ using AntarusPoFinder.Core.Infrastructure;
 using AntarusPoFinder.Core.Services;
 using AntarusPoFinder.Tests.TestHelpers;
 using Xunit;
+using Microsoft.Data.Sqlite;
 
 namespace AntarusPoFinder.Tests;
 
@@ -12,6 +13,52 @@ namespace AntarusPoFinder.Tests;
 /// ConfigService's Verify*/Set* wiring in isolation.</summary>
 public class PasswordMigrationTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ExistingSchema_EmptyOrMissingPrivilegedPasswords_NeverCreatesDefault(bool storeEmpty)
+    {
+        using var dbFile = new TempDb();
+        // Настоящая старая схема без новых маркеров миграций: это обновление даже тогда,
+        // когда нет ни одного пароля или вообще ни одной строки настроек.
+        using (var connection = new SqliteConnection($"Data Source={dbFile.Path}"))
+        {
+            connection.Open();
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);";
+            cmd.ExecuteNonQuery();
+            if (storeEmpty)
+            {
+                cmd.CommandText = "INSERT INTO settings VALUES ('admin_password', ''), ('superadmin_password', '');";
+                cmd.ExecuteNonQuery();
+            }
+        }
+
+        for (var i = 0; i < 2; i++)
+        {
+            using var db = new Database(dbFile.Path);
+            var cfg = new ConfigService(db);
+            Assert.Equal("", cfg.Get("admin_password"));
+            Assert.Equal("", cfg.SuperAdminPassword());
+            Assert.False(cfg.VerifyAdminPassword("12345"));
+            Assert.False(cfg.VerifyAdminPassword(""));
+            Assert.False(cfg.VerifySuperAdminPassword("12345"));
+            Assert.False(cfg.VerifySuperAdminPassword(""));
+        }
+    }
+
+    [Fact]
+    public void EmptySqliteFileWithoutSchema_IsANewInstallation()
+    {
+        using var dbFile = new TempDb();
+        // Наличие файла само по себе не доказывает обновление: схему могли ещё не создать.
+        using (var connection = new SqliteConnection($"Data Source={dbFile.Path}")) connection.Open();
+        using var db = new Database(dbFile.Path);
+        var cfg = new ConfigService(db);
+        Assert.True(cfg.VerifyAdminPassword("12345"));
+        Assert.True(cfg.VerifySuperAdminPassword("12345"));
+    }
+
     [Fact]
     public void FreshDatabase_SeedsHashedDefaultAdminPassword_NotPlaintext()
     {

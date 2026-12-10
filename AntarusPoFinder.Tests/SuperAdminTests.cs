@@ -99,7 +99,7 @@ public class SuperAdminTests
     }
 
     [Fact]
-    public void Password_ExistingDatabaseWithoutSuperAdminHash_IsBootstrapped()
+    public void Password_ExistingDatabaseWithoutSuperAdminHash_KeepsPasswordLoginDisabled()
     {
         using var file = new TempDb();
         using (var db = new Database(file.Path))
@@ -108,10 +108,32 @@ public class SuperAdminTests
             cfg.SetAdminPassword("ExistingAdmin");
             db.SetSetting("superadmin_password", "");
         }
-        using var reopened = new Database(file.Path);
-        var loaded = new ConfigService(reopened);
-        Assert.True(loaded.VerifySuperAdminPassword("12345"));
-        Assert.True(loaded.VerifyAdminPassword("ExistingAdmin"));
+        // Повторное открытие проверяет и результат обновления, и его идемпотентность.
+        for (var i = 0; i < 2; i++)
+        {
+            using var reopened = new Database(file.Path);
+            var loaded = new ConfigService(reopened);
+            Assert.Equal("", loaded.SuperAdminPassword());
+            Assert.False(loaded.VerifySuperAdminPassword("12345"));
+            Assert.False(loaded.VerifySuperAdminPassword(""));
+            Assert.True(loaded.VerifyAdminPassword("ExistingAdmin"));
+        }
+    }
+
+    [Fact]
+    public void Password_DefaultWarning_FollowsActualPassword()
+    {
+        using var file = new TempDb();
+        using var db = new Database(file.Path);
+        var cfg = new ConfigService(db);
+        Assert.True(cfg.IsSuperAdminPasswordDefault());
+        cfg.SetSuperAdminPassword("UniquePassword");
+        Assert.False(cfg.IsSuperAdminPasswordDefault());
+        // Соль меняется: предупреждение нельзя вычислять сравнением двух строк хешей.
+        cfg.SetSuperAdminPassword("12345");
+        Assert.True(cfg.IsSuperAdminPasswordDefault());
+        db.SetSetting("superadmin_password", "");
+        Assert.False(cfg.IsSuperAdminPasswordDefault());
     }
 
     [Theory]

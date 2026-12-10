@@ -57,6 +57,10 @@ public partial class Database : IDisposable
 
     private void Migrate()
     {
+        // Проверяем схему ДО CREATE TABLE: отсутствие пароля в рабочей базе не означает
+        // первую установку. Даже пустой заранее созданный файл SQLite может быть новой базой.
+        var isNewDatabase = ExecuteScalar(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' LIMIT 1") is null;
         Exec("""
              CREATE TABLE IF NOT EXISTS equipment_groups (
                  id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -811,7 +815,7 @@ public partial class Database : IDisposable
         SeedAllowedExtensionsHmiDefaults();
         SeedAllowedExtensionsSchematicDefaults();
         SeedTagsFromExistingFwVersions();
-        RunDataMigrations();
+        RunDataMigrations(isNewDatabase);
         EnsureDefaultEquipmentGroups();
         EnsureDefaultEquipmentSubtypes();
         EnsureEveryGroupHasSubtype();
@@ -1270,12 +1274,15 @@ public partial class Database : IDisposable
                 Exec($"ALTER TABLE {table} ADD COLUMN {name} {ddl}");
     }
 
-    private void RunDataMigrations()
+    private void RunDataMigrations(bool isNewDatabase)
     {
         DedupeParamFiles();
         ResetAppStartMinimizedDefaultOnce();
-        SeedDefaultAdminPasswordHash();
-        SeedDefaultSuperAdminPasswordHash();
+        if (isNewDatabase)
+        {
+            SeedDefaultAdminPasswordHash();
+            SeedDefaultSuperAdminPasswordHash();
+        }
         MigratePlaintextPasswordsToHashesOnce();
         AddNewDefaultManufacturersOnce();
         SeedFwAttachmentKindsOnce();
@@ -1504,24 +1511,16 @@ public partial class Database : IDisposable
         SetSetting(doneFlag, "true");
     }
 
-    /// <summary>Заводит хешированный пароль администратора по умолчанию ("12345" — тот же, что
-    /// наладчики использовали всегда, только теперь не открытым текстом), если строки
-    /// settings["admin_password"] ещё вообще нет. Раньше этот дефолт существовал только в коде
-    /// (ConfigService.Defaults) и никогда не писался в БД, пока кто-то явно не сохранял пароль
-    /// через Настройки — с переходом на хеши сравнение пароля (PasswordHasher.Verify) требует
-    /// РЕАЛЬНОГО хеша в БД, а не текстовой подстановки "12345" из кода (хешу его сравнивать не с
-    /// чем), поэтому здесь эта строка заводится один раз явно, при первом открытии/создании БД.
-    /// Идемпотентно само по себе (проверка на пустоту), отдельный флаг-маркер не нужен — в отличие
-    /// от MigratePlaintextPasswordsToHashesOnce ниже, здесь нечего "перезаписать поверх" того, что
-    /// пользователь сам сохранил (Set только если строки ещё нет).</summary>
+    /// <summary>Начальный пароль нужен только новой установке. Вызывается исключительно при
+    /// создании схемы: на обновлении пустой пароль должен оставлять парольный вход закрытым.</summary>
     private void SeedDefaultAdminPasswordHash()
     {
         if (GetSetting("admin_password") == "")
             SetSetting("admin_password", PasswordHasher.Hash("12345"));
     }
 
-    /// <summary>Первый аварийный вход супер-администратора — отдельный пароль 12345, как у
-    /// администратора. Создаётся и на существующих БД; уже заданный хеш не перезаписывается.</summary>
+    /// <summary>Отдельный начальный пароль верхней роли — только для новой установки.
+    /// Его отсутствие в существующей базе не даёт права завести общеизвестный секрет.</summary>
     private void SeedDefaultSuperAdminPasswordHash()
     {
         if (GetSetting("superadmin_password") == "")
