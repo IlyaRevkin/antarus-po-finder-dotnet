@@ -40,6 +40,23 @@ public class ParamTableEditingTests : IDisposable
         DiskPath = @"D:\ПО\ESQ", Filename = "ESQ-230.par", Name = "Задание Modbus", Manufacturer = "ESQ",
     });
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(1500)]
+    public void Description_SurvivesTidyAndDatabaseReopen(int lines)
+    {
+        var description = string.Join("\r\n", Enumerable.Range(1, lines)
+            .Select(i => $"Изменение {i}: проверка двигателя, частота 55 Гц; сохранена история."));
+        var row = P("P0-10", "55");
+        row.Description = description;
+        var id = NewTable();
+        var tidy = ParamTableEditing.Tidy(new[] { row }, _db.GetParamGroups());
+        var (revisionId, _) = ParamTableEditing.SaveRevision(_db, id, tidy, "История изменений", "Ilia");
+        using var reopened = new Database(_dbFile.Path);
+        Assert.Equal(description, Assert.Single(reopened.GetParamTableRows(revisionId)).Description);
+    }
+
     private static ParamTableRow P(string code, string value, string group = ParamGroupCatalog.Main) => new()
     {
         Kind = ParamRowKind.Param, Code = code, Title = "Параметр " + code, Value = value,

@@ -75,11 +75,7 @@ public partial class ParamTableWindow : Window
 
         public string Code { get; init; } = "";
         public string Title { get; init; } = "";
-
-        /// <summary>Описание — хвостом за тире к названию, в одной с ним ячейке и приглушённым:
-        /// «Функция DI1 — Нет функции (для сигнала протечки на ПЛК)». Так оно и записано в
-        /// источнике, и так видно, что оно подчинено названию, а не спорит с ним за колонку.</summary>
-        public string Tail { get; init; } = "";
+        public string Description { get; init; } = "";
 
         public string ValueDisplay { get; init; } = "";
         public string Factory { get; init; } = "";
@@ -343,7 +339,7 @@ public partial class ParamTableWindow : Window
                 Block = blocks[at],
                 Code = row.Code,
                 Title = row.Title,
-                Tail = ParamTableView.Tail(row),
+                Description = row.Description,
                 ValueDisplay = row.Kind == ParamRowKind.Note ? "" : row.ValueDisplay,
                 Factory = row.Factory,
                 IsNote = row.Kind == ParamRowKind.Note,
@@ -603,6 +599,12 @@ public partial class ParamTableWindow : Window
         if (at >= 0 && DocumentCombo.Items.Count > at && DocumentCombo.SelectedIndex < 0)
             DocumentCombo.SelectedIndex = at;
         Announce($"Теги документа «{Current?.Name}» изменены");
+    }
+
+    private void Description_Click(object sender, RoutedEventArgs e)
+    {
+        if (RowsGrid.SelectedItem is not RowVm row) return;
+        new ParamDescriptionDialog($"{row.Code} {row.Title}".Trim(), row.Description, true) { Owner = this }.ShowDialog();
     }
 
     /// <summary>Свои столбцы документа — колонками справа от встроенных, заново под каждую

@@ -198,6 +198,7 @@
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
                 <!-- «Зачем» от автора ревизии — ОДНОЙ строкой над таблицей, без карточки: это
@@ -315,26 +316,25 @@
                              см. ParamValueState, три состояния значения здесь и живут. -->
                         <DataGridTextColumn Header="Значение" Binding="{Binding ValueDisplay}" Width="Auto" MinWidth="96"
                                             ElementStyle="{StaticResource ParamCellText}"/>
-                        <!-- НАЗВАНИЕ И ОПИСАНИЕ В ОДНОЙ ЯЧЕЙКЕ, описание за тире и приглушённым —
-                             как в исходнике. Отдельной колонкой описание спорило с названием за
-                             внимание, хотя оно вторично, да ещё и было оторвано от него пустыми
-                             «Заводское» и «Ед.».
-
-                             ⚠️ Приглушённый Run САМ ПО СЕБЕ не переключится на TextOnAccentBrush
-                             при выделении — на этом в проекте уже обжигались, и в светлой теме
-                             выделенная строка стала бы нечитаемой. Поэтому у него есть триггер по
-                             IsSelected ячейки; проверяется живым прогоном в обеих темах. Название
-                             (первый Run) Foreground не задаёт вовсе и наследует его от ячейки —
-                             через неё же на него доходят и цвет изменения, и цвет пояснения. -->
+                        <!-- Описание занимает всю ширину под названием. Пустое не добавляет высоты.
+                             На акцентной заливке оба текста получают TextOnAccentBrush. -->
                         <DataGridTemplateColumn Header="Параметр" Width="*" MinWidth="220"
                                                 SortMemberPath="Title">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
-                                    <TextBlock Style="{StaticResource ParamCellTitle}"><Run Text="{Binding Title, Mode=OneWay}"/><Run x:Name="TailRun" Text="{Binding Tail, Mode=OneWay}" Foreground="{DynamicResource TextMutedBrush}"/></TextBlock>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource ParamCellTitle}" Text="{Binding Title}"/>
+                                        <TextBlock x:Name="DescriptionText" Text="{Binding Description}"
+                                                   Style="{StaticResource ParamCellTitle}"
+                                                   Foreground="{DynamicResource TextMutedBrush}"/>
+                                    </StackPanel>
                                     <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding Description}" Value="">
+                                            <Setter TargetName="DescriptionText" Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
                                         <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=DataGridCell}, Path=IsSelected}"
                                                      Value="True">
-                                            <Setter TargetName="TailRun" Property="Foreground"
+                                            <Setter TargetName="DescriptionText" Property="Foreground"
                                                     Value="{DynamicResource TextOnAccentBrush}"/>
                                         </DataTrigger>
                                     </DataTemplate.Triggers>
@@ -422,10 +422,24 @@
                     </DataGrid.CellStyle>
                 </DataGrid>
 
+                <Button Grid.Row="2" x:Name="DescriptionBtn" Content="Описание целиком…"
+                        HorizontalAlignment="Left" Margin="0,5,0,0" Click="Description_Click"
+                        ToolTip="Прочитать и скопировать всё описание выбранной строки в большом окне">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ElementName=RowsGrid, Path=SelectedItem}" Value="{x:Null}">
+                                    <Setter Property="IsEnabled" Value="False"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+
                 <!-- Разбор изменений — Auto с потолком по высоте, а не отдельная панель на четверть
                      окна: обычно это одна-две строки, а место она занимала всегда. Длинный разбор
                      прокручивается внутри себя. -->
-                <TextBox Grid.Row="2" x:Name="SummaryText" IsReadOnly="True" TextWrapping="Wrap"
+                <TextBox Grid.Row="3" x:Name="SummaryText" IsReadOnly="True" TextWrapping="Wrap"
                          MaxHeight="40" Margin="0,5,0,0"
                          VerticalScrollBarVisibility="Auto"/>
             </Grid>

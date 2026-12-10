@@ -323,6 +323,18 @@ public partial class ParamTableEditorDialog : Window
         RefreshCount();
     }
 
+    private void Description_Click(object sender, RoutedEventArgs e)
+    {
+        RowsGrid.CommitEdit(DataGridEditingUnit.Cell, true);
+        RowsGrid.CommitEdit(DataGridEditingUnit.Row, true);
+        if (RowsGrid.SelectedItem is not RowVm row) return;
+        var dialog = new ParamDescriptionDialog($"{row.Code} {row.Title}".Trim(), row.Description, false) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        row.Description = dialog.Description;
+        // Модель строки не уведомляет о правках: после отдельного окна обновляем ячейку явно.
+        RowsGrid.Items.Refresh();
+    }
+
     private void RemoveRow_Click(object sender, RoutedEventArgs e)
     {
         if (RowsGrid.SelectedItem is not RowVm row) return;
@@ -376,6 +388,7 @@ public partial class ParamTableEditorDialog : Window
     {
         // Правка ячейки, из которой ещё не вышли, иначе в объект не попадёт: человек дописал
         // значение и сразу нажал «Сохранить», а сохранилось бы прежнее.
+        RowsGrid.CommitEdit(DataGridEditingUnit.Cell, true);
         RowsGrid.CommitEdit(DataGridEditingUnit.Row, true);
 
         if (ResultName.Length == 0)

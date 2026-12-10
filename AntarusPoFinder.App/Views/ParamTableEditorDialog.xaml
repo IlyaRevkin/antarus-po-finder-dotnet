@@ -10,6 +10,13 @@
          диалогах: короткий адрес WPF разрешает относительно ВХОДНОЙ сборки процесса, и под
          тестовым хостом иконка не находится — окно не строится вовсе, а проверять его сборку
          тестом надо (ViewsRenderTests). Правило записано в CLAUDE.md, здесь оно соблюдено. -->
+    <Window.Resources>
+        <Style x:Key="DescriptionEditor" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="AcceptsReturn" Value="True"/>
+            <Setter Property="VerticalContentAlignment" Value="Top"/>
+        </Style>
+    </Window.Resources>
     <Grid Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -59,7 +66,7 @@
 
         <DataGrid Grid.Row="3" x:Name="RowsGrid" AutoGenerateColumns="False" IsReadOnly="False"
                   CanUserAddRows="False" CanUserResizeColumns="True" SelectionMode="Single" SelectionUnit="FullRow"
-                  Style="{StaticResource RoomyDataGrid}"
+                  Style="{StaticResource WrappingDataGrid}"
                   HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
             <DataGrid.Columns>
                 <DataGridTemplateColumn Header="Группа" Width="Auto" MinWidth="150">
@@ -83,6 +90,12 @@
                      «снимается с шильдика двигателя на объекте». -->
                 <DataGridTextColumn Header="Значение" Binding="{Binding Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                     Width="Auto" MinWidth="90" ElementStyle="{StaticResource DataGridCellText}"/>
+                <!-- Описание рядом с основными полями: широкая ячейка растёт только под свой текст. -->
+                <DataGridTextColumn x:Name="DescriptionColumn" Header="Описание"
+                                    Binding="{Binding Description, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                    Width="4*" MinWidth="340"
+                                    ElementStyle="{StaticResource DataGridCellTextWrap}"
+                                    EditingElementStyle="{StaticResource DescriptionEditor}"/>
                 <DataGridTemplateColumn Header="Чем задано" Width="Auto" MinWidth="150">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
@@ -96,8 +109,6 @@
                                     Width="Auto" MinWidth="80" ElementStyle="{StaticResource DataGridCellText}"/>
                 <DataGridTextColumn Header="Ед." Binding="{Binding Unit, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                     Width="Auto" MinWidth="55" ElementStyle="{StaticResource DataGridCellText}"/>
-                <DataGridTextColumn Header="Описание" Binding="{Binding Description, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                    Width="2*" MinWidth="150" ElementStyle="{StaticResource DataGridCellText}"/>
                 <!-- Назначение строки: для наладки (прогнать алгоритм) или для сервиса (подогнать
                      под установленный двигатель). Столбец показывается только в бете — ставится из
                      кода (см. ParamTableEditorDialog: столбец объявлен скрытым и открывается при построении). -->
@@ -118,7 +129,20 @@
             </DataGrid.Columns>
         </DataGrid>
 
-        <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="0,10,0,0">
+        <WrapPanel Grid.Row="4" Margin="0,10,0,0">
+            <Button x:Name="DescriptionBtn" Content="Описание целиком…"
+                    Margin="0,0,8,0" Click="Description_Click"
+                    ToolTip="Прочитать или изменить всё описание выбранной строки в большом окне">
+                <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding ElementName=RowsGrid, Path=SelectedItem}" Value="{x:Null}">
+                                <Setter Property="IsEnabled" Value="False"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+            </Button>
             <Button Content="Добавить строку" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="AddRow_Click"/>
             <Button Content="Удалить строку" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="RemoveRow_Click"/>
             <Button Content="Выше" Style="{StaticResource SecondaryButton}" Width="80" Margin="0,0,8,0" Click="MoveUp_Click"/>
@@ -127,7 +151,7 @@
                     Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="GuessPurpose_Click"
                     ToolTip="Проставить «наладка/сервис» по разделу и названию строки. Уже выбранное руками не трогается"/>
             <TextBlock x:Name="CountLabel" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="8,0,0,0"/>
-        </StackPanel>
+        </WrapPanel>
 
         <Grid Grid.Row="5" Margin="0,12,0,0">
             <Grid.ColumnDefinitions>
