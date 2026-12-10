@@ -32,7 +32,7 @@ public record SharedConfigSnapshot(string Path, JsonObject RootNode, HierarchyEx
     public bool Authoritative => RootNode["authoritative"]?.GetValue<string>() == "true";
 }
 
-internal record SharedConfigRead(SharedConfigSnapshot? Snapshot, string? Error);
+internal record SharedConfigRead(SharedConfigSnapshot? Snapshot, string? Error, bool ReadSucceeded = false);
 
 /// <summary>Revision/Changes — см. SharedConfigSnapshot. CriticalSchemaMismatch — входящий
 /// schema_version отличается от того, что понимает эта версия приложения (см.
@@ -97,7 +97,7 @@ public static class ConfigSyncService
     /// HTTPS/WebDAV/обратный прокси — это заменить одну эту строку, без изменений во всей остальной
     /// логике ниже. Публичное поле (не readonly) — тесты могут подменить фабрику своей реализацией
     /// ISyncTransport, не трогая файловую систему вовсе.</summary>
-    public static Func<string, ISyncTransport> TransportFactory { get; set; } = root => new FileShareTransport(root);
+    public static Func<string, ISyncTransport> TransportFactory { get; set; } = root => new FileShareDataSource(root).CreateConfigTransport();
 
     /// <summary>Настройка — это всегда скалярное значение; массивы и объекты в корне файла — это
     /// выгрузка иерархии, которая читается отдельно (см. SkipKeys выше). Список имён приходится
@@ -154,6 +154,9 @@ public static class ConfigSyncService
     /// сервер отрезает машины со старой версией и потому решается на каждой машине отдельно.</summary>
     private static readonly HashSet<string> SkipSettingsKeys = new()
     {
+        // Реквизиты будущего моста настраиваются локально: публикация пока не согласована.
+        "bridge_address", "bridge_port", "bridge_tls", "bridge_user", "bridge_password",
+        ConfigService.SharedDataActivityKey,
         // Своя версия и свой идентификатор установки — местные по определению: уехав в общий
         // конфиг, они сделали бы все машины одной (та же причина, что у fw_usage_origin_id).
         // Политика "min_app_version" здесь СОЗНАТЕЛЬНО отсутствует — она общая и должна доезжать
@@ -379,7 +382,9 @@ public static class ConfigSyncService
     public static ConfigUpdateInfo? CheckForUpdate(AppServices services, out string? error)
     {
         var localRevision = LocalWatermarkRevision(services);
-        var read = ReadShared(services.Cfg.RootPath(), localRevision);
+        var source = services.Cfg.SharedDataSource();
+        var read = ReadShared(source.RootPath, localRevision);
+        if (read.ReadSucceeded) services.Cfg.RecordSharedDataAccess(source, write: false);
         error = read.Error;
         if (read.Snapshot is null) return null;
 
@@ -394,9 +399,11 @@ public static class ConfigSyncService
     /// в HierarchyService).</summary>
     public static async Task<(ConfigUpdateInfo? Info, string? Error, SharedConfigSnapshot? Snapshot)> CheckForUpdateAsync(AppServices services)
     {
-        var root = services.Cfg.RootPath();
+        var source = services.Cfg.SharedDataSource();
+        var root = source.RootPath;
         var localRevision = LocalWatermarkRevision(services);
         var read = await Task.Run(() => ReadShared(root, localRevision));
+        if (read.ReadSucceeded) services.Cfg.RecordSharedDataAccess(source, write: false);
         if (read.Snapshot is null) return (null, read.Error, null);
 
         try { return (Analyze(services, read.Snapshot), null, read.Snapshot); }
@@ -415,6 +422,7 @@ public static class ConfigSyncService
     /// читаем конфиг целиком, Analyze сравнивает exported_at как раньше.</summary>
     private static SharedConfigRead ReadShared(string root, int localWatermarkRevision)
     {
+        var readSucceeded = false;
         try
         {
             if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return new SharedConfigRead(null, null);
@@ -423,20 +431,22 @@ public static class ConfigSyncService
             SyncRevisionMarker? marker;
             try { marker = transport.ReadRevisionAsync().GetAwaiter().GetResult(); }
             catch { marker = null; }
+            readSucceeded = marker is not null;
 
             if (marker is not null && marker.Revision <= localWatermarkRevision)
-                return new SharedConfigRead(null, null);
+                return new SharedConfigRead(null, null, readSucceeded);
 
             var bytes = transport.ReadConfigAsync().GetAwaiter().GetResult();
-            if (bytes is null) return new SharedConfigRead(null, null);
+            if (bytes is null) return new SharedConfigRead(null, null, readSucceeded);
+            readSucceeded = true;
 
             var (rootNode, hierarchyData) = ParseBytes(bytes);
             var path = ConfigPathFor(root);
-            return new SharedConfigRead(new SharedConfigSnapshot(path, rootNode, hierarchyData, marker?.Revision ?? 0, marker?.Changes), null);
+            return new SharedConfigRead(new SharedConfigSnapshot(path, rootNode, hierarchyData, marker?.Revision ?? 0, marker?.Changes), null, readSucceeded);
         }
         catch (Exception e)
         {
-            return new SharedConfigRead(null, e.Message);
+            return new SharedConfigRead(null, e.Message, readSucceeded);
         }
     }
 
@@ -808,6 +818,7 @@ public static class ConfigSyncService
     {
         var prepared = PrepareExport(services, root, exportedBy, authoritative, options);
         WriteExport(prepared);
+        services.Cfg.RecordSharedDataAccess(new FileShareDataSource(root), write: true);
         BumpRevisionMarkerCas(prepared.Root, exportedBy, changeDescriptions, authoritative);
         FinishExport(services, prepared);
         return prepared.Result;
@@ -824,6 +835,7 @@ public static class ConfigSyncService
             WriteExport(prepared);
             BumpRevisionMarkerCas(prepared.Root, exportedBy, changeDescriptions, authoritative);
         });
+        services.Cfg.RecordSharedDataAccess(new FileShareDataSource(root), write: true);
         FinishExport(services, prepared);
         return prepared.Result;
     }

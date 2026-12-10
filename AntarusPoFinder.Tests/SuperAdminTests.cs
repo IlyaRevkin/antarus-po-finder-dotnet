@@ -141,7 +141,8 @@ public class SuperAdminTests
     [InlineData("superadmin")]
     public void BothAdminsKeepExistingPermissions(string role)
     {
-        Assert.True(RolesConfig.RoleAccess["administrator"].SetEquals(RolesConfig.RoleAccess[role]));
+        // У супер-администратора появился собственный раздел «ИТ», но прежние права общие.
+        Assert.True(RolesConfig.RoleAccess["administrator"].IsSubsetOf(RolesConfig.RoleAccess[role]));
         Assert.True(FirmwareFileReplace.CanReplace(role));
         Assert.True(ParamTableEditing.CanEdit(role));
         Assert.True(ParamGroupEditing.CanEdit(role));

@@ -101,6 +101,10 @@
                     Visibility="Collapsed" Click="Tab_Click">
                 <TextBlock Text="Удалённый доступ" Style="{StaticResource NavButtonContentText}"/>
             </Button>
+            <Button x:Name="TabBtnIt" Style="{StaticResource NavButton}" Padding="16,8" Margin="0,0,4,0"
+                    Visibility="Collapsed" Click="Tab_Click">
+                <TextBlock Text="ИТ" Style="{StaticResource NavButtonContentText}"/>
+            </Button>
             <!-- «Чистка диска» была отдельным пунктом бокового меню и переехала сюда намеренно:
                  это разовая уборка общего диска, а не рабочий экран. Вкладка последняя в полосе и
                  видна только администратору (ApplyRoleVisibility) — ровно как раньше пункт меню. -->
@@ -131,6 +135,36 @@
         <Grid Grid.Row="2" Grid.ColumnSpan="2" x:Name="SettingsBody">
         <ScrollViewer x:Name="MainScrollViewer" VerticalScrollBarVisibility="Auto">
             <Grid>
+
+                <StackPanel x:Name="ItTab" Visibility="Collapsed" MaxWidth="760" HorizontalAlignment="Left">
+                    <TextBlock Text="ИТ — мост обмена" Style="{StaticResource TitleText}" Margin="0,0,0,12"/>
+                    <TextBlock Text="Обмен сейчас работает через сетевую папку. Настройки моста сохраняются для будущего подключения и не переключают транспорт."
+                               TextWrapping="Wrap" Style="{StaticResource MutedText}" Margin="0,0,0,16"/>
+                    <TextBlock Text="Адрес сервиса (DNS-имя или IP, без пути)" Margin="0,0,0,4"/>
+                    <TextBox x:Name="ItBridgeAddress" MinWidth="360" Margin="0,0,0,10"/>
+                    <TextBlock Text="Порт" Margin="0,0,0,4"/>
+                    <TextBox x:Name="ItBridgePort" Width="100" HorizontalAlignment="Left" Margin="0,0,0,10"/>
+                    <CheckBox x:Name="ItBridgeTls" Content="Защищённое соединение (TLS)" Margin="0,0,0,12"/>
+                    <TextBlock Text="Логин" Margin="0,0,0,4"/>
+                    <TextBox x:Name="ItBridgeUser" Margin="0,0,0,10"/>
+                    <TextBlock Text="Пароль" Margin="0,0,0,4"/>
+                    <PasswordBox x:Name="ItBridgePassword" Margin="0,0,0,12"/>
+                    <TextBlock Text="Учётные данные хранятся зашифрованными на этом компьютере. При проверке связи они не отправляются. Чтобы удалить их, очистите поля и сохраните настройки."
+                               Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                    <WrapPanel Margin="0,0,0,10">
+                        <Button Click="SaveItBridge_Click" Margin="0,0,8,6" ContentTemplate="{x:Null}"
+                                Background="{DynamicResource AccentBrush}" Foreground="{DynamicResource TextOnAccentBrush}">
+                            <TextBlock Text="Сохранить" Foreground="{DynamicResource TextOnAccentBrush}"/>
+                        </Button>
+                        <Button x:Name="ItBridgeCheck" Content="Проверить связь" Style="{StaticResource SecondaryButton}"
+                                Click="CheckItBridge_Click" Margin="0,0,0,6"/>
+                    </WrapPanel>
+                    <TextBlock x:Name="ItBridgeStatus" TextWrapping="Wrap" Margin="0,0,0,20"/>
+                    <TextBlock Text="Текущий источник общих данных" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                    <TextBlock x:Name="ItDiagnostics" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                    <Button x:Name="ItDiagnosticsRefresh" Content="Обновить диагностику" Style="{StaticResource SecondaryButton}"
+                            Click="RefreshItDiagnostics_Click" HorizontalAlignment="Left"/>
+                </StackPanel>
 
                 <!-- ═══════════════════════════ ОБЩИЕ ═══════════════════════════ -->
                 <!-- Пути к дискам, разрешение сканирования и интервал синхронизации переехали на

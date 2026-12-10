@@ -184,6 +184,7 @@ public partial class SettingsView : UserControl
         InitializeComponent();
         _services = services;
         _host = host;
+        _itSettings = new ItSettingsService(services.Cfg);
         Loaded += (_, _) =>
         {
             LoadGeneral();
@@ -193,9 +194,14 @@ public partial class SettingsView : UserControl
             LoadQuickApps();
             ApplyRoleVisibility();
             BuildSidebar();
+            if (ItTab.Visibility == Visibility.Visible) LoadItTab();
             _reservationCountdownTimer.Start();
         };
-        Unloaded += (_, _) => _reservationCountdownTimer.Stop();
+        Unloaded += (_, _) =>
+        {
+            _reservationCountdownTimer.Stop();
+            CancelItChecks();
+        };
         _reservationCountdownTimer.Tick += (_, _) =>
         {
             if (ReservationsTab.Visibility == Visibility.Visible)
@@ -375,7 +381,7 @@ public partial class SettingsView : UserControl
     {
         TabBtnGeneral, TabBtnHierarchy, TabBtnFirmware, TabBtnModeration, TabBtnReservations,
         TabBtnTags, TabBtnTickets, TabBtnHosting, TabBtnEmail, TabBtnQuickApps, TabBtnLoader, TabBtnConnection, TabBtnPrinting, TabBtnUsers,
-        TabBtnSessions, TabBtnRemoteAccess, TabBtnCleanup,
+        TabBtnSessions, TabBtnRemoteAccess, TabBtnIt, TabBtnCleanup,
     };
 
     /// <summary>РАЗДЕЛЫ НАСТРОЕК ПО СМЫСЛУ — порядок и группировка бокового списка в бете.
@@ -408,6 +414,7 @@ public partial class SettingsView : UserControl
         ("", TabBtnPrinting),
         ("АДМИНИСТРИРОВАНИЕ", TabBtnReservations),
         ("", TabBtnUsers),
+        ("", TabBtnIt),
         ("", TabBtnCleanup),
     };
 
@@ -581,6 +588,9 @@ public partial class SettingsView : UserControl
 
     private void Tab_Click(object sender, RoutedEventArgs e)
     {
+        if (sender == TabBtnIt && !ItSettingsService.CanAccess(_services.Cfg.CurrentRole()))
+            return;
+        if (sender != TabBtnIt) CancelItChecks();
         if (sender == TabBtnRemoteAccess && !Core.Services.AppSessions.IsSuperAdmin(_services.Cfg.CurrentRole()))
             return;
 
@@ -601,6 +611,7 @@ public partial class SettingsView : UserControl
         ConnectionsTab.Visibility = Visibility.Collapsed;
         SessionsTab.Visibility = Visibility.Collapsed;
         RemoteAccessTab.Visibility = Visibility.Collapsed;
+        ItTab.Visibility = Visibility.Collapsed;
         UsersTab.Visibility = Visibility.Collapsed;
         LoaderTab.Visibility = Visibility.Collapsed;
         ConnectionTab.Visibility = Visibility.Collapsed;
@@ -626,6 +637,7 @@ public partial class SettingsView : UserControl
         else if (sender == TabBtnConnections) { ConnectionsTab.Visibility = Visibility.Visible; LoadConnectionsTab(); }
         else if (sender == TabBtnSessions) { SessionsTab.Visibility = Visibility.Visible; LoadSessionsTab(); }
         else if (sender == TabBtnRemoteAccess) { RemoteAccessTab.Visibility = Visibility.Visible; RefreshRemoteAccessState(); }
+        else if (sender == TabBtnIt) { ItTab.Visibility = Visibility.Visible; LoadItTab(); }
         else if (sender == TabBtnUsers) { UsersTab.Visibility = Visibility.Visible; LoadUsersTab(); }
     }
 
@@ -658,6 +670,19 @@ public partial class SettingsView : UserControl
     {
         var role = _services.Cfg.CurrentRole();
         var isAdmin = Core.Services.AppSessions.IsAdmin(role);
+
+        var itAllowed = RolesConfig.CanAccessIt(role);
+        TabBtnIt.Visibility = itAllowed ? Visibility.Visible : Visibility.Collapsed;
+        if (!itAllowed)
+        {
+            CancelItChecks();
+            ItTab.Visibility = Visibility.Collapsed;
+            ItBridgeAddress.Clear();
+            ItBridgeUser.Clear();
+            ItBridgePassword.Clear();
+            ItBridgeStatus.Text = "";
+            ItDiagnostics.Text = "";
+        }
 
         AdminRoleAndPasswordsSection.Visibility = isAdmin ? Visibility.Visible : Visibility.Collapsed;
         var superAdminVisibility = Core.Services.AppSessions.IsSuperAdmin(role) ? Visibility.Visible : Visibility.Collapsed;

@@ -383,7 +383,10 @@ public partial class ConfigService
     /// конфиг, который в этом ключе как раз и должен побеждать.</summary>
     public void MarkEditedHere(IEnumerable<string> keys) => _db.MarkSettingsEditedLocally(keys, DateTime.Now);
 
-    public string RootPath() => Get("root_path");
+    public FileShareDataSource SharedDataSource() => new(Get("root_path"));
+
+    // Старые потребители продолжают получать тот же путь; выбор источника теперь имеет своё имя.
+    public string RootPath() => SharedDataSource().RootPath;
     public void SetRootPath(string path) => Set("root_path", path);
 
     public string SecondDiskPath() => Get("second_disk_path");

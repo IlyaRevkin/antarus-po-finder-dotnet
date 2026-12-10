@@ -71,7 +71,7 @@ public static class RolesConfig
         ["naladchik"] = ["search", "inspection", "newversions", "params", "settings", "network", "tickets", "mobile"],
         ["programmer"] = ["search", "upload", "params", "settings", "network", "hosting", "tickets", "fwbugs"],
         ["administrator"] = ["search", "inspection", "newversions", "upload", "params", "settings", "network", "hosting", "tickets", "fwbugs", "mobile"],
-        ["superadmin"] = ["search", "inspection", "newversions", "upload", "params", "settings", "network", "hosting", "tickets", "fwbugs", "mobile"],
+        ["superadmin"] = ["search", "inspection", "newversions", "upload", "params", "settings", "network", "hosting", "tickets", "fwbugs", "mobile", "it"],
     };
 
     public static readonly (string RoleId, string Label)[] Roles =
@@ -89,6 +89,9 @@ public static class RolesConfig
     /// Остальное управление пользователями администратору по-прежнему доступно.</summary>
     public static bool CanManageUser(string? actorRole, string userRole) =>
         Core.Services.AppSessions.IsSuperAdmin(actorRole);
+
+    public static bool CanAccessIt(string? role) => Core.Services.ItSettingsService.CanAccess(role) &&
+        role is not null && RoleAccess.TryGetValue(role, out var pages) && pages.Contains("it");
 
     public static bool CanAssignUserRole(string? actorRole, string currentRole, string newRole) =>
         CanManageUser(actorRole, currentRole) && CanManageUser(actorRole, newRole);
