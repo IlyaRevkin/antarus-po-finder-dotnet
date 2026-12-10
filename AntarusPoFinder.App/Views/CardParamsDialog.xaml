@@ -1,7 +1,7 @@
 ﻿<Window x:Class="AntarusPoFinder.App.Views.CardParamsDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Icon="/Assets/icon.ico"
+        Icon="pack://application:,,,/AntarusPoFinder.App;component/Assets/icon.ico"
         Title="Параметры" Width="560" Height="440" MinWidth="420" MinHeight="300"
         Background="{DynamicResource BgBrush}"
         WindowStartupLocation="CenterOwner">

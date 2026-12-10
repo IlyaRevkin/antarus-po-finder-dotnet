@@ -594,6 +594,96 @@ public class ViewsRenderTests
         });
     }
 
+    [Fact]
+    public void SearchCard_HpStandaloneTable_ShowsParamsButton() =>
+        CheckSearchParamsButton("ПЖ", "ХП", standalone: true, legacyFile: false);
+
+    [Fact]
+    public void SearchCard_PpStandaloneTable_ShowsParamsButton() =>
+        CheckSearchParamsButton("ПЖ", "ПП", standalone: true, legacyFile: false);
+
+    [Fact]
+    public void SearchCard_PpLegacyFile_ShowsParamsButton() =>
+        CheckSearchParamsButton("ПЖ", "ПП", standalone: false, legacyFile: true);
+
+    [Fact]
+    public void SearchCard_PpWithoutParams_HidesParamsButton() =>
+        CheckSearchParamsButton("ПЖ", "ПП", standalone: false, legacyFile: false);
+
+    private static void CheckSearchParamsButton(string groupName, string subtypeName, bool standalone, bool legacyFile)
+    {
+        Ui.Run(() =>
+        {
+            using var file = new TestHelpers.TempDb();
+            using var root = new TestHelpers.TempRoot();
+            using var db = new Core.Data.Database(file.Path);
+            var cfg = new ConfigService(db);
+            cfg.SetRootPath(root.Path);
+            var services = new AppServices(db, cfg, new HierarchyService(db));
+            var group = db.GetAllEquipmentGroups().Single(g => g.Name == groupName);
+            // ПП бывает в существующих каталогах, но в новом справочнике по умолчанию его нет.
+            if (!db.GetSubtypesForGroup(group.Id!.Value).Any(s => s.Name == subtypeName))
+                db.UpsertEquipmentSubtype(new EquipmentSubType
+                {
+                    GroupId = group.Id.Value, Name = subtypeName, FolderName = groupName + "-" + subtypeName,
+                    Prefix = 91, SortOrder = 900,
+                });
+            var subtype = db.GetSubtypesForGroup(group.Id.Value).Single(s => s.Name == subtypeName);
+            var subtypeId = subtype.Id!.Value;
+            int? tableId = standalone ? db.AddParamTable(new ParamTable
+            {
+                Name = "Проверка карточки", SubtypeIds = subtypeId.ToString(),
+            }) : null;
+            if (legacyFile) db.AddParamFile(new ParamFile
+            {
+                SubtypeId = subtypeId, Filename = "Настройки.par", DiskPath = root.Path,
+            });
+
+            // Два разных контроллера и номера версии одного шкафа получают одну доступность.
+            var modifications = db.GetAllModifications().DistinctBy(m => m.ControllerId).Take(2).ToList();
+            Assert.Equal(2, modifications.Count);
+            for (var index = 0; index < modifications.Count; index++)
+            {
+                var modification = modifications[index];
+                db.AddFwVersion(new FwVersionRecord
+                {
+                    SubtypeId = subtypeId, ControllerId = modification.ControllerId,
+                    EqPrefix = group.Prefix, SubPrefix = subtype.Prefix, HwVersion = modification.HwVersion,
+                    SwVersion = index + 1, DtStr = "20260101_0000",
+                    VersionRaw = $"3.0.0005.{index + 1:D4}.20260101_0000",
+                    Filename = "fw.psl", Tags = "cardparamsregression",
+                });
+            }
+            var view = new SearchView(services, new SilentHost());
+            var search = typeof(SearchView).GetMethod("PerformFirmwareSearch",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            search.Invoke(view, new object[] { "cardparamsregression" });
+            var results = (Panel)view.FindName("ResultsPanel");
+            var cards = results.Children.OfType<FirmwareCard>().ToList();
+            Assert.Equal(2, cards.Count);
+            foreach (var card in cards)
+            {
+                var actions = (Panel)card.FindName("ActionsPanel");
+                Assert.Equal(standalone || legacyFile,
+                    actions.Children.OfType<Button>().Any(b => Equals(b.Content, "Параметры")));
+            }
+
+            // Тот же подтип открывается штатным окном списка и затем окном самой таблицы.
+            var dialog = new CardParamsDialog(services, new SilentHost(), subtypeId, subtypeName);
+            var list = (ListBox)dialog.FindName("FilesList");
+            Assert.Equal(standalone || legacyFile ? 1 : 0, list.Items.Count);
+            dialog.Close();
+            if (tableId is int id)
+            {
+                var window = new ParamTableWindow(services, new SilentHost(), "", "", "", id,
+                    forSubtypeId: subtypeId);
+                var documents = (ComboBox)window.FindName("DocumentCombo");
+                Assert.Equal(id, Assert.IsType<ParamTable>(documents.SelectedItem).Id);
+                window.Close();
+            }
+        });
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

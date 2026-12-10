@@ -2,16 +2,14 @@ using System;
 using System.Linq;
 using AntarusPoFinder.Core.Data;
 using AntarusPoFinder.Core.Domain;
+using AntarusPoFinder.Core.Services;
 using AntarusPoFinder.Tests.TestHelpers;
 using Xunit;
 
 namespace AntarusPoFinder.Tests;
 
-/// <summary>Два запроса, которыми выдача поиска отвечает на «показывать ли кнопку „Параметры“» и
-/// «сколько у версии доп. материалов», — по одному на всю выдачу вместо запроса на каждую карточку
-/// (см. SearchView.BuildCard). Проверяется, что ответ РОВНО тот же, каким его давали прежние
-/// поштучные вызовы GetParamFiles(subtypeId).Count > 0 и CountFwAttachments: иначе экономия
-/// оборачивается пропавшей кнопкой или лишним значком на карточке.</summary>
+/// <summary>Общие данные для карточек загружаются на всю выдачу. Параметры отбираются снимком
+/// SubtypeParams по тем же правилам, что в окне; вложения считаются одним запросом.</summary>
 public class SearchCardBatchedLookupsTests : IDisposable
 {
     private readonly TempDb _file = new();
@@ -59,7 +57,7 @@ public class SearchCardBatchedLookupsTests : IDisposable
         });
 
     [Fact]
-    public void SubtypeIdsWithParamFiles_MatchesThePerCardQuery_ForEverySubtype()
+    public void ParamsSnapshot_MatchesWindow_ForEverySubtype()
     {
         var subtypes = _db.GetAllEquipmentSubtypes().Where(s => s.Id is not null).ToList();
         Assert.True(subtypes.Count >= 3, "в справочнике по умолчанию должно быть несколько подтипов");
@@ -67,15 +65,16 @@ public class SearchCardBatchedLookupsTests : IDisposable
         AddParams(subtypes[0].Id!.Value);
         AddParams(subtypes[1].Id!.Value);
         AddParams(subtypes[1].Id!.Value); // второй файл того же подтипа не должен ничего менять
+        _db.AddParamTable(new ParamTable { Name = "Отдельная", SubtypeIds = subtypes[2].Id!.Value.ToString() });
 
-        var batched = _db.GetSubtypeIdsWithParamFiles();
+        var batched = SubtypeParams.Load(_db);
 
         foreach (var subtype in subtypes)
         {
-            var perCard = _db.GetParamFiles(subtypeId: subtype.Id!.Value).Count > 0;
-            Assert.Equal(perCard, batched.Contains(subtype.Id!.Value));
+            var window = SubtypeParams.For(_db, subtype.Id);
+            Assert.Equal(window.Empty, batched.For(subtype.Id).Empty);
         }
-        Assert.Equal(2, batched.Count);
+        Assert.Equal(3, subtypes.Count(s => !batched.For(s.Id).Empty));
     }
 
     /// <summary>Архивный файл параметров кнопку не включает — прежний запрос его тоже отсекал
@@ -88,7 +87,7 @@ public class SearchCardBatchedLookupsTests : IDisposable
         AddParams(subtype.Id!.Value, archived: true);
 
         Assert.False(_db.GetParamFiles(subtypeId: subtype.Id!.Value).Count > 0);
-        Assert.DoesNotContain(subtype.Id!.Value, _db.GetSubtypeIdsWithParamFiles());
+        Assert.True(SubtypeParams.Load(_db).For(subtype.Id).Empty);
     }
 
     [Fact]

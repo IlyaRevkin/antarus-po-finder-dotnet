@@ -42,35 +42,52 @@ public static class SubtypeParams
 
     public static Found For(Database db, int? subtypeId)
     {
-        if (subtypeId is not int id)
-            return new Found(Array.Empty<ParamFile>(), Array.Empty<ParamTable>());
+        return subtypeId is null ? Snapshot.Empty : Load(db).For(subtypeId);
+    }
 
-        var files = db.GetParamFiles(subtypeId: id);
+    /// <summary>Один снимок живых файлов и таблиц на всю выдачу поиска. Окно и карточка используют
+    /// один отбор; число запросов не зависит от числа карточек.</summary>
+    public static Snapshot Load(Database db) => new(db.GetParamFiles(), db.GetParamTables());
 
-        // Ключ таблицы при файле — сам файл (папка + имя), а не строка param_files: у одного файла
-        // этих строк столько, сколько у него подтипов. Поэтому идём от найденных файлов к их
-        // таблицам и схлопываем по Id — иначе одна таблица пришла бы несколько раз.
-        var tables = new List<ParamTable>();
-        var seen = new HashSet<int>();
-        foreach (var file in files)
+    public sealed class Snapshot
+    {
+        internal static readonly Found Empty = new(Array.Empty<ParamFile>(), Array.Empty<ParamTable>());
+        private readonly ILookup<int?, ParamFile> _files;
+        private readonly ILookup<(string, string), ParamTable> _fileTables;
+        private readonly ILookup<int, ParamTable> _standaloneTables;
+
+        internal Snapshot(IEnumerable<ParamFile> files, IEnumerable<ParamTable> tables)
         {
-            if (string.IsNullOrWhiteSpace(file.DiskPath) || string.IsNullOrWhiteSpace(file.Filename)) continue;
-            foreach (var table in db.GetParamTablesForFile(file.DiskPath, file.Filename))
-                if (table.Id is int tableId && seen.Add(tableId))
-                    tables.Add(table);
+            _files = files.ToLookup(f => f.SubtypeId);
+            _fileTables = tables.OrderBy(t => t.Id)
+                .ToLookup(t => (Database.FileKey(t.DiskPath), Database.FileKey(t.Filename)));
+            _standaloneTables = tables
+                .Where(t => string.IsNullOrWhiteSpace(t.DiskPath) && string.IsNullOrWhiteSpace(t.Filename))
+                .SelectMany(t => ParamTableBinding.ParseIds(t.SubtypeIds).Select(id => (Id: id, Table: t)))
+                .ToLookup(t => t.Id, t => t.Table);
         }
 
-        // Свободные таблицы: у них файла нет, и привязка живёт своим полем документа.
-        foreach (var table in db.GetParamTables())
+        public Found For(int? subtypeId)
         {
-            if (table.Id is not int tableId || seen.Contains(tableId)) continue;
-            if (!string.IsNullOrWhiteSpace(table.DiskPath) || !string.IsNullOrWhiteSpace(table.Filename)) continue;
-            if (!ParamTableBinding.ParseIds(table.SubtypeIds).Contains(id)) continue;
-            seen.Add(tableId);
-            tables.Add(table);
-        }
+            if (subtypeId is not int id) return Empty;
+            var files = _files[id].ToList();
+            var tables = new List<ParamTable>();
+            var seen = new HashSet<int>();
 
-        return new Found(files, tables);
+            // Привязка таблицы при файле выводится из живых записей файла, а не из subtype_ids.
+            // Ключ совпадает с GetParamTablesForFile, включая свёртку регистра кириллицы.
+            foreach (var file in files)
+            {
+                if (string.IsNullOrWhiteSpace(file.DiskPath) || string.IsNullOrWhiteSpace(file.Filename)) continue;
+                foreach (var table in _fileTables[(Database.FileKey(file.DiskPath), Database.FileKey(file.Filename))])
+                    if (table.Id is int tableId && seen.Add(tableId)) tables.Add(table);
+            }
+
+            foreach (var table in _standaloneTables[id])
+                if (table.Id is int tableId && seen.Add(tableId)) tables.Add(table);
+
+            return new Found(files, tables);
+        }
     }
 
     /// <summary>Привязать таблицу к подтипу шкафа, не трогая уже записанные. Нужно там, где таблицу

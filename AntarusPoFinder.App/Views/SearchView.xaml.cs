@@ -766,11 +766,9 @@ public partial class SearchView : UserControl
         // покажет «правки этой прошивки ещё не на диске» (см. FirmwareCardFlags.TagsPending). Читаем
         // один раз на всю выдачу; на не-администраторских машинах набор обычно пуст (правят только они).
         var pendingSubjects = _services.Db.GetPendingSubjectKeys();
-        // Признаки «есть параметры» и «сколько доп. материалов» — тоже один запрос на всю выдачу, а не
-        // по запросу на карточку. Раньше каждая карточка звала GetParamFiles(subtypeId) (SELECT с двумя
-        // JOIN'ами и разбором всех строк ради Count > 0) и CountFwAttachments — на широком запросе это
-        // десятки запросов подряд на потоке интерфейса ровно в тот момент, когда человек ждёт выдачу.
-        var subtypesWithParams = _services.Db.GetSubtypeIdsWithParamFiles();
+        // Параметры отбираются так же, как в CardParamsDialog: и файлы, и отдельные таблицы.
+        // Снимок читается один раз на выдачу, без запросов на каждую карточку.
+        var subtypeParams = SubtypeParams.Load(_services.Db);
         var attachmentCounts = _services.Db.GetFwAttachmentCounts();
         // Режим подключения и подсказка о нём одинаковы для всех карточек — читаются из настроек
         // (а это тоже запросы в SQLite) один раз, а не по три на карточку.
@@ -792,7 +790,6 @@ public partial class SearchView : UserControl
 
         (FirmwareCard Card, HierarchyResult Result, FirmwareCardFlags Flags) BuildCard(HierarchyResult result)
         {
-            var subtypeName = _subtypesById.TryGetValue(result.SubtypeId, out var sub) ? sub.Name : "";
             // Только дешёвые признаки: локальный кэш (свой диск) и запрос в SQLite. Всё, что требует
             // обхода папки версии — она обычно на сетевом диске — считается потом, в фоне
             // (ScanDiskFlagsAsync): раньше это делалось прямо здесь, синхронно, на КАЖДЫЙ результат,
@@ -802,7 +799,7 @@ public partial class SearchView : UserControl
             {
                 HasLocal = HasLocal(result),
                 HasAnyLocal = HasAnyLocal(result),
-                HasParams = subtypeName != "ПП" && subtypesWithParams.Contains(result.SubtypeId),
+                HasParams = !subtypeParams.For(result.SubtypeId).Empty,
                 // Доп. материалы — записи в БД, а не файлы «где-то рядом»: считаются заранее, одним
                 // запросом на выдачу, и не ждут фонового обхода папки версии.
                 ExtraFilesCount = attachmentCounts.GetValueOrDefault(result.FwVersionId),
