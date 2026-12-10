@@ -69,10 +69,11 @@ public class FirmwareUploadRequest
     /// (OpcFields.SwVersionChoiceApplies).</summary>
     public string SwCodeOverride { get; set; } = "";
 
-    /// <summary>Исходное название прошивки, вписанное человеком в форме загрузки. Пусто — берём имя
-    /// файла или папки (см. ChosenSourceName): поле подставляется само, и обязательность его не про
-    /// «набери руками», а про «не оставляй пустым, когда имени взять неоткуда».</summary>
-    public string SourceNameOverride { get; set; } = "";
+    /// <summary>Исходное название прошивки из формы загрузки: пустую строку или пробелы отклоняем.
+    /// null — поле не запрашивалось (например, при переносе старого диска), тогда берём имя файла
+    /// или папки. Форма уже подставляет имя сама; если человек его стёр, восстанавливать его молча
+    /// нельзя — так обязательное поле принимало бы пустой ответ.</summary>
+    public string? SourceNameOverride { get; set; }
 
     /// <summary>"Не увеличивать версию ПО (sw)" checkbox — вместо обычного MAX+1 новая загрузка для
     /// того же (подтип, контроллер, hw) берёт ТОТ ЖЕ sw_version, что и текущая последняя активная
@@ -418,13 +419,11 @@ public static class FirmwareUploadService
     /// У папки-проекта берётся имя ГЛАВНОГО файла, если оператор его указал, и имя самой папки, если
     /// нет: в обоих случаях это та строка, по которой сборку узнаёт её автор, а «имя папки» у проекта
     /// из SMLogix как раз и есть название прошивки.</summary>
-    /// <summary>Исходное название: то, что человек вписал в форму, а если не вписал — то, что видно
-    /// из самого файла. Своя строка выигрывает всегда: наладчик знает, как сборка называлась у
-    /// программиста, а файл к нему приезжает уже с любым именем.</summary>
     private static string ChosenSourceName(FirmwareUploadRequest request, FirmwareUploadPlan plan)
     {
-        var typed = (request.SourceNameOverride ?? "").Trim();
-        return typed.Length > 0 ? typed : SourceDisplayName(request, plan);
+        // Своя строка выигрывает: наладчик знает название у программиста, а файл мог приехать уже
+        // переименованным. Пустую строку форма не пропускает через Prepare; null оставлен импорту.
+        return request.SourceNameOverride?.Trim() ?? SourceDisplayName(request, plan);
     }
 
     private static string SourceDisplayName(FirmwareUploadRequest request, FirmwareUploadPlan plan)
@@ -452,8 +451,8 @@ public static class FirmwareUploadService
     /// То есть кладёт файл один человек, а отвечает за него другой, и без имени, под которым сборку
     /// знает её автор, концов потом не найти: на диск файл ложится переименованным в номер версии.
     ///
-    /// Поле подставляется само из имени файла или папки — обязательность здесь не про «набери
-    /// руками», а про «не оставляй пустым, если имени взять неоткуда».</summary>
+    /// Форма подставляет имя файла или папки, поэтому набирать его вручную не обязательно.
+    /// Но стёртое человеком значение нужно отклонить: иначе заголовок со звёздочкой врёт.</summary>
     public static bool SourceNameRequired => true;
 
     /// <summary>Текст отказа вынесен константой: форма загрузки по нему ставит курсор в нужное поле,
@@ -484,15 +483,13 @@ public static class FirmwareUploadService
         if (string.IsNullOrEmpty(desc))
             return (null, FirmwareUploadResult.ValidationFailure("Укажите описание изменений в этой версии."));
 
-        // Исходное название: пусто только тогда, когда и из имени файла взять нечего — например,
-        // принесли папку без имени или путь обрезан. Отказ здесь дешевле, чем запись, по которой
-        // потом не найти, что это за сборка (см. SourceNameRequired).
-        // План здесь ещё не построен, поэтому смотрим на то, что известно: вписанное человеком имя
-        // и имя принесённого файла или папки. Этого достаточно — ровно из них ChosenSourceName
-        // позже и выбирает.
+        // Явно пустой ответ формы нельзя подменять именем файла: он мог приехать переименованным,
+        // а здесь спрашивают название у программиста. null означает автоматический перенос без
+        // этого поля — для него сохраняем прежний выбор имени из источника.
         if (SourceNameRequired
-            && string.IsNullOrWhiteSpace(request.SourceNameOverride)
-            && string.IsNullOrWhiteSpace(Path.GetFileName((request.SourcePath ?? "").TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))))
+            && (request.SourceNameOverride is not null
+                ? string.IsNullOrWhiteSpace(request.SourceNameOverride)
+                : string.IsNullOrWhiteSpace(Path.GetFileName(request.SourcePath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)))))
             return (null, FirmwareUploadResult.ValidationFailure(SourceNameMissingError));
 
         // Одна галочка «ОПЦ» — два поля, хотя бы одно обязательно (см. OpcFields).

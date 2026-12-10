@@ -781,6 +781,54 @@ public class FirmwareUploadServiceTests : IDisposable
         finally { File.Delete(src); }
     }
 
+    [Theory]
+    [InlineData("", false)]
+    [InlineData(" \t ", false)]
+    [InlineData("", true)]
+    [InlineData(" \t ", true)]
+    public void Upload_ExplicitlyEmptySourceName_RejectsBeforeWriting(string sourceName, bool folder)
+    {
+        var (group, subtype, mod) = SeedTgrSmh5();
+        using var sourceRoot = new TempRoot();
+        var src = folder ? sourceRoot.Path : WriteTempFile(".psl");
+        try
+        {
+            var request = BaseRequest(src, group, subtype, mod);
+            request.SourceNameOverride = sourceName;
+            var filesBefore = Directory.GetFiles(Root, "*", SearchOption.AllDirectories).Order().ToArray();
+
+            // Форма всегда передаёт текст поля. Если человек стёр подставленное имя, нельзя
+            // молча вернуть его из пути: тогда звёздочка обязательного поля ничего не означает.
+            var result = FirmwareUploadService.Upload(_db, _hierarchy, request);
+
+            Assert.Equal(FirmwareUploadOutcome.ValidationFailed, result.Outcome);
+            Assert.Equal(FirmwareUploadService.SourceNameMissingError, Assert.Single(result.Errors));
+            Assert.Empty(_db.GetAllFwVersionsWithNames());
+            Assert.Equal(filesBefore, Directory.GetFiles(Root, "*", SearchOption.AllDirectories).Order().ToArray());
+        }
+        finally { if (!folder) File.Delete(src); }
+    }
+
+    [Fact]
+    public void Upload_SourceNameFromProgrammer_WinsOverFileNameAndIsTrimmed()
+    {
+        var (group, subtype, mod) = SeedTgrSmh5();
+        var src = WriteTempFile(".psl");
+        try
+        {
+            var request = BaseRequest(src, group, subtype, mod);
+            request.SourceNameOverride = "  НГР_КПЧ_v12 от программиста.psl  ";
+
+            var result = FirmwareUploadService.Upload(_db, _hierarchy, request);
+
+            Assert.Equal(FirmwareUploadOutcome.Success, result.Outcome);
+            var stored = _db.GetFwVersionById(result.FwVersionId)!;
+            Assert.Equal("НГР_КПЧ_v12 от программиста.psl", stored.SourceName);
+            Assert.NotEqual(stored.SourceName, stored.Filename);
+        }
+        finally { File.Delete(src); }
+    }
+
     [Fact]
     public void Upload_NoLaunchTypes_ReturnsValidationFailed()
     {
