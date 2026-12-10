@@ -9,6 +9,20 @@
          can reach "outward" at runtime. Styles.xaml needs this at parse time, so it must own it. -->
     <conv:DisplayMemberPathConverter x:Key="DisplayMemberPathConverter"/>
 
+    <!-- Плитка покрывает полосу любой ширины. Прежняя цепочка шевронов выглядела как стрелки
+         навигации и заканчивалась после 320 пикселей; наклонные штрихи показывают только течение. -->
+    <DrawingBrush x:Key="FlowWaterBrush" TileMode="Tile" Stretch="None"
+                  Viewport="0,0,16,12" ViewportUnits="Absolute"
+                  Viewbox="0,0,16,12" ViewboxUnits="Absolute">
+        <DrawingBrush.Drawing>
+            <GeometryDrawing Geometry="M0,12 L8,0 M16,12 L24,0">
+                <GeometryDrawing.Pen>
+                    <Pen Brush="{DynamicResource TextOnAccentBrush}" Thickness="1.8"/>
+                </GeometryDrawing.Pen>
+            </GeometryDrawing>
+        </DrawingBrush.Drawing>
+    </DrawingBrush>
+
     <Style TargetType="Window">
         <Setter Property="Background" Value="{DynamicResource BgBrush}"/>
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
@@ -1526,58 +1540,34 @@
                                     </Rectangle.Fill>
                                 </Rectangle>
 
-                                <!-- Вода: заливка цветом мотива с лёгким переходом сверху вниз.
-                                     Плоский прямоугольник читался как полоска краски, а не как
-                                     жидкость в трубе. Прозрачность градиента одинаковая по всей
-                                     высоте — меняется только светлота. -->
+                                <!-- Вода: заливка цветом мотива и лёгкий блик. Цвет блика берём из
+                                     темы, чтобы он оставался согласованным с контрастом акцента. -->
                                 <!-- Заливка НЕПРОЗРАЧНАЯ: сквозь неё не должно просвечивать пламя,
                                      лежащее ниже. Именно на непрозрачности и держится «вода гасит
                                      огонь»: впереди воды пламя видно, позади — нет. -->
                                 <Rectangle x:Name="PART_Indicator" Fill="{TemplateBinding Foreground}"
                                            HorizontalAlignment="Left"/>
                                 <Rectangle x:Name="Gloss" HorizontalAlignment="Left" IsHitTestVisible="False"
-                                           Width="{Binding ActualWidth, ElementName=PART_Indicator}">
-                                    <Rectangle.Fill>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                            <GradientStop Offset="0" Color="#38FFFFFF"/>
-                                            <GradientStop Offset="0.45" Color="#00FFFFFF"/>
-                                            <GradientStop Offset="1" Color="#22000000"/>
-                                        </LinearGradientBrush>
-                                    </Rectangle.Fill>
-                                </Rectangle>
+                                           Width="{Binding ActualWidth, ElementName=PART_Indicator}"
+                                           Fill="{DynamicResource TextOnAccentBrush}" Opacity="0.08"/>
 
+                                <!-- Поток существует только внутри заполненной части: движение по
+                                     пустой трубе иначе обещает прогресс, которого ещё нет. -->
                                 <Border x:Name="JetsClip" HorizontalAlignment="Left" ClipToBounds="True"
-                                        Width="{Binding ActualWidth, ElementName=PART_Track}">
-                                <Canvas x:Name="Jets" IsHitTestVisible="False" ClipToBounds="True"
-                                        Height="12" VerticalAlignment="Center" HorizontalAlignment="Left">
-                                    <Canvas.RenderTransform>
+                                        Width="{Binding ActualWidth, ElementName=PART_Indicator}">
+                                <Rectangle x:Name="Jets" IsHitTestVisible="False" Opacity="0.5"
+                                           Fill="{DynamicResource FlowWaterBrush}"
+                                           Height="12" Margin="-16,0,-16,0" VerticalAlignment="Center">
+                                    <Rectangle.RenderTransform>
                                         <TranslateTransform X="0"/>
-                                    </Canvas.RenderTransform>
-                                    <!-- БЕЛЫЕ, а не цветом мотива: цветом они совпадали с заливкой и были видны только
-                                         на пустой части трубы — то есть поток показывался ровно там, где воды ещё нет.
-                                         Белые читаются внутри воды и почти не видны на светлом пустом участке, что и
-                                         правильно: течёт — там, где налито. -->
-                                    <Path Stroke="#FFFFFF" StrokeThickness="1.8" Opacity="0.5" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                          Data="M1,2 L5,6 L1,10 M17,2 L21,6 L17,10 M33,2 L37,6 L33,10 M49,2 L53,6 L49,10 M65,2 L69,6 L65,10 M81,2 L85,6 L81,10 M97,2 L101,6 L97,10 M113,2 L117,6 L113,10 M129,2 L133,6 L129,10 M145,2 L149,6 L145,10 M161,2 L165,6 L161,10 M177,2 L181,6 L177,10 M193,2 L197,6 L193,10 M209,2 L213,6 L209,10 M225,2 L229,6 L225,10 M241,2 L245,6 L241,10 M257,2 L261,6 L257,10 M273,2 L277,6 L273,10 M289,2 L293,6 L289,10 M305,2 L309,6 L305,10"/>
-                                </Canvas>
+                                    </Rectangle.RenderTransform>
+                                </Rectangle>
                                 </Border>
                             </Grid>
                         </Border>
                     </Grid>
 
                     <ControlTemplate.Triggers>
-                        <!-- Явные периоды сохраняют прежний ритм воды: раньше длительность
-                             общих циклов задавалась в том числе движением значка. -->
-                        <EventTrigger RoutedEvent="FrameworkElement.Loaded">
-                            <BeginStoryboard x:Name="FlowRunLoaded">
-                                <Storyboard Duration="0:0:1.1" RepeatBehavior="Forever">
-                                    <DoubleAnimation Storyboard.TargetName="Jets"
-                                                     Storyboard.TargetProperty="RenderTransform.X"
-                                                     From="-16" To="0" Duration="0:0:0.75"/>
-                                </Storyboard>
-                            </BeginStoryboard>
-                        </EventTrigger>
-
                         <!-- Движение значка не зависит от сторибоардов воды: после смены Tag
                              корпус продолжает пульсировать без пересоздания шаблона. -->
                         <Trigger Property="IsVisible" Value="True">
@@ -1596,9 +1586,10 @@
                                     </Storyboard>
                                 </BeginStoryboard>
                                 <BeginStoryboard x:Name="FlowRun">
-                                    <Storyboard Duration="0:0:1.8" RepeatBehavior="Forever">
-                                        <!-- Шаг струй — 12 пикселей: ровно период рисунка, поэтому
-                                             на стыке цикла вода не дёргается. -->
+                                    <Storyboard RepeatBehavior="Forever">
+                                        <!-- Шаг струй — 16 пикселей, как у плитки. Один цикл на
+                                             видимость: второй запуск от Loaded перебивал анимацию
+                                             и добавлял паузу в конце несовпадающих периодов. -->
                                         <DoubleAnimation Storyboard.TargetName="Jets"
                                                          Storyboard.TargetProperty="RenderTransform.X"
                                                          From="-16" To="0" Duration="0:0:0.75"/>
@@ -1608,18 +1599,15 @@
                             <Trigger.ExitActions>
                                 <StopStoryboard BeginStoryboardName="GlyphRun"/>
                                 <StopStoryboard BeginStoryboardName="FlowRun"/>
-                                <StopStoryboard BeginStoryboardName="FlowRunLoaded"/>
                             </Trigger.ExitActions>
                         </Trigger>
 
-                        <!-- КНС: ручной насос. Вода идёт ТОЛЧКАМИ — в такт рычагу, а не ровной
-                             струёй: именно это отличает «качают» от «течёт само». -->
+                        <!-- КНС: ручной насос. Рычаг качается отдельно от потока: AutoReverse
+                             для всей сцены раньше разворачивал воду назад каждые полцикла. -->
                         <Trigger Property="Tag" Value="hand">
                             <Setter TargetName="WheelAssembly" Property="Visibility" Value="Collapsed"/>
                             <Setter TargetName="HandPump" Property="Visibility" Value="Visible"/>
                             <Trigger.EnterActions>
-                                <StopStoryboard BeginStoryboardName="FlowRun"/>
-                                <StopStoryboard BeginStoryboardName="FlowRunLoaded"/>
                                 <BeginStoryboard x:Name="HandRun">
                                     <Storyboard Duration="0:0:1.3" RepeatBehavior="Forever" AutoReverse="True">
                                         <DoubleAnimation Storyboard.TargetName="GlyphScale"
@@ -1628,9 +1616,6 @@
                                         <DoubleAnimation Storyboard.TargetName="LeverRotate"
                                                          Storyboard.TargetProperty="Angle"
                                                          From="-22" To="22" Duration="0:0:0.9"/>
-                                        <DoubleAnimation Storyboard.TargetName="Jets"
-                                                         Storyboard.TargetProperty="RenderTransform.X"
-                                                         From="-16" To="0" Duration="0:0:0.9"/>
                                     </Storyboard>
                                 </BeginStoryboard>
                             </Trigger.EnterActions>
@@ -1687,8 +1672,6 @@
                                  КАРТОЧКЕ, а не тут. -->
                             <Setter TargetName="Glyph" Property="Data" Value="{DynamicResource Icon.HydrantSymbol}"/>
                             <Trigger.EnterActions>
-                                <StopStoryboard BeginStoryboardName="FlowRun"/>
-                                <StopStoryboard BeginStoryboardName="FlowRunLoaded"/>
                                 <BeginStoryboard x:Name="FireRun">
                                     <Storyboard Duration="0:0:1.3" RepeatBehavior="Forever">
                                         <DoubleAnimation Storyboard.TargetName="GlyphScale"
@@ -1697,9 +1680,6 @@
                                         <DoubleAnimation Storyboard.TargetName="Fire"
                                                          Storyboard.TargetProperty="Opacity"
                                                          From="0.65" To="1" Duration="0:0:0.35" AutoReverse="True"/>
-                                        <DoubleAnimation Storyboard.TargetName="Jets"
-                                                         Storyboard.TargetProperty="RenderTransform.X"
-                                                         From="-16" To="0" Duration="0:0:0.5"/>
                                     </Storyboard>
                                 </BeginStoryboard>
                             </Trigger.EnterActions>

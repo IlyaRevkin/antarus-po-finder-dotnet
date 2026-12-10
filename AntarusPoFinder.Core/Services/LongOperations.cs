@@ -266,6 +266,7 @@ public sealed class LongOperationRegistry
 {
     private readonly object _gate = new();
     private readonly List<LongOperation> _active = new();
+    private bool _restarting;
 
     /// <summary>Список изменился: что-то началось или закончилось. Нужен страницам, чтобы
     /// перерисовать доступность кнопок над занятой версией.</summary>
@@ -296,6 +297,11 @@ public sealed class LongOperationRegistry
 
         lock (_gate)
         {
+            if (_restarting)
+            {
+                refusal = "Программа перезапускается для установки обновления. Дождитесь нового запуска.";
+                return false;
+            }
             if (LongOperationRules.Refusal(candidate, _active) is { } reason)
             {
                 refusal = reason;
@@ -317,7 +323,39 @@ public sealed class LongOperationRegistry
     /// <summary>Почему сейчас нельзя перезапускать программу (обновление). null — можно.</summary>
     public string? RestartBlockReason()
     {
-        lock (_gate) return LongOperationRules.RestartBlockReason(_active);
+        lock (_gate) return RestartBlockReasonLocked();
+    }
+
+    private string? RestartBlockReasonLocked() => _restarting
+        ? "уже выполняется перезапуск для установки обновления"
+        : LongOperationRules.RestartBlockReason(_active);
+
+    /// <summary>Проверка и запрет новых операций атомарны: заливка могла начаться, пока скачивался
+    /// релиз. Право держится до передачи управления перезапуску; при ошибке установка отпускает его.</summary>
+    internal IDisposable BeginRestart()
+    {
+        lock (_gate)
+        {
+            if (RestartBlockReasonLocked() is { } reason)
+                throw new AppRestartDeferredException(reason);
+            _restarting = true;
+            return new RestartLease(this);
+        }
+    }
+
+    private sealed class RestartLease(LongOperationRegistry owner) : IDisposable
+    {
+        private bool _disposed;
+
+        public void Dispose()
+        {
+            lock (owner._gate)
+            {
+                if (_disposed) return;
+                _disposed = true;
+                owner._restarting = false;
+            }
+        }
     }
 
     /// <summary>Почему версию сейчас нельзя трогать. null — можно.</summary>

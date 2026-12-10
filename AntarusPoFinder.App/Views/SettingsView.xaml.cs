@@ -2957,7 +2957,12 @@ public partial class SettingsView : UserControl
 
         try
         {
-            await AppUpdateService.InstallAndRestartAsync(release);
+            await AppUpdateService.InstallAndRestartAsync(release, _services.Operations);
+        }
+        catch (AppRestartDeferredException ex)
+        {
+            AppMessageBox.Show($"Сейчас {ex.Reason}. Дождитесь окончания и повторите установку.",
+                "Установка версии", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {

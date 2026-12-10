@@ -566,7 +566,10 @@ public static class AppUpdateService
     /// SHA256 — см. DownloadReleaseAsync). Для папочного источника (сетевой диск, доверенный —
     /// администратор сам туда кладёт файлы) размер файлом не проверяется вовсе, а SHA256 сверяется,
     /// только если рядом реально лежит файл &lt;exe&gt;.sha256 — см. VerifyFolderSha256IfPresent.</summary>
-    public static async Task InstallAndRestartAsync(UpdateRelease release)
+    public static Task InstallAndRestartAsync(UpdateRelease release, LongOperationRegistry operations) =>
+        AppRestartGuard.RunAsync(operations, () => PrepareReleaseAsync(release), InstallAndRestart);
+
+    private static async Task<string> PrepareReleaseAsync(UpdateRelease release)
     {
         string localPath;
         if (release.Source == UpdateSourceKind.Folder)
@@ -578,7 +581,7 @@ public static class AppUpdateService
         {
             localPath = await DownloadReleaseAsync(release);
         }
-        InstallAndRestart(localPath);
+        return localPath;
     }
 
     /// <summary>Downloads the release .exe and, if GitHub reported a size for the asset, verifies

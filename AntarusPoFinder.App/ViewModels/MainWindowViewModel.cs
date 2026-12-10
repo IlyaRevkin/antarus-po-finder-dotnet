@@ -1342,10 +1342,13 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             // — как раньше, молча и по настройке.
             if (latest.Critical)
             {
-                UpdateBannerText = $"Критическое обновление {latest.Version} — устанавливается сразу. "
-                                 + "Программа перезапустится.";
+                UpdateBannerText = $"Критическое обновление {latest.Version} — подготовка к установке. "
+                                 + "Программа перезапустится после завершения критических операций.";
                 UpdateBannerVisible = true;
-                AddNotification($"Критическое обновление {latest.Version} установлено принудительно "
+                // Установка ещё может отложиться или сорваться: история не должна сообщать об
+                // успехе заранее, особенно когда наладчик продолжает заливку на старой версии.
+                AddNotification($"Найдено критическое обновление {latest.Version}; оно будет установлено автоматически "
+                              + "после завершения критических операций "
                               + $"(источник: {result.SourceLabel}).", NotificationCategory.AppUpdates);
             }
             else if (notifyEnabled)
@@ -1410,11 +1413,21 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
     /// <summary>Обновление найдено, но ставить его сейчас нельзя — идёт операция, обрыв которой
     /// что-то испортит. Ждём её конца и ставим само (см. TryInstallDeferredUpdate).</summary>
     private bool _updateDeferred;
+    private bool _installingUpdate;
+
+    private void DeferUpdate(string busy)
+    {
+        _updateDeferred = true;
+        UpdateBannerText = $"Обновление {_pendingUpdate!.Version} отложено — {busy}. "
+                         + "Программа обновится сама, как только операция закончится.";
+        UpdateBannerVisible = true;
+        UpdateActionEnabled = true;
+    }
 
     [RelayCommand]
     private async Task InstallUpdate()
     {
-        if (_pendingUpdate is null) return;
+        if (_pendingUpdate is null || _installingUpdate) return;
 
         // ⚠️ НЕ ПЕРЕЗАПУСКАЕМ ПРОГРАММУ ПОСРЕДИ ЗАЛИВКИ В ПЛК.
         //
@@ -1428,11 +1441,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         // глядя. Поэтому обновление просто откладывается до конца операции и ставится само.
         if (_services.Operations.RestartBlockReason() is { } busy)
         {
-            _updateDeferred = true;
-            UpdateBannerText = $"Обновление {_pendingUpdate.Version} отложено — {busy}. "
-                             + "Программа обновится сама, как только операция закончится.";
-            UpdateBannerVisible = true;
-            UpdateActionEnabled = true;
+            DeferUpdate(busy);
             return;
         }
 
@@ -1442,7 +1451,13 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         UpdateBannerVisible = true;
         try
         {
-            await AppUpdateService.InstallAndRestartAsync(_pendingUpdate);
+            _installingUpdate = true;
+            await AppUpdateService.InstallAndRestartAsync(_pendingUpdate, _services.Operations);
+        }
+        catch (AppRestartDeferredException ex)
+        {
+            // Проверка до скачивания недостаточна: за время ожидания сети могли начать заливку.
+            DeferUpdate(ex.Reason);
         }
         catch (Exception ex)
         {
@@ -1454,6 +1469,10 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             // повреждён, staged-.exe заблокирован) должен всплыть в «Проверке компьютера» и позже,
             // а не только сейчас плашкой, которую человек закроет.
             AppUpdateService.LogSourceFailure($"Установка обновления не удалась: {AppUpdateService.DescribeError(ex)}");
+        }
+        finally
+        {
+            _installingUpdate = false;
         }
     }
 
