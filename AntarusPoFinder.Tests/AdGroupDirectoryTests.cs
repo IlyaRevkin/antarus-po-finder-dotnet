@@ -215,9 +215,13 @@ public class AdGroupDirectoryTests
         Assert.StartsWith("Неверный", AdGroupDirectory.DescribeError(new AuthenticationException(), "Elita"));
         Assert.StartsWith("Недостаточно прав", AdGroupDirectory.DescribeError(new UnauthorizedAccessException(), "Elita"));
         Assert.Contains("VPN", AdGroupDirectory.DescribeError(new PrincipalServerDownException(), "Elita"));
-        var unknown = AdGroupDirectory.DescribeError(new Exception("secret"), "Elita");
+        // У распознанных причин техническому тексту делать нечего: выше уже сказано, что делать.
+        Assert.DoesNotContain("Подробности", AdGroupDirectory.DescribeError(new AuthenticationException("ldap"), "Elita"));
+        // А нераспознанная причина без своей сути не диагностируется вовсе — её показываем.
+        var unknown = AdGroupDirectory.DescribeError(new Exception("загадка"), "Elita");
         Assert.Contains("Elita", unknown);
-        Assert.DoesNotContain("secret", unknown);
+        Assert.Contains("Подробности", unknown);
+        Assert.Contains("загадка", unknown);
     }
 
     [Fact]

@@ -51,8 +51,11 @@ public static class AdGroupDirectory
         {
             using var ctx = CreateContext(domain, login, password);
             using var user = FindUser(domain, ofLogin,
-                (type, identity) => UserPrincipal.FindByIdentity(ctx, type, identity));
-            if (user is null) return Failure(UserNotFound(domain, ofLogin));
+                (type, identity) => UserPrincipal.FindByIdentity(ctx, type, identity), out var lookupError);
+            if (user is null)
+                return Failure(lookupError is null
+                    ? UserNotFound(domain, ofLogin)
+                    : DescribeError(lookupError, domain));
             using var groups = user.GetGroups();
             var skipped = false;
             // Прямые группы сохраняют в том числе рассылки, а авторизационные добавляют
@@ -106,15 +109,33 @@ public static class AdGroupDirectory
         }
     }
 
-    internal static T? FindUser<T>(string domain, string login, Func<IdentityType, string, T?> find) where T : class
+    /// <summary>Перебирает варианты имени. Неудача ОДНОЙ попытки не должна прекращать перебор:
+    /// каталог отвечает отказом на неподходящий тип имени (а по отображаемому имени может
+    /// найти сразу несколько объектов), и раньше такая попытка хоронила весь запрос, хотя
+    /// следующий вариант имени нашёл бы человека. Накопленную ошибку отдаём наружу только
+    /// тогда, когда не сработал ни один вариант.</summary>
+    internal static T? FindUser<T>(string domain, string login, Func<IdentityType, string, T?> find,
+        out Exception? lastError) where T : class
     {
+        lastError = null;
         foreach (var (type, value) in UserIdentities(domain, login))
         {
-            var user = find(type, value);
-            if (user is not null) return user;
+            try
+            {
+                var user = find(type, value);
+                if (user is not null) return user;
+            }
+            catch (Exception ex) when (ex is MultipleMatchesException or ArgumentException
+                                          or PrincipalOperationException or NoMatchingPrincipalException)
+            {
+                lastError ??= ex;
+            }
         }
         return null;
     }
+
+    internal static T? FindUser<T>(string domain, string login, Func<IdentityType, string, T?> find) where T : class =>
+        FindUser(domain, login, find, out _);
 
     internal static string UserNotFound(string domain, string login)
     {
@@ -236,7 +257,20 @@ public static class AdGroupDirectory
             return $"Домен «{domain}» не ответил — проверьте сеть, VPN и имя домена.";
         // Технический текст исключения может содержать реквизиты запроса и ничего не
         // объясняет пользователю. Не выводим его вместо понятного следующего действия.
-        return $"Не удалось прочитать группы домена «{domain}». Проверьте домен, логин и доступ к сети и повторите поиск.";
+        // Для РАСПОЗНАННЫХ причин технический текст не нужен — выше уже сказано, что делать.
+        // Здесь же причина неизвестна, и без её сути ни пользователь, ни мы не сдвинемся:
+        // печатаем тип и первую строку сообщения, укоротив до читаемого размера.
+        return $"Не удалось прочитать группы домена «{domain}». Проверьте домен, логин и доступ к сети и повторите поиск. " +
+               $"Подробности: {TechnicalSummary(error)}";
+    }
+
+    internal static string TechnicalSummary(Exception error)
+    {
+        var deepest = error;
+        while (deepest.InnerException is not null) deepest = deepest.InnerException;
+        var text = (deepest.Message ?? "").Split('\n')[0].Trim();
+        if (text.Length > 200) text = text[..200] + "…";
+        return $"{deepest.GetType().Name}: {text}";
     }
 
     private static AdGroupList Failure(string message) => new(new List<AdGroupInfo>(), false, message);
