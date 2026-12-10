@@ -36,6 +36,23 @@ public partial class AdGroupPickerDialog : Window
     private async void Search_Click(object sender, RoutedEventArgs e) => await FindGroupsAsync(false);
     private async void MyGroups_Click(object sender, RoutedEventArgs e) => await FindGroupsAsync(true);
 
+    internal static string BuildStatus(AdGroupList result, bool onlyMine, string login)
+    {
+        if (result.FatalError is not null) return result.FatalError;
+        string status;
+        if (result.Truncated)
+            status = $"Достигнут предел списка: показано {result.Groups.Count} групп. Уточните поиск по имени кнопкой «Искать».";
+        else if (result.Groups.Count > 0)
+            status = $"Найдено групп: {result.Groups.Count}. Выберите группу в списке.";
+        else if (result.Warning is not null)
+            status = "Список групп получить полностью не удалось.";
+        else if (onlyMine)
+            status = $"Пользователь «{login.Trim()}» найден, но групп у него нет. Проверьте членство с администратором домена.";
+        else
+            status = "Группы не найдены. Уточните имя группы и повторите поиск.";
+        return result.Warning is null ? status : $"{status} {result.Warning}";
+    }
+
     private async Task FindGroupsAsync(bool onlyMine)
     {
         if (_busy) return;
@@ -62,10 +79,7 @@ public partial class AdGroupPickerDialog : Window
             // Отмена не прерывает синхронный LDAP-вызов, но его поздний ответ уже не меняет окно.
             if (_closed) return;
             GroupsGrid.ItemsSource = result.Groups;
-            StatusText.Text = result.FatalError ?? (result.Truncated
-                ? $"Показаны первые {result.Groups.Count} групп. Уточните поиск по имени."
-                : result.Groups.Count == 0 ? "Группы не найдены. Попробуйте другой поиск."
-                : $"Найдено групп: {result.Groups.Count}. Выберите группу в списке.");
+            StatusText.Text = BuildStatus(result, onlyMine, login);
         }
         catch (Exception ex)
         {

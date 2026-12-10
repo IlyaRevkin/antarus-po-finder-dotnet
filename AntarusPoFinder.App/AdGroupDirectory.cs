@@ -8,12 +8,15 @@ namespace AntarusPoFinder.App;
 
 public record AdGroupInfo(string Name, string? Description);
 
-public record AdGroupList(List<AdGroupInfo> Groups, bool Truncated, string? FatalError);
+public record AdGroupList(List<AdGroupInfo> Groups, bool Truncated, string? FatalError,
+    string? Warning = null);
 
 public static class AdGroupDirectory
 {
+    internal const int MaximumGroups = 5000;
+
     public static AdGroupList Search(string domain, string? login, string? password,
-        string? nameFilter, int limit = 300)
+        string? nameFilter, int limit = MaximumGroups)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
         if (string.IsNullOrWhiteSpace(domain)) return Failure("Укажите домен.");
@@ -26,11 +29,11 @@ public static class AdGroupDirectory
                 Name = string.IsNullOrWhiteSpace(filter) ? "*" : "*" + filter + "*",
             };
             using var searcher = new PrincipalSearcher(template);
-            // Ограничиваем и ответ сервера, и наш обход: большой каталог нельзя целиком
-            // загружать ради нескольких строк выбора. Одна лишняя строка выявляет усечение.
+            // Лимит показа не должен ограничивать выборку до сортировки. Дополнительная
+            // запись отличает достижение жёсткого потолка от действительно полного списка.
             var ldap = (DirectorySearcher)searcher.GetUnderlyingSearcher();
-            ldap.SizeLimit = limit == int.MaxValue ? limit : limit + 1;
-            ldap.PageSize = Math.Min(ldap.SizeLimit, 100);
+            ldap.SizeLimit = MaximumGroups + 1;
+            ldap.PageSize = 1000;
             using var results = searcher.FindAll();
             return PrepareList(ReadGroups(results), null, limit);
         }
@@ -47,10 +50,34 @@ public static class AdGroupDirectory
         try
         {
             using var ctx = CreateContext(domain, login, password);
-            using var user = UserPrincipal.FindByIdentity(ctx, UserIdentity(ofLogin));
-            if (user is null) return Failure($"Пользователь «{ofLogin.Trim()}» в домене «{domain}» не найден.");
+            using var user = FindUser(domain, ofLogin,
+                (type, identity) => UserPrincipal.FindByIdentity(ctx, type, identity));
+            if (user is null) return Failure(UserNotFound(domain, ofLogin));
             using var groups = user.GetGroups();
-            return PrepareList(ReadGroups(groups), null, 300);
+            var skipped = false;
+            // Прямые группы сохраняют в том числе рассылки, а авторизационные добавляют
+            // вложенное членство и основную группу, через которые часто выдают роли.
+            var direct = ReadGroupEntries(groups, ReadGroup, () => skipped = true).ToList();
+            // Авторизационные группы каталог отдаёт не всем и не всегда: запрос требует
+            // больше прав и чаще падает. Его отказ не должен отнимать у человека прямые
+            // группы, которые уже прочитаны, — иначе починка вложенности сломала бы
+            // работавший случай. Поэтому неудача здесь понижается до предупреждения.
+            List<AdGroupInfo> nested;
+            try
+            {
+                using var authorizationGroups = user.GetAuthorizationGroups();
+                nested = ReadGroupEntries(authorizationGroups, ReadGroup, () => skipped = true).ToList();
+            }
+            catch (Exception ex) when (ex is PrincipalOperationException or NoMatchingPrincipalException
+                                          or UnauthorizedAccessException)
+            {
+                nested = new List<AdGroupInfo>();
+                skipped = true;
+            }
+            var result = MergeGroups(direct, nested);
+            return result with { Warning = skipped
+                ? "Часть сведений о членстве каталог не отдал, список может быть неполным. Если нужной группы нет — найдите её кнопкой «Искать» по имени."
+                : null };
         }
         catch (Exception ex)
         {
@@ -63,45 +90,134 @@ public static class AdGroupDirectory
             ? new PrincipalContext(ContextType.Domain, domain.Trim())
             : new PrincipalContext(ContextType.Domain, domain.Trim(), login.Trim(), password);
 
-    // Контекст уже указывает домен. Для поиска по sAMAccountName нужен сам логин,
-    // тогда как UPN (user@domain) AccountManagement умеет разрешать целиком.
     internal static string UserIdentity(string login) => login.Trim()[(login.Trim().LastIndexOf('\\') + 1)..];
+
+    internal static IEnumerable<(IdentityType Type, string Value)> UserIdentities(string domain, string login)
+    {
+        var shortLogin = UserIdentity(login);
+        var upn = shortLogin.Contains('@') ? shortLogin : $"{shortLogin}@{domain.Trim()}";
+        // UPN может отличаться от sAMAccountName, поэтому исходное имя проверяем раньше
+        // производных вариантов, а тип задаём явно, чтобы исключить неоднозначное угадывание.
+        foreach (var value in new[] { login.Trim(), shortLogin, upn }.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            yield return (value.Contains('@') ? IdentityType.UserPrincipalName : IdentityType.SamAccountName, value);
+            yield return (value.Contains('@') ? IdentityType.SamAccountName : IdentityType.UserPrincipalName, value);
+            yield return (IdentityType.Name, value);
+        }
+    }
+
+    internal static T? FindUser<T>(string domain, string login, Func<IdentityType, string, T?> find) where T : class
+    {
+        foreach (var (type, value) in UserIdentities(domain, login))
+        {
+            var user = find(type, value);
+            if (user is not null) return user;
+        }
+        return null;
+    }
+
+    internal static string UserNotFound(string domain, string login)
+    {
+        var names = UserIdentities(domain, login).Select(i => i.Value).Distinct(StringComparer.OrdinalIgnoreCase);
+        return $"Пользователь в домене «{domain.Trim()}» не найден. Проверены имена: {string.Join(", ", names.Select(n => $"«{n}»"))}. Проверьте домен и логин; попробуйте полный UPN (логин@домен).";
+    }
+
+    private static AdGroupInfo? ReadGroup(Principal principal)
+    {
+        using (principal)
+        {
+            if (principal is not GroupPrincipal group || string.IsNullOrWhiteSpace(group.Name)) return null;
+            // Состав группы для выбора имени не нужен, а GetMembers даже без рекурсии
+            // обошёл бы тысячи записей и задержал диалог.
+            return new AdGroupInfo(group.Name, group.Description);
+        }
+    }
 
     private static IEnumerable<AdGroupInfo> ReadGroups(IEnumerable<Principal> principals)
     {
         foreach (var principal in principals)
         {
-            using (principal)
-            {
-                if (principal is not GroupPrincipal group || string.IsNullOrWhiteSpace(group.Name)) continue;
-                // Состав группы для выбора имени не нужен, а GetMembers даже без рекурсии
-                // обошёл бы тысячи записей и задержал диалог.
-                yield return new AdGroupInfo(group.Name, group.Description);
-            }
+            var group = ReadGroup(principal);
+            if (group is not null) yield return group;
         }
     }
 
-    // Сортируем только ограниченную выборку. Сортировка до ограничения заставила бы
-    // перечислить весь домен; дополнительная строка нужна, чтобы не скрыть усечение.
-    internal static AdGroupList PrepareList(IEnumerable<AdGroupInfo> source, string? nameFilter, int limit)
+    internal static IEnumerable<AdGroupInfo> ReadGroupEntries<T>(IEnumerable<T> source,
+        Func<T, AdGroupInfo?> read, Action onSkipped)
+    {
+        using var entries = source.GetEnumerator();
+        var consecutiveErrors = 0;
+        while (true)
+        {
+            AdGroupInfo? group;
+            try
+            {
+                if (!entries.MoveNext()) yield break;
+                group = read(entries.Current);
+                consecutiveErrors = 0;
+            }
+            catch (Exception ex) when (IsGroupEntryError(ex))
+            {
+                // AccountManagement разрешает SID лениво, поэтому ошибка возможна и в
+                // MoveNext/Current. foreach с внешним catch потерял бы остаток перечисления.
+                onSkipped();
+                // Повреждённый перечислитель может не продвигаться после ошибки.
+                // Не держим диалог в бесконечном цикле, но даём пропустить отдельные записи.
+                if (++consecutiveErrors >= 10) yield break;
+                continue;
+            }
+            if (group is not null) yield return group;
+        }
+    }
+
+    internal static AdGroupList MergeGroups(IEnumerable<AdGroupInfo> direct, IEnumerable<AdGroupInfo> authorization) =>
+        PrepareList(direct.Concat(authorization).DistinctBy(g => g.Name, StringComparer.OrdinalIgnoreCase), null);
+
+    internal static AdGroupList PrepareList(IEnumerable<AdGroupInfo> source, string? nameFilter, int limit = MaximumGroups)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
         var filter = nameFilter?.Trim() ?? "";
         var groups = new List<AdGroupInfo>();
         var truncated = false;
+        // Каталог не обещает алфавитный порядок: ранняя обрезка теряла группы даже
+        // в обычном домене. Читаем до общего потолка, затем сортируем перед лимитом показа.
+        var read = 0;
         foreach (var group in source)
         {
-            if (string.IsNullOrWhiteSpace(group.Name) ||
-                !group.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
-            if (groups.Count == limit)
+            if (++read > MaximumGroups)
             {
                 truncated = true;
                 break;
             }
+            if (string.IsNullOrWhiteSpace(group.Name) ||
+                !group.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
             groups.Add(group);
         }
+        truncated |= groups.Count > limit;
         return new AdGroupList(groups.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(g => g.Name, StringComparer.Ordinal).ToList(), truncated, null);
+            .ThenBy(g => g.Name, StringComparer.Ordinal).Take(limit).ToList(), truncated, null);
+    }
+
+    private static int Code(Exception ex) => (ex switch
+    {
+        PrincipalOperationException principal => principal.ErrorCode,
+        LdapException ldap => ldap.ErrorCode,
+        Win32Exception win32 => win32.NativeErrorCode,
+        _ => ex.HResult,
+    }) & 0xffff;
+
+    private static bool IsGroupEntryError(Exception error)
+    {
+        if (error is not (PrincipalOperationException or NoMatchingPrincipalException)) return false;
+        // Потерю связи и отказ в доступе нельзя выдавать за отдельную битую запись:
+        // они должны попасть в DescribeError и подсказать пользователю следующее действие.
+        for (Exception? current = error; current is not null; current = current.InnerException)
+        {
+            if (current is AuthenticationException or UnauthorizedAccessException or PrincipalServerDownException ||
+                Code(current) is 1326 or 86 or 49 or 0x030c or 5 or 8344 or 8453 or 50 or
+                    1311 or 1355 or 1722 or 1726 or 8250 or 81 or 91) return false;
+        }
+        return true;
     }
 
     internal static string DescribeError(Exception error, string domain)
@@ -109,14 +225,6 @@ public static class AdGroupDirectory
         var chain = new List<Exception>();
         for (Exception? current = error; current is not null; current = current.InnerException)
             chain.Add(current);
-
-        static int Code(Exception ex) => (ex switch
-        {
-            PrincipalOperationException principal => principal.ErrorCode,
-            LdapException ldap => ldap.ErrorCode,
-            Win32Exception win32 => win32.NativeErrorCode,
-            _ => ex.HResult,
-        }) & 0xffff;
 
         // AccountManagement оборачивает ошибки входа в ошибки доступности сервера.
         // Сначала проверяем вложенную причину, иначе неверный пароль выглядит как обрыв сети.
