@@ -87,7 +87,7 @@ public partial class CardParamsDialog : Window
 
     private Item? Current => FilesList.SelectedItem as Item;
 
-    /// <summary>У таблицы нет папки исходного файла, но сохранённую ревизию можно собрать в CSV
+    /// <summary>У таблицы нет папки исходного файла, но сохранённую ревизию можно собрать в TXT
     /// для протокола. Гасим только действия без данных, сохраняя неподвижный ряд кнопок.</summary>
     private void RefreshButtons()
     {
@@ -215,7 +215,7 @@ public partial class CardParamsDialog : Window
         try
         {
             destination = item.Table?.Id is int tableId
-                ? ParamTableExport.WriteRevision(proto, _services.Db, tableId)
+                ? ParamTableExport.WriteRevision(proto, _services.Db, tableId, format: ParamTableExportFormat.Txt)
                 : InspectionDrop.CopyInto(proto, full!, System.DateTime.Now);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)

@@ -644,7 +644,7 @@ public partial class ParamTableWindow : Window
         ExportTxtBtn.IsEnabled = canExport;
     }
 
-    private void ToProtocol_Click(object sender, RoutedEventArgs e) => Export(ParamTableExportFormat.Csv, toProtocol: true);
+    private void ToProtocol_Click(object sender, RoutedEventArgs e) => Export(ParamTableExportFormat.Txt, toProtocol: true);
     private void ExportCsv_Click(object sender, RoutedEventArgs e) => Export(ParamTableExportFormat.Csv);
     private void ExportTxt_Click(object sender, RoutedEventArgs e) => Export(ParamTableExportFormat.Txt);
 

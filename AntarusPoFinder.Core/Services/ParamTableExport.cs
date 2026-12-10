@@ -25,8 +25,9 @@ public enum ParamTableExportFormat { Csv, Txt }
 /// таблицу и читают. Разделитель «точка с запятой», а не запятая: в значениях и описаниях запятая
 /// встречается постоянно (десятичная, перечисление), и русский Excel ждёт именно её.
 ///
-/// TXT содержит те же колонки через табы, без CSV-кавычек. Внутри ячейки таб заменяется пробелом,
-/// а перенос строки — « / », чтобы одна запись оставалась одной строкой.
+/// TXT предназначен для чтения и протокола: основные колонки выровнены пробелами для моноширинного
+/// шрифта, длинные ячейки переносятся. Описание и дополнительные поля идут подписанными блоками
+/// под своей строкой, чтобы даже длинный текст не растягивал таблицу по горизонтали.
 ///
 /// Кодировка — UTF-8 С BOM. Без BOM тот же русский Excel открывает кириллицу кракозябрами, и это
 /// первое, на что жалуются; лишние три байта того не стоят.</summary>
@@ -89,25 +90,33 @@ public static class ParamTableExport
             sb.Append("# ").Append(format == ParamTableExportFormat.Txt ? TextCell(table!.Manufacturer) : table!.Manufacturer).Append('\n');
         sb.Append("# Выгружено ").Append(DateTime.Now.ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture)).Append('\n');
 
-        Line(sb, format, new[] { "Группа", "Код", "Параметр", "Значение", "Заводское", "Ед.", "Назначение", "Применимость", "Условие", "Описание" }
-            .Concat(ownColumns.Select(c => c.Title)).ToArray());
+        var headers = new[] { "Группа", "Код", "Параметр", "Значение", "Заводское", "Ед.", "Назначение", "Применимость", "Условие", "Описание" }
+            .Concat(ownColumns.Select(c => c.Title)).ToArray();
+        var records = new List<string[]>();
 
         foreach (var row in rows ?? Enumerable.Empty<ParamTableRow>())
         {
             // Пояснение — не параметр: у него нет кода и значения, и выгружать его строкой таблицы
-            // значит сбить тому, кто читает, ритм столбцов. Отдаём как есть, в столбце описания.
+            // значит сбить тому, кто читает, ритм столбцов. Отдаём текст в поле описания.
             if (string.Equals(row.Kind, ParamRowKind.Note, StringComparison.Ordinal))
             {
-                Line(sb, format, new[] { row.GroupName, "", "", "", "", "", "", row.Applicability, row.AppliesWhen, row.Description }
+                records.Add(new[] { row.GroupName, "", "", "", "", "", "", row.Applicability, row.AppliesWhen, row.Description }
                     .Concat(ExtraCells(row, ownColumns)).ToArray());
                 continue;
             }
 
-            Line(sb, format, new[] { row.GroupName, row.Code, row.Title, ValueOf(row), row.Factory, row.Unit,
+            records.Add(new[] { row.GroupName, row.Code, row.Title, ValueOf(row), row.Factory, row.Unit,
                 ParamPurposes.Label(row.Purpose), row.Applicability, row.AppliesWhen, row.Description }
                 .Concat(ExtraCells(row, ownColumns)).ToArray());
         }
 
+        if (format == ParamTableExportFormat.Txt)
+            TextTable(sb, headers, records);
+        else
+        {
+            Line(sb, headers);
+            foreach (var record in records) Line(sb, record);
+        }
         return sb.ToString();
     }
 
@@ -151,14 +160,69 @@ public static class ParamTableExport
             : string.Equals(row.ValueState, ParamValueState.Ask, StringComparison.Ordinal) ? "уточнить"
             : row.Value;
 
-    private static void Line(StringBuilder sb, ParamTableExportFormat format, params string[] cells)
+    private static void Line(StringBuilder sb, params string[] cells) =>
+        sb.AppendJoin(Separator, cells.Select(Escape)).Append('\n');
+
+    private static void TextTable(StringBuilder sb, string[] headers, List<string[]> records)
     {
-        sb.Append(format == ParamTableExportFormat.Txt
-            ? string.Join('\t', cells.Select(TextCell))
-            : string.Join(Separator, cells.Select(Escape))).Append('\n');
+        // Шесть основных колонок занимают не больше 113 знаков. Остальные поля остаются рядом
+        // со своей записью, но не создают широкую полосу пустот и узких переносов описания.
+        var limits = new[] { 20, 12, 30, 18, 12, 6 };
+        var widths = limits.Select((limit, i) => Math.Min(limit,
+            records.Select(r => TextCell(r[i]).Length).Append(headers[i].Length).Max())).ToArray();
+        var width = widths.Sum() + 3 * (widths.Length - 1);
+        var rule = new string('-', width);
+        TextRow(sb, headers.Take(widths.Length).ToArray(), widths);
+        sb.Append(rule).Append('\n');
+        foreach (var record in records)
+        {
+            TextRow(sb, record.Take(widths.Length).ToArray(), widths);
+            for (var i = widths.Length; i < headers.Length; i++)
+            {
+                if (string.IsNullOrWhiteSpace(record[i])) continue;
+                foreach (var line in WrapText(TextCell(headers[i]) + ":", Math.Max(80, width) - 2))
+                    sb.Append("  ").Append(line).Append('\n');
+                foreach (var line in WrapText(record[i], Math.Max(80, width) - 4))
+                    sb.Append("    ").Append(line).Append('\n');
+            }
+            sb.Append(rule).Append('\n');
+        }
     }
 
-    // В TXT одна запись занимает одну строку; табы внутри ячейки не создают лишних колонок.
+    private static void TextRow(StringBuilder sb, string[] cells, int[] widths)
+    {
+        var lines = cells.Select((cell, i) => WrapText(cell, widths[i]).ToArray()).ToArray();
+        for (var line = 0; line < lines.Max(c => c.Length); line++)
+        {
+            for (var i = 0; i < widths.Length; i++)
+            {
+                if (i > 0) sb.Append(" | ");
+                sb.Append((line < lines[i].Length ? lines[i][line] : "").PadRight(widths[i]));
+            }
+            sb.Append('\n');
+        }
+    }
+
+    private static IEnumerable<string> WrapText(string? cell, int width)
+    {
+        // Сохраняем абзацы, переносим по словам, а длинное слово делим без потери символов.
+        // Табы внутри ячейки не должны менять положение соседних колонок.
+        foreach (var paragraph in (cell ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Replace('\t', ' ').Split('\n'))
+        {
+            var remaining = paragraph.Trim();
+            while (remaining.Length > width)
+            {
+                var end = width;
+                while (end > 0 && !char.IsWhiteSpace(remaining[end])) end--;
+                if (end == 0) end = width;
+                yield return remaining[..end].TrimEnd();
+                remaining = remaining[end..].TrimStart();
+            }
+            yield return remaining;
+        }
+    }
+
+    // В шапке документа и подписях полей перенос не должен создавать ложную строку таблицы.
     private static string TextCell(string? cell) => (cell ?? "")
         .Replace("\r\n", " / ").Replace("\r", " / ").Replace("\n", " / ").Replace('\t', ' ');
 

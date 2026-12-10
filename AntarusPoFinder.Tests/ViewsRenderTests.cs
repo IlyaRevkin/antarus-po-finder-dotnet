@@ -32,7 +32,7 @@ namespace AntarusPoFinder.Tests;
 /// бросает. Поэтому весь класс гоняется в одном выделенном STA-потоке (см. <see cref="Ui"/>), в
 /// котором приложение поднимается один раз.</summary>
 [Collection("wpf")]
-public class ViewsRenderTests
+public partial class ViewsRenderTests
 {
     // ── STA-поток с поднятым приложением ──────────────────────────────────────
 

@@ -58,8 +58,10 @@ public class ParamTableTransferTests : IDisposable
         Assert.Single(_db.GetParamTableRevisions(id));
     }
 
-    [Fact]
-    public void Просмотр_выгружает_выбранную_редакцию_а_карточка_последнюю_живую()
+    [Theory]
+    [InlineData(ParamTableExportFormat.Csv)]
+    [InlineData(ParamTableExportFormat.Txt)]
+    public void Export_UsesSelectedRevisionOrLatestLiveRevision(ParamTableExportFormat format)
     {
         var id = Table();
         var old = Revision(id, "старое значение", 99, "2026-12-01T10:00:00");
@@ -67,9 +69,10 @@ public class ParamTableTransferTests : IDisposable
         var removed = Revision(id, "снятая редакция", 100, "2026-12-03T10:00:00");
         _db.TombstoneParamTableRevision(removed);
 
-        var oldPath = ParamTableExport.WriteRevision(_folder, _db, id, old);
+        var oldPath = ParamTableExport.WriteRevision(_folder, _db, id, old, format);
+        Assert.EndsWith(format == ParamTableExportFormat.Txt ? ".txt" : ".csv", oldPath);
         Assert.Contains("старое значение", File.ReadAllText(oldPath));
-        var latestPath = ParamTableExport.WriteRevision(_folder, _db, id);
+        var latestPath = ParamTableExport.WriteRevision(_folder, _db, id, format: format);
         Assert.Contains("новое значение", File.ReadAllText(latestPath));
         Assert.DoesNotContain("снятая редакция", File.ReadAllText(latestPath));
         Assert.Single(Directory.GetFiles(_folder));
@@ -93,7 +96,7 @@ public class ParamTableTransferTests : IDisposable
 
     [Theory]
     [InlineData(ParamTableExportFormat.Csv, ";")]
-    [InlineData(ParamTableExportFormat.Txt, "\t")]
+    [InlineData(ParamTableExportFormat.Txt, "  ")]
     public void Свои_столбцы_исторической_редакции_сохраняются_в_файле(ParamTableExportFormat format, string separator)
     {
         var id = Table();
