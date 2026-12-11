@@ -171,7 +171,8 @@ public partial class ViewsRenderTests
         public void NoteSyncResult(string? message, bool isError) { }
         public void ReloadSidebarApps() { }
         public void SwitchRole(string role) { }
-        public void Navigate(string pageId, string? section = null) { }
+        public string? LastNavigatedPage { get; private set; }
+        public void Navigate(string pageId, string? section = null) => LastNavigatedPage = pageId;
         public void RefreshConfigSync() { }
         public void OnRootPathChanged() { }
         public void RefreshDiskStatus() { }

@@ -184,6 +184,8 @@ public partial class SettingsView : UserControl
         InitializeComponent();
         _services = services;
         _host = host;
+        _xamlTabButtons = TabBar.Children.OfType<Button>().Where(b => b != TabBtnMore).ToArray();
+        _settingsMenuItems = CreateSettingsMenuItems();
         TabBtnDesign.Visibility = AppIdentity.IsBeta ? Visibility.Visible : Visibility.Collapsed;
         _itSettings = new ItSettingsService(services.Cfg);
         Loaded += (_, _) =>
@@ -208,6 +210,8 @@ public partial class SettingsView : UserControl
             if (ReservationsTab.Visibility == Visibility.Visible)
                 ReservationsGrid.Items.Refresh();
         };
+        Loaded += SettingsMenu_Loaded;
+        Unloaded += SettingsMenu_Unloaded;
     }
 
     // ── Локальные копии прошивок ──────────────────────────────────────────────
@@ -378,12 +382,8 @@ public partial class SettingsView : UserControl
     /// <summary>Все кнопки вкладок в порядке показа — один список на переключение, сброс подсветки
     /// и выбор запасной вкладки при смене роли (раньше он был выписан трижды и при добавлении
     /// вкладки его забывали в одном из трёх мест).</summary>
-    private Button[] AllTabButtons() => new[]
-    {
-        TabBtnGeneral, TabBtnDesign, TabBtnHierarchy, TabBtnFirmware, TabBtnModeration, TabBtnReservations,
-        TabBtnTags, TabBtnTickets, TabBtnHosting, TabBtnEmail, TabBtnQuickApps, TabBtnLoader, TabBtnConnection, TabBtnPrinting, TabBtnUsers,
-        TabBtnSessions, TabBtnRemoteAccess, TabBtnIt, TabBtnCleanup,
-    };
+    private Button[] AllTabButtons() => _settingsMenuItems
+        .Where(item => item.Panel is not null).Select(item => item.Button).ToArray();
 
     /// <summary>РАЗДЕЛЫ НАСТРОЕК ПО СМЫСЛУ — порядок и группировка бокового списка в бете.
     ///
@@ -420,20 +420,165 @@ public partial class SettingsView : UserControl
         ("", TabBtnCleanup),
     };
 
-    /// <summary>Какие разделы боковой список пропустил. Пусто — значит ни один не потерян.
-    ///
-    /// Нужно ПРОВЕРКОЙ, а не внимательностью: боковой список перечисляет кнопки вручную
-    /// (SidebarLayout), и вкладка, заведённая в разметке, но забытая там, в бете просто не
-    /// нарисовалась бы — экран настроек молча лишился бы раздела, и заметил бы это пользователь.
-    /// Отдаётся наружу тестам (ViewsRenderTests), а не прячется за #if BETA: проверять надо сборку,
-    /// которую тесты и собирают.</summary>
+    /// <summary>Полнота карты экспериментального меню относительно фактических кнопок XAML.
+    /// Прежняя раскладка хранится отдельно, чтобы выключение флага точно её восстанавливало.</summary>
     internal string[] TabsMissingFromSidebar()
     {
-        var listed = SidebarLayout().Select(x => x.Button).ToList();
-        return AllTabButtons()
-            .Where(b => !listed.Any(x => ReferenceEquals(x, b)))
+        // Сверяем с фактическими кнопками XAML, а не с другим ручным списком.
+        var listed = _settingsMenuItems.Select(x => x.Button).ToHashSet();
+        return _xamlTabButtons
+            .Where(b => !listed.Contains(b))
             .Select(b => b.Name)
             .ToArray();
+    }
+
+    private sealed record SettingsMenuItem(string Group, Button Button, FrameworkElement? Panel,
+        string Label, string Icon);
+
+    private readonly Button[] _xamlTabButtons;
+    private readonly SettingsMenuItem[] _settingsMenuItems;
+    private readonly Dictionary<Button, (object Content, Style Style, object ToolTip, object AutomationName)> _legacyMenuAppearance = new();
+    private double _legacyMenuScrollOffset;
+    private bool GroupedSettingsMenu => _services.Cfg.UseDesignExperiment(DesignExperiments.SettingsMenu.GroupedNavigation);
+
+    // Единственная карта нового меню: порядок, группы, панели, названия и геометрии.
+    private SettingsMenuItem[] CreateSettingsMenuItems() => new[]
+    {
+        new SettingsMenuItem("Личное", TabBtnGeneral, GeneralTab, "Общие", "Icon.Settings"),
+        new SettingsMenuItem("Личное", TabBtnDesign, DesignTab, "Дизайн", "Icon.Palette"),
+        new SettingsMenuItem("Личное", TabBtnEmail, EmailTab, "Уведомления и почта", "Icon.Bell"),
+        new SettingsMenuItem("Личное", TabBtnQuickApps, QuickAppsTab, "Быстрый доступ", "Icon.Apps"),
+        new SettingsMenuItem("Прошивки и справочники", TabBtnHierarchy, HierarchyTab, "Иерархия", "Icon.Hierarchy"),
+        new SettingsMenuItem("Прошивки и справочники", TabBtnFirmware, FirmwareTab, "Прошивки", "Icon.File"),
+        new SettingsMenuItem("Прошивки и справочники", TabBtnModeration, ModerationTab, "Модерация", "Icon.Check"),
+        new SettingsMenuItem("Прошивки и справочники", TabBtnReservations, ReservationsTab, "Резервация номеров", "Icon.Bookmark"),
+        new SettingsMenuItem("Прошивки и справочники", TabBtnTags, TagsTab, "Теги", "Icon.Tag"),
+        new SettingsMenuItem("Загрузка и печать", TabBtnLoader, LoaderTab, "Лоадер", "Icon.Download"),
+        new SettingsMenuItem("Загрузка и печать", TabBtnPrinting, PrintingTab, "Печать", "Icon.Print"),
+        new SettingsMenuItem("Данные и доступ", TabBtnNetwork, null, "Сетевые диски", "Icon.Drive"),
+        new SettingsMenuItem("Данные и доступ", TabBtnConnection, ConnectionTab, "Подключение приложения", "Icon.Link"),
+        new SettingsMenuItem("Данные и доступ", TabBtnHosting, HostingTab, "Хранилище", "Icon.Cloud"),
+        new SettingsMenuItem("Данные и доступ", TabBtnUsers, UsersTab, "Пользователи", "Icon.Users"),
+        new SettingsMenuItem("Данные и доступ", TabBtnConnections, ConnectionsTab, "Подключённые компьютеры", "Icon.Computers"),
+        new SettingsMenuItem("Данные и доступ", TabBtnSessions, SessionsTab, "Сеансы", "Icon.History"),
+        new SettingsMenuItem("Данные и доступ", TabBtnRemoteAccess, RemoteAccessTab, "Удалённый доступ", "Icon.RemoteScreen"),
+        new SettingsMenuItem("Сервис и обслуживание", TabBtnTickets, TicketsTab, "Тикеты", "Icon.Ticket"),
+        new SettingsMenuItem("Сервис и обслуживание", TabBtnIt, ItTab, "ИТ", "Icon.Link"),
+        new SettingsMenuItem("Сервис и обслуживание", TabBtnCleanup, CleanupTab, "Чистка диска", "Icon.Trash"),
+    };
+
+    private void SettingsMenu_Loaded(object sender, RoutedEventArgs e)
+    {
+        _services.Cfg.DesignExperimentChanged -= SettingsMenu_ExperimentChanged;
+        _services.Cfg.DesignExperimentChanged += SettingsMenu_ExperimentChanged;
+        RefreshSettingsMenu();
+    }
+
+    private void SettingsMenu_Unloaded(object sender, RoutedEventArgs e) =>
+        _services.Cfg.DesignExperimentChanged -= SettingsMenu_ExperimentChanged;
+
+    private void SettingsMenu_ExperimentChanged(object? sender, DesignExperimentChangedEventArgs e)
+    {
+        if (e.Experiment != DesignExperiments.SettingsMenu.GroupedNavigation) return;
+        if (Dispatcher.CheckAccess()) RefreshSettingsMenu();
+        else Dispatcher.InvokeAsync(RefreshSettingsMenu);
+    }
+
+    private void RefreshSettingsMenu()
+    {
+        // Только навигация: не перечитывать/сохранять формы и не запускать проверки сервисов.
+        ApplySettingsMenuRoleVisibility();
+        BuildSidebar();
+        EnsureSettingsTabVisible();
+    }
+
+    private void ApplySettingsMenuRoleVisibility()
+    {
+        var programmer = GroupedSettingsMenu && _services.Cfg.CurrentRole() == "programmer";
+        TabBtnLoader.Visibility = programmer ? Visibility.Collapsed : Visibility.Visible;
+        TabBtnPrinting.Visibility = programmer ? Visibility.Collapsed : Visibility.Visible;
+        TabBtnNetwork.Visibility = GroupedSettingsMenu ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void EnsureSettingsTabVisible()
+    {
+        var allTabs = AllTabButtons();
+        var active = allTabs.FirstOrDefault(b => Equals(b.Tag, "Active"));
+        if (active is null || active.Visibility != Visibility.Visible)
+            Tab_Click(allTabs.First(b => b.Visibility == Visibility.Visible), new RoutedEventArgs());
+    }
+
+    private void NetworkSettings_Click(object sender, RoutedEventArgs e)
+    {
+        if (GroupedSettingsMenu) _host.Navigate("network");
+    }
+
+    private void BuildSidebar()
+    {
+        // Старую вертикальную раскладку оставляем буквально прежней, включая исторически
+        // отсутствующую в ней кнопку Connections. Новый список не исправляет стабильную ветку.
+        var wasGrouped = _legacyMenuAppearance.Count > 0;
+        var grouped = GroupedSettingsMenu;
+        if (grouped && !wasGrouped) _legacyMenuScrollOffset = TabBarScroll.VerticalOffset;
+        RestoreLegacyMenuAppearance();
+        BuildLegacySidebar();
+        if (!grouped)
+        {
+            if (wasGrouped) TabBarScroll.ScrollToVerticalOffset(_legacyMenuScrollOffset);
+            return;
+        }
+
+        TabBarScroll.Width = 256;
+        TabBar.Children.Clear();
+        foreach (var group in _settingsMenuItems.GroupBy(item => item.Group))
+        {
+            if (!group.Any(item => item.Button.Visibility == Visibility.Visible)) continue;
+            TabBar.Children.Add(new TextBlock
+            {
+                Text = group.Key,
+                Style = (Style)FindResource("SettingsMenuGroupHeading"),
+            });
+            foreach (var item in group)
+            {
+                var button = item.Button;
+                _legacyMenuAppearance[button] = (button.Content, button.Style, button.ToolTip,
+                    button.ReadLocalValue(System.Windows.Automation.AutomationProperties.NameProperty));
+                button.Style = (Style)FindResource("SettingsMenuButton");
+                button.Margin = new Thickness(0, 0, 0, 1);
+                button.Padding = new Thickness(10, 7, 10, 7);
+                button.ToolTip = item.Label;
+                System.Windows.Automation.AutomationProperties.SetName(button, item.Label);
+                var content = new Grid();
+                content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
+                content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                var icon = new System.Windows.Shapes.Path
+                {
+                    Data = (Geometry)FindResource(item.Icon),
+                    Style = (Style)FindResource("SettingsMenuIcon"),
+                };
+                var text = new TextBlock { Text = item.Label, Style = (Style)FindResource("SettingsMenuLabel") };
+                Grid.SetColumn(text, 1);
+                content.Children.Add(icon);
+                content.Children.Add(text);
+                button.Content = content;
+                TabBar.Children.Add(button);
+            }
+        }
+        TabBar.Children.Add(TabBtnMore);
+    }
+
+    private void RestoreLegacyMenuAppearance()
+    {
+        foreach (var (button, original) in _legacyMenuAppearance)
+        {
+            button.Content = original.Content;
+            button.Style = original.Style;
+            button.ToolTip = original.ToolTip;
+            if (original.AutomationName == DependencyProperty.UnsetValue)
+                button.ClearValue(System.Windows.Automation.AutomationProperties.NameProperty);
+            else button.SetValue(System.Windows.Automation.AutomationProperties.NameProperty, original.AutomationName);
+        }
+        _legacyMenuAppearance.Clear();
     }
 
     /// <summary>БОКОВОЙ СПИСОК РАЗДЕЛОВ вместо ленты пилюль (бета 2.0).
@@ -451,7 +596,7 @@ public partial class SettingsView : UserControl
     /// Зовётся ПОСЛЕ ApplyRoleVisibility: кнопки, закрытые ролью, уже скрыты, и заголовок группы,
     /// в которой не осталось ни одного видимого раздела, не показывается — иначе у наладчика висел
     /// бы пустой «АДМИНИСТРИРОВАНИЕ».</summary>
-    private void BuildSidebar()
+    private void BuildLegacySidebar()
     {
         // Лента переезжает из своей строки в левую колонку основной строки — и становится
         // вертикальной. Отдельного контрола под это не заводим: два списка одних и тех же разделов
@@ -563,6 +708,7 @@ public partial class SettingsView : UserControl
     /// прокрутит страницу вместо полосы.</summary>
     private void TabBar_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
+        if (GroupedSettingsMenu && TabBar.Orientation == Orientation.Vertical) return;
         TabBarScroll.ScrollToHorizontalOffset(TabBarScroll.HorizontalOffset - e.Delta);
         e.Handled = true;
     }
@@ -591,6 +737,7 @@ public partial class SettingsView : UserControl
 
     private void Tab_Click(object sender, RoutedEventArgs e)
     {
+        if (GroupedSettingsMenu && sender is Button button && button.Visibility != Visibility.Visible) return;
         if (sender == TabBtnDesign && !AppIdentity.IsBeta) return;
         if (sender == TabBtnIt && !ItSettingsService.CanAccess(_services.Cfg.CurrentRole()))
             return;
@@ -602,26 +749,8 @@ public partial class SettingsView : UserControl
             btn.Tag = null;
         ((Button)sender).Tag = "Active";
 
-        GeneralTab.Visibility = Visibility.Collapsed;
-        DesignTab.Visibility = Visibility.Collapsed;
-        HierarchyTab.Visibility = Visibility.Collapsed;
-        FirmwareTab.Visibility = Visibility.Collapsed;
-        ModerationTab.Visibility = Visibility.Collapsed;
-        ReservationsTab.Visibility = Visibility.Collapsed;
-        TagsTab.Visibility = Visibility.Collapsed;
-        TicketsTab.Visibility = Visibility.Collapsed;
-        HostingTab.Visibility = Visibility.Collapsed;
-        EmailTab.Visibility = Visibility.Collapsed;
-        QuickAppsTab.Visibility = Visibility.Collapsed;
-        ConnectionsTab.Visibility = Visibility.Collapsed;
-        SessionsTab.Visibility = Visibility.Collapsed;
-        RemoteAccessTab.Visibility = Visibility.Collapsed;
-        ItTab.Visibility = Visibility.Collapsed;
-        UsersTab.Visibility = Visibility.Collapsed;
-        LoaderTab.Visibility = Visibility.Collapsed;
-        ConnectionTab.Visibility = Visibility.Collapsed;
-        PrintingTab.Visibility = Visibility.Collapsed;
-        CleanupTab.Visibility = Visibility.Collapsed;
+        foreach (var item in _settingsMenuItems)
+            if (item.Panel is not null) item.Panel.Visibility = Visibility.Collapsed;
 
         if (sender == TabBtnCleanup) { CleanupTab.Visibility = Visibility.Visible; OpenCleanupTab(); }
         else if (sender == TabBtnLoader) { LoaderTab.Visibility = Visibility.Visible; LoadLoaderTab(); }
@@ -649,6 +778,7 @@ public partial class SettingsView : UserControl
         else if (sender == TabBtnRemoteAccess) { RemoteAccessTab.Visibility = Visibility.Visible; RefreshRemoteAccessState(); }
         else if (sender == TabBtnIt) { ItTab.Visibility = Visibility.Visible; LoadItTab(); }
         else if (sender == TabBtnUsers) { UsersTab.Visibility = Visibility.Visible; LoadUsersTab(); }
+        if (GroupedSettingsMenu) ((Button)sender).BringIntoView();
     }
 
     /// <summary>«Чистка диска» строится при первом открытии вкладки, а не вместе с Настройками:
@@ -784,10 +914,8 @@ public partial class SettingsView : UserControl
         // папка наклеек рядом: правит администратор, печатают все.
         PassportTemplatesSection.Visibility = isAdmin ? Visibility.Visible : Visibility.Collapsed;
 
-        var allTabs = AllTabButtons();
-        var activeTab = allTabs.FirstOrDefault(b => (string?)b.Tag == "Active");
-        if (activeTab is null || activeTab.Visibility != Visibility.Visible)
-            Tab_Click(allTabs.First(b => b.Visibility == Visibility.Visible), new RoutedEventArgs());
+        ApplySettingsMenuRoleVisibility();
+        EnsureSettingsTabVisible();
 
         // Кнопки статуса на вкладке «Прошивки» (Сделать текущей/Откатить/Вернуть в активные) видимы
         // только администратору — их видимость выставляется в UpdateRollbackAccess, но раньше она
@@ -4599,7 +4727,21 @@ public partial class SettingsView : UserControl
     private void UpdateModerationCount()
     {
         var count = _services.Db.GetUnreleasedFwVersionsCount();
-        TabBtnModeration.Content = count > 0 ? $"Модерация ({count})" : "Модерация";
+        var label = count > 0 ? $"Модерация ({count})" : "Модерация";
+        var index = Array.FindIndex(_settingsMenuItems, item => item.Button == TabBtnModeration);
+        _settingsMenuItems[index] = _settingsMenuItems[index] with { Label = label };
+        if (_legacyMenuAppearance.TryGetValue(TabBtnModeration, out var original))
+        {
+            // Счётчик обновляется и при уже открытом экспериментальном меню. Сохраняем
+            // прежний текст для выключения флага, не заменяя Grid со значком строкой.
+            original.Content = label;
+            _legacyMenuAppearance[TabBtnModeration] = original;
+            if (TabBtnModeration.Content is Grid content)
+                content.Children.OfType<TextBlock>().Single().Text = label;
+            TabBtnModeration.ToolTip = label;
+            System.Windows.Automation.AutomationProperties.SetName(TabBtnModeration, label);
+        }
+        else TabBtnModeration.Content = label;
     }
 
     private void LoadModerationTab()
