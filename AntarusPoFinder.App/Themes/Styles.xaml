@@ -370,7 +370,8 @@
         <Setter Property="VerticalAlignment" Value="Center"/>
         <Setter Property="Margin" Value="8,0,0,0"/>
     </Style>
-    <Style x:Key="SettingsMenuIcon" TargetType="Path">
+    <!-- Один размер и вес штриха для двух экспериментальных меню. Legacy-стили не наследуют его. -->
+    <Style x:Key="MenuStrokeIcon" TargetType="Path">
         <Setter Property="Width" Value="18"/>
         <Setter Property="Height" Value="18"/>
         <Setter Property="Stretch" Value="Uniform"/>
@@ -379,7 +380,10 @@
         <Setter Property="StrokeStartLineCap" Value="Round"/>
         <Setter Property="StrokeEndLineCap" Value="Round"/>
         <Setter Property="StrokeLineJoin" Value="Round"/>
+        <Setter Property="HorizontalAlignment" Value="Center"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
+    <Style x:Key="SettingsMenuIcon" TargetType="Path" BasedOn="{StaticResource MenuStrokeIcon}"/>
     <Style x:Key="SettingsMenuGroupHeading" TargetType="TextBlock" BasedOn="{StaticResource MutedText}">
         <Setter Property="FontSize" Value="12"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
@@ -470,16 +474,21 @@
             </DataTrigger>
         </Style.Triggers>
     </Style>
+    <Style x:Key="SidebarMenuContentGrid" TargetType="Grid">
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding DataContext.IsSidebarCompact, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                <Setter Property="HorizontalAlignment" Value="Center"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
     <DataTemplate x:Key="SidebarMenuContent">
-        <Grid>
+        <Grid Style="{StaticResource SidebarMenuContentGrid}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="18"/>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <Path Data="{Binding Icon}" Width="16" Height="16" Stretch="Uniform" StrokeThickness="1.5"
-                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+            <Path Data="{Binding Icon}" Style="{StaticResource MenuStrokeIcon}"/>
             <TextBlock Grid.Column="1" Text="{Binding Label}" Margin="10,0,0,0" Style="{StaticResource SidebarMenuLabel}"/>
             <Border CornerRadius="7" Padding="3,0" MinWidth="16" VerticalAlignment="Top"
                     Background="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource TextOnAccentBrush}" BorderThickness="1"
@@ -492,7 +501,7 @@
                             <DataTrigger Binding="{Binding DataContext.IsSidebarCompact, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
                                 <Setter Property="Grid.Column" Value="0"/>
                                 <Setter Property="HorizontalAlignment" Value="Right"/>
-                                <Setter Property="Margin" Value="0,-5,-9,0"/>
+                                <Setter Property="Margin" Value="0,-7,-13,0"/>
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>
@@ -545,18 +554,17 @@
                 Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding PageId}"/>
     </DataTemplate>
     <DataTemplate x:Key="SidebarQuickAppContent">
-        <Grid>
-            <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <Path Data="{StaticResource Icon.Open}" Width="20" Height="20" Stretch="Uniform" StrokeThickness="1.6"
-                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
-                <Path.Style><Style TargetType="Path">
+        <Grid Style="{StaticResource SidebarMenuContentGrid}">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Path Data="{StaticResource Icon.Open}">
+                <Path.Style><Style TargetType="Path" BasedOn="{StaticResource MenuStrokeIcon}">
                     <Setter Property="Visibility" Value="Collapsed"/>
                     <Style.Triggers><DataTrigger Binding="{Binding IconSource}" Value="{x:Null}">
                         <Setter Property="Visibility" Value="Visible"/>
                     </DataTrigger></Style.Triggers>
                 </Style></Path.Style>
             </Path>
-            <Image Source="{Binding IconSource}" Width="20" Height="20" RenderOptions.BitmapScalingMode="HighQuality"
+            <Image Source="{Binding IconSource}" Width="18" Height="18" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"
                    Visibility="{Binding IconSource, Converter={StaticResource SidebarNullToVis}}"/>
             <TextBlock Grid.Column="1" Text="{Binding Name}" Margin="10,0,0,0" Style="{StaticResource SidebarMenuLabel}"/>
         </Grid>
