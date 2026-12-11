@@ -8,6 +8,10 @@
          can't see keys defined in the outer dictionary that merges it in — only DynamicResource
          can reach "outward" at runtime. Styles.xaml needs this at parse time, so it must own it. -->
     <conv:DisplayMemberPathConverter x:Key="DisplayMemberPathConverter"/>
+    <BooleanToVisibilityConverter x:Key="SidebarBoolToVis"/>
+    <conv:CountToVisibilityConverter x:Key="SidebarCountToVis"/>
+    <conv:ActiveTagConverter x:Key="SidebarActiveTag"/>
+    <conv:NullToVisibilityConverter x:Key="SidebarNullToVis"/>
 
     <!-- Плитка покрывает полосу любой ширины. Прежняя цепочка шевронов выглядела как стрелки
          навигации и заканчивалась после 320 пикселей; наклонные штрихи показывают только течение. -->
@@ -377,6 +381,131 @@
     <Style x:Key="CompactNavButton" TargetType="Button" BasedOn="{StaticResource NavButton}">
         <Setter Property="Padding" Value="10,6"/>
         <Setter Property="FontSize" Value="12"/>
+    </Style>
+
+    <!-- Эксперимент бокового меню. Старые NavButton/CompactNavButton не меняются. -->
+    <Style x:Key="SidebarMenuLabel" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding DataContext.IsSidebarCompact, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                <Setter Property="Visibility" Value="Collapsed"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+    <Style x:Key="SidebarMenuHeading" TargetType="TextBlock" BasedOn="{StaticResource MutedText}">
+        <Setter Property="Margin" Value="8,10,8,4"/>
+        <Setter Property="FontSize" Value="10"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsSidebarCompact}" Value="True">
+                <Setter Property="Visibility" Value="Collapsed"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+    <DataTemplate x:Key="SidebarMenuContent">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="20"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Path Data="{Binding Icon}" Width="20" Height="20" Stretch="Uniform" StrokeThickness="1.6"
+                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+            <TextBlock Grid.Column="1" Text="{Binding Label}" Margin="10,0,0,0" Style="{StaticResource SidebarMenuLabel}"/>
+            <Border CornerRadius="7" Padding="3,0" MinWidth="16" VerticalAlignment="Top"
+                    Background="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource TextOnAccentBrush}" BorderThickness="1"
+                    Visibility="{Binding BadgeCount, Converter={StaticResource SidebarCountToVis}}">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Grid.Column" Value="2"/>
+                        <Setter Property="Margin" Value="4,0,0,0"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding DataContext.IsSidebarCompact, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                                <Setter Property="Grid.Column" Value="0"/>
+                                <Setter Property="HorizontalAlignment" Value="Right"/>
+                                <Setter Property="Margin" Value="0,-5,-9,0"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <TextBlock Text="{Binding BadgeText}" FontSize="9" Foreground="{DynamicResource TextOnAccentBrush}" HorizontalAlignment="Center"/>
+            </Border>
+        </Grid>
+    </DataTemplate>
+    <Style x:Key="SidebarMenuButton" TargetType="Button" BasedOn="{StaticResource NavButton}">
+        <Setter Property="MinHeight" Value="40"/>
+        <Setter Property="Padding" Value="10,8"/>
+        <Setter Property="Margin" Value="0,0,0,2"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="ContentTemplate" Value="{StaticResource SidebarMenuContent}"/>
+        <Setter Property="AutomationProperties.Name" Value="{Binding Content.AccessibleName, RelativeSource={RelativeSource Self}}"/>
+        <Setter Property="ToolTip" Value="{Binding Content.AccessibleName, RelativeSource={RelativeSource Self}}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid>
+                        <Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1" CornerRadius="{DynamicResource NavCorner}" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+                        </Border>
+                        <Border x:Name="ActiveMarker" Width="3" Margin="0,7" HorizontalAlignment="Left"
+                                Background="{DynamicResource TextOnAccentBrush}" Visibility="Collapsed"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                        </Trigger>
+                        <Trigger Property="Tag" Value="Active">
+                            <Setter TargetName="Face" Property="Background" Value="{DynamicResource AccentBrush}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource TextOnAccentBrush}"/>
+                            <Setter TargetName="ActiveMarker" Property="Visibility" Value="Visible"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource TextBrush}"/>
+                            <Setter TargetName="Face" Property="BorderThickness" Value="2"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <DataTemplate x:Key="SidebarMenuRoute">
+        <Button Content="{Binding}" Style="{StaticResource SidebarMenuButton}"
+                Visibility="{Binding IsVisible, Converter={StaticResource SidebarBoolToVis}}"
+                Tag="{Binding IsActive, Converter={StaticResource SidebarActiveTag}}"
+                Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding PageId}"/>
+    </DataTemplate>
+    <DataTemplate x:Key="SidebarQuickAppContent">
+        <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Path Data="{StaticResource Icon.Open}" Width="20" Height="20" Stretch="Uniform" StrokeThickness="1.6"
+                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
+                <Path.Style><Style TargetType="Path">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                    <Style.Triggers><DataTrigger Binding="{Binding IconSource}" Value="{x:Null}">
+                        <Setter Property="Visibility" Value="Visible"/>
+                    </DataTrigger></Style.Triggers>
+                </Style></Path.Style>
+            </Path>
+            <Image Source="{Binding IconSource}" Width="20" Height="20" RenderOptions.BitmapScalingMode="HighQuality"
+                   Visibility="{Binding IconSource, Converter={StaticResource SidebarNullToVis}}"/>
+            <TextBlock Grid.Column="1" Text="{Binding Name}" Margin="10,0,0,0" Style="{StaticResource SidebarMenuLabel}"/>
+        </Grid>
+    </DataTemplate>
+    <Style x:Key="SidebarQuickAppFallback" TargetType="Path">
+        <Setter Property="Visibility" Value="Collapsed"/>
+        <Style.Triggers>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding IconSource}" Value="{x:Null}"/>
+                    <Condition Binding="{Binding DataContext.SidebarExperimentEnabled, RelativeSource={RelativeSource AncestorType=Window}}" Value="True"/>
+                </MultiDataTrigger.Conditions>
+                <Setter Property="Visibility" Value="Visible"/>
+            </MultiDataTrigger>
+        </Style.Triggers>
     </Style>
 
         <!-- Заголовок свёрнутой секции сайдбара: чеврон + подпись из Content. Один на обе секции —

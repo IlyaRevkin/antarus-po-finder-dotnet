@@ -478,7 +478,7 @@ public partial class MainWindow : Window
 
         var steps = new List<OnboardingStep>
         {
-            new(() => SidebarBorder, "Antarus ПО Finder",
+            new(() => _vm.SidebarExperimentEnabled ? ExperimentSidebar : SidebarBorder, "Antarus ПО Finder",
                 "Короткая обучалка по разделам программы. «Далее» — следующий шаг, «Пропустить всё» — закрыть сразу."),
         };
 
@@ -535,8 +535,10 @@ public partial class MainWindow : Window
             if (navItem.Section == NavSection.Setup && !setupIntroShown)
             {
                 setupIntroShown = true;
-                steps.Add(new OnboardingStep(() => SetupSectionToggle, "Для наладчика",
-                    "Параметры ПЧ/УПП, наклейки, паспорта шкафов и модерация прошивок — нужны реже поиска, поэтому вынесены в отдельную сворачиваемую секцию. Она запоминает, свёрнутой или развёрнутой её оставили."));
+                steps.Add(new OnboardingStep(() => _vm.SidebarExperimentEnabled ? ExperimentSetupSection : SetupSectionToggle, "Для наладчика",
+                    _vm.SidebarExperimentEnabled
+                        ? "Осмотр, параметры ПЧ/УПП, наклейки, паспорта и модерация прошивок собраны в одной секции. В узком меню полное название доступно в подсказке и при фокусе с клавиатуры."
+                        : "Параметры ПЧ/УПП, наклейки, паспорта шкафов и модерация прошивок — нужны реже поиска, поэтому вынесены в отдельную сворачиваемую секцию. Она запоминает, свёрнутой или развёрнутой её оставили."));
             }
 
             if (!NavStepText.TryGetValue(pageId, out var text)) continue;
@@ -554,8 +556,13 @@ public partial class MainWindow : Window
                 NavSection.Setup => SetupNavItemsControl.ItemContainerGenerator.ContainerFromItem(navItem),
                 _ => NavItemsControl.ItemContainerGenerator.ContainerFromItem(navItem),
             }) as FrameworkElement;
-            if (container is null) continue;
-            steps.Add(new OnboardingStep(() => container, text.Title, text.Body));
+            if (_vm.SidebarExperimentEnabled)
+                steps.Add(new OnboardingStep(() => ResolveSidebarRoute(pageId), text.Title, text.Body));
+            else
+            {
+                if (container is null) continue;
+                steps.Add(new OnboardingStep(() => container, text.Title, text.Body));
+            }
 
             if (pageId == "upload")
             {
@@ -574,9 +581,13 @@ public partial class MainWindow : Window
             }
         }
 
-        steps.Add(new OnboardingStep(() => MoreSectionToggle, "Дополнительно",
-            "Настройки, Сетевые диски, Тикеты, смена темы и обучение нужны реже, чем остальные разделы — убраны сюда и свёрнуты по умолчанию. Разворачивается кликом по этой строке."));
-        steps.Add(new OnboardingStep(() => SettingsNavButton, "Настройки",
+        if (_vm.SidebarExperimentEnabled)
+            steps.Add(new OnboardingStep(() => SidebarWidthToggle, "Ширина меню",
+                "Эта кнопка сворачивает меню до значков и раскрывает обратно. Названия доступны в подсказках и с клавиатуры. Выбор запоминается на этом компьютере."));
+        else
+            steps.Add(new OnboardingStep(() => MoreSectionToggle, "Дополнительно",
+                "Настройки, Сетевые диски, Тикеты, смена темы и обучение нужны реже, чем остальные разделы — убраны сюда и свёрнуты по умолчанию. Разворачивается кликом по этой строке."));
+        steps.Add(new OnboardingStep(() => _vm.SidebarExperimentEnabled ? SettingsIconButton : SettingsNavButton, "Настройки",
             "Доступны любой роли, но по-разному: наладчику и программисту видна только вкладка «Быстрый доступ», администратору — иерархия шкафов, теги, резервация номеров и модерация полностью."));
         if (_vm.SettingsVisible)
         {
@@ -590,7 +601,7 @@ public partial class MainWindow : Window
         // Тема и цвет переехали в Настройки → Общие → «Оформление», поэтому шаг обучения указывает
         // туда же: показывать стрелку на элемент, которого в сайдбаре больше нет, нельзя — обучение
         // упало бы на пустом месте.
-        steps.Add(new OnboardingStep(() => RoleSwitchNavButton, "Роль",
+        steps.Add(new OnboardingStep(() => _vm.SidebarExperimentEnabled ? ExperimentRoleSwitchButton : RoleSwitchNavButton, "Роль",
             "Наладчик, программист или администратор — от роли зависит, что видно в меню. Значок ⟳ рядом с названием роли открывает смену роли."));
 
         var overlay = new OnboardingOverlay(steps);

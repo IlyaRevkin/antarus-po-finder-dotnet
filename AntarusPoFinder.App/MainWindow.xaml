@@ -3,7 +3,9 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:AntarusPoFinder.App.ViewModels"
         Title="Antarus ПО Finder" MinWidth="1100" MinHeight="720" Width="1280" Height="800"
-        Icon="/Assets/icon.ico" AllowDrop="False" Background="{DynamicResource BgBrush}">
+        Icon="/AntarusPoFinder.App;component/Assets/icon.ico" AllowDrop="False" Background="{DynamicResource BgBrush}"
+        Loaded="SidebarMenu_Loaded" Unloaded="SidebarMenu_Unloaded"
+        GotKeyboardFocus="SidebarMenu_GotKeyboardFocus" LostKeyboardFocus="SidebarMenu_LostKeyboardFocus">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -153,7 +155,7 @@
 
         <Grid Grid.Row="6">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="215"/>
+                <ColumnDefinition x:Name="SidebarColumn" Width="{Binding SidebarWidth}"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
@@ -174,6 +176,7 @@
                  left dangling under an empty gap that has nothing of its own to justify (see that
                  Border's own comment near the bottom of this Grid). -->
             <Border Grid.Row="0" Grid.Column="0" Background="{DynamicResource BgSidebarBrush}"
+                    x:Name="LegacySidebarHeader" Visibility="{Binding SidebarExperimentEnabled, Converter={StaticResource BoolToVisInverse}}"
                     BorderBrush="{DynamicResource BorderBrush2}" BorderThickness="0,0,0,1" Padding="12,16,12,12">
                 <StackPanel VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,4">
@@ -215,6 +218,30 @@
                 </StackPanel>
             </Border>
 
+            <Border x:Name="ExperimentSidebarHeader" Grid.Row="0" Grid.Column="0" Padding="8"
+                    Background="{DynamicResource BgSidebarBrush}" BorderBrush="{DynamicResource BorderBrush2}" BorderThickness="0,0,0,1"
+                    Visibility="{Binding SidebarExperimentEnabled, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                    <Button x:Name="SidebarWidthToggle" Content="{Binding SidebarToggleItem}" Style="{StaticResource SidebarMenuButton}"
+                            Command="{Binding ToggleSidebarCommand}"/>
+                    <TextBlock Text="Antarus ПО Finder" Style="{StaticResource SidebarMenuHeading}" FontSize="14" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding CurrentUserLabel}" Style="{StaticResource SidebarMenuHeading}" Margin="8,0,8,4"
+                               ToolTip="{Binding RoleLabel}"/>
+                    <WrapPanel HorizontalAlignment="Center">
+                        <Button x:Name="ExperimentRoleSwitchButton" Style="{StaticResource IconButton}" Width="36" Height="36" Padding="0" Click="RoleSwitchButton_Click"
+                                ToolTip="{Binding RoleLabel, StringFormat=Сменить роль. Текущая роль: {0}}" AutomationProperties.Name="Сменить роль">
+                            <Path Data="{StaticResource Icon.SwapFilled}" Width="18" Height="18" Stretch="Uniform"
+                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        </Button>
+                        <Button Style="{StaticResource IconButton}" Width="36" Height="36" Padding="0" Click="LogOutButton_Click"
+                                ToolTip="{Binding CurrentUserLabel, StringFormat=Выйти из учётной записи: {0}}" AutomationProperties.Name="Выйти из учётной записи">
+                            <Path Data="{StaticResource Icon.LogoutFilled}" Width="18" Height="18" Stretch="Uniform"
+                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        </Button>
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
             <Border Grid.Row="0" Grid.Column="1" Panel.ZIndex="1" Background="{DynamicResource BgSidebarBrush}"
                     BorderBrush="{DynamicResource BorderBrush2}" BorderThickness="0,0,0,1"
                     Visibility="{Binding QuickAppsTopVisible, Converter={StaticResource BoolToVis}}">
@@ -235,9 +262,13 @@
                                          настоящих. Сжатие по умолчанию у WPF линейное, и значок на
                                          нём заметно замыливается. HighQuality — тот же пересчёт,
                                          что и у остальных картинок в программе. -->
-                                    <Image Source="{Binding IconSource}" Width="22" Height="22"
-                                           RenderOptions.BitmapScalingMode="HighQuality"
-                                           Visibility="{Binding IconSource, Converter={StaticResource NullToVis}}"/>
+                                    <Grid>
+                                        <Path Data="{StaticResource Icon.Open}" Width="22" Height="22" Stretch="Uniform" StrokeThickness="1.6"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Style="{StaticResource SidebarQuickAppFallback}"/>
+                                        <Image Source="{Binding IconSource}" Width="22" Height="22"
+                                               RenderOptions.BitmapScalingMode="HighQuality"
+                                               Visibility="{Binding IconSource, Converter={StaticResource NullToVis}}"/>
+                                    </Grid>
                                 </Button>
                                 <TextBlock Text="{Binding Name}" Style="{StaticResource MutedText}" FontSize="10"
                                            HorizontalAlignment="Center" TextAlignment="Center" TextTrimming="CharacterEllipsis"
@@ -250,7 +281,8 @@
             </Border>
 
             <!-- Sidebar (below the shared header band) -->
-            <Border x:Name="SidebarBorder" Grid.Row="1" Grid.Column="0" Background="{DynamicResource BgSidebarBrush}">
+            <Border x:Name="SidebarBorder" Grid.Row="1" Grid.Column="0" Background="{DynamicResource BgSidebarBrush}"
+                    Visibility="{Binding SidebarExperimentEnabled, Converter={StaticResource BoolToVisInverse}}">
                 <DockPanel Margin="0,12,0,12" LastChildFill="True">
 
                     <!-- LastChildFill applies to whichever child is LAST in this collection, regardless
@@ -655,6 +687,60 @@
                         </StackPanel>
                     </ScrollViewer>
                 </DockPanel>
+            </Border>
+
+            <!-- Одна коллекция маршрутов и те же обработчики действий в обоих режимах.
+                 Исходное дерево выше сохраняется целиком для точного отката эксперимента. -->
+            <Border x:Name="ExperimentSidebar" Grid.Row="1" Grid.Column="0" Background="{DynamicResource BgSidebarBrush}"
+                    Visibility="{Binding SidebarExperimentEnabled, Converter={StaticResource BoolToVis}}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="8,8,8,12">
+                        <ItemsControl ItemsSource="{Binding NavItems}" ItemTemplate="{StaticResource SidebarMenuRoute}">
+                            <ItemsControl.ItemContainerStyle><Style TargetType="ContentPresenter">
+                                <Setter Property="Visibility" Value="{Binding ShowInMainList, Converter={StaticResource BoolToVis}}"/>
+                            </Style></ItemsControl.ItemContainerStyle>
+                        </ItemsControl>
+                        <StackPanel x:Name="ExperimentSetupSection" Visibility="{Binding SetupSectionVisible, Converter={StaticResource BoolToVis}}">
+                            <Separator Margin="4,8,4,0"/>
+                            <TextBlock Text="ДЛЯ НАЛАДЧИКА" Style="{StaticResource SidebarMenuHeading}"/>
+                            <ItemsControl ItemsSource="{Binding NavItems}" ItemTemplate="{StaticResource SidebarMenuRoute}">
+                                <ItemsControl.ItemContainerStyle><Style TargetType="ContentPresenter">
+                                    <Setter Property="Visibility" Value="{Binding ShowInSetupList, Converter={StaticResource BoolToVis}}"/>
+                                </Style></ItemsControl.ItemContainerStyle>
+                            </ItemsControl>
+                            <StackPanel Visibility="{Binding SetupToolsVisible, Converter={StaticResource BoolToVis}}">
+                                <Button Content="{Binding StickersMenuItem}" Style="{StaticResource SidebarMenuButton}" Click="Stickers_Click"/>
+                                <Button Content="{Binding PassportMenuItem}" Style="{StaticResource SidebarMenuButton}" Click="PassportPrint_Click"/>
+                            </StackPanel>
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding DevSectionVisible, Converter={StaticResource BoolToVis}}">
+                            <Separator Margin="4,8,4,0"/>
+                            <TextBlock Text="ДЛЯ ПРОГРАММИСТА" Style="{StaticResource SidebarMenuHeading}"/>
+                            <ItemsControl ItemsSource="{Binding NavItems}" ItemTemplate="{StaticResource SidebarMenuRoute}">
+                                <ItemsControl.ItemContainerStyle><Style TargetType="ContentPresenter">
+                                    <Setter Property="Visibility" Value="{Binding ShowInDevList, Converter={StaticResource BoolToVis}}"/>
+                                </Style></ItemsControl.ItemContainerStyle>
+                            </ItemsControl>
+                        </StackPanel>
+                        <ItemsControl ItemsSource="{Binding NavItems}" ItemTemplate="{StaticResource SidebarMenuRoute}">
+                            <ItemsControl.ItemContainerStyle><Style TargetType="ContentPresenter">
+                                <Setter Property="Visibility" Value="{Binding ShowInCompactList, Converter={StaticResource BoolToVis}}"/>
+                            </Style></ItemsControl.ItemContainerStyle>
+                        </ItemsControl>
+                        <StackPanel Visibility="{Binding QuickAppsSidebarVisible, Converter={StaticResource BoolToVis}}">
+                            <Separator Margin="4,8,4,0"/>
+                            <TextBlock Text="БЫСТРЫЙ ДОСТУП" Style="{StaticResource SidebarMenuHeading}"/>
+                            <ItemsControl ItemsSource="{Binding QuickApps}">
+                                <ItemsControl.ItemTemplate><DataTemplate>
+                                    <Button Content="{Binding}" Style="{StaticResource SidebarMenuButton}" ContentTemplate="{StaticResource SidebarQuickAppContent}"
+                                            Command="{Binding LaunchCommand}" AutomationProperties.Name="{Binding Name}" ToolTip="{Binding Name}"/>
+                                </DataTemplate></ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                        <Button x:Name="ExperimentOnboardingButton" Content="{Binding OnboardingMenuItem}" Style="{StaticResource SidebarMenuButton}"
+                                Click="ShowOnboarding_Click" Visibility="{Binding Visibility, ElementName=OnboardingNavButton}"/>
+                    </StackPanel>
+                </ScrollViewer>
             </Border>
 
             <!-- Content placement is CONDITIONAL on whether the top quick-apps bar is showing, rather

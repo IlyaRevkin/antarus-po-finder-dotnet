@@ -279,7 +279,9 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         }
     }
 
-    public MainWindowViewModel(AppServices services)
+    public MainWindowViewModel(AppServices services) : this(services, startBackgroundServices: true) { }
+
+    internal MainWindowViewModel(AppServices services, bool startBackgroundServices)
     {
         _services = services;
         Notifications = new NotificationCenter(services.Db, services.Cfg);
@@ -296,6 +298,8 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         _setupSectionExpanded = true;
 
         CurrentRole = _services.Cfg.CurrentRole();
+        _sidebarCollapsedPreference = _services.Cfg.SidebarMenuCollapsed();
+        RefreshSidebarExperiment();
         CurrentTheme = _services.Cfg.Theme();
         _suppressThemeToggleHandler = true;
         IsDarkTheme = CurrentTheme == "dark";
@@ -316,7 +320,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         // первого фонового тика (RefreshPendingChangesBanner сам зовёт RefreshSyncStatus).
         RefreshPendingChangesBanner();
 
-        StartTimers();
+        if (startBackgroundServices) StartTimers();
     }
 
     // ── Navigation ────────────────────────────────────────────────────────────
@@ -602,10 +606,9 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
     }
 
     /// <summary>«Наклейки» и «Сформировать паспорт» в секции «ДЛЯ НАЛАДЧИКА» — окна, а не страницы,
-    /// и роль их не ограничивает: печатает наладчик, а шаблон заводит программист или администратор.
-    /// Отдельным свойством, а не просто константой в разметке, чтобы «секция пуста — секции нет»
-    /// (см. SetupSectionVisible) считалось по тому же списку, что и рисуется.</summary>
-    public bool SetupToolsVisible => true;
+    /// в эксперименте скрыты у программиста. Без эксперимента сохраняется прежняя видимость.
+    /// Отдельное свойство учитывается и при проверке пустоты секции (SetupSectionVisible).</summary>
+    public bool SetupToolsVisible => RolesConfig.ShowSidebarTools(CurrentRole, SidebarExperimentEnabled);
 
     /// <summary>Сумма непросмотренных по всем пунктам свёрнутых секций — заголовок секции показывает
     /// её, пока та свёрнута. Иначе пришедшее событие ставит бейдж на пункт, которого на экране нет.</summary>
@@ -799,8 +802,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         RoleLabel = RolesConfig.RoleLabel(role);
         CurrentUserLabel = _services.CurrentUserName;
         var allowed = RolesConfig.RoleAccess.GetValueOrDefault(role, new HashSet<string>());
-        foreach (var item in NavItems)
-            item.IsVisible = allowed.Contains(item.PageId);
+        RefreshSidebarRoleVisibility();
         SettingsVisible = allowed.Contains("settings");
         // Роль сменилась — пункты секций появились/исчезли: пересчитать и заголовочные бейджи, и
         // «показывать ли секцию вообще».

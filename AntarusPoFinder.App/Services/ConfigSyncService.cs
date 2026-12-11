@@ -346,6 +346,7 @@ public static class ConfigSyncService
         // Развёрнута ли секция бокового меню «ДЛЯ НАЛАДЧИКА» — состояние окна на конкретной машине,
         // ровно как theme/close_action рядом: у соседа своя привычка, и навязывать ей свою незачем.
         "sidebar_setup_expanded",
+        ConfigService.SidebarMenuCollapsedKey,
         "ad_require_login", "ad_require_login_default_days", "ad_last_login",
         // «Докуда эта машина уже видела тикеты» и «включён ли подробный режим синхронизации» — оба
         // чисто машинно-локальные (см. ConfigService.TicketsLastSeenAt/SyncVerbose): у каждого

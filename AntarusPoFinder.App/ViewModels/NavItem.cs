@@ -34,9 +34,30 @@ public partial class NavItem : ObservableObject
 {
     public string PageId { get; }
     public string Label { get; }
+    public string IconKey => PageId switch
+    {
+        "search" => "Icon.Search",
+        "inspection" => "Icon.Camera",
+        "params" => "Icon.Params",
+        "newversions" => "Icon.Review",
+        "mobile" => "Icon.Phone",
+        "upload" => "Icon.Upload",
+        "fwbugs" => "Icon.Bug",
+        "settings" => "Icon.Settings",
+        "onboarding" => "Icon.Book",
+        "stickers" => "Icon.Print",
+        "passport" => "Icon.Passport",
+        "collapse" => "Icon.ChevronLeft",
+        "expand" => "Icon.ChevronRight",
+        _ => "Icon.File",
+    };
+    public System.Windows.Media.Geometry Icon =>
+        (System.Windows.Media.Geometry)System.Windows.Application.Current.FindResource(IconKey);
+    public string BadgeText => BadgeCount > 99 ? "99+" : BadgeCount.ToString();
+    public string AccessibleName => BadgeCount > 0 ? $"{Label}. Непросмотренных: {BadgeCount}" : Label;
 
-    /// <summary>В каком блоке сайдбара рисуется кнопка — см. <see cref="NavSection"/>. Три
-    /// ItemsControl'а в MainWindow.xaml привязаны к ОДНОЙ коллекции NavItems и разбираются по
+    /// <summary>В каком блоке сайдбара рисуется кнопка — см. <see cref="NavSection"/>.
+    /// Оба режима меню в MainWindow.xaml привязаны к ОДНОЙ коллекции NavItems и разбираются по
     /// ShowIn*-свойствам ниже.</summary>
     public NavSection Section { get; }
 
@@ -63,5 +84,11 @@ public partial class NavItem : ObservableObject
         OnPropertyChanged(nameof(ShowInSetupList));
         OnPropertyChanged(nameof(ShowInDevList));
         OnPropertyChanged(nameof(ShowInCompactList));
+    }
+
+    partial void OnBadgeCountChanged(int value)
+    {
+        OnPropertyChanged(nameof(BadgeText));
+        OnPropertyChanged(nameof(AccessibleName));
     }
 }

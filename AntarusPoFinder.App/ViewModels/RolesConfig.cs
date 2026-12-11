@@ -82,6 +82,15 @@ public static class RolesConfig
         ("superadmin", "Супер-администратор"),
     ];
 
+    /// <summary>Только левая навигация эксперимента. Доступ к страницам и подвкладкам настроек
+    /// остаётся в RoleAccess. Без эксперимента сохраняется прежняя видимость.</summary>
+    public static bool ShowSidebarPage(string role, string pageId, bool redesigned) =>
+        RoleAccess.TryGetValue(role, out var pages) && pages.Contains(pageId) &&
+        !(redesigned && role == "programmer" &&
+          AllNavItems.Any(item => item.PageId == pageId && item.Section == NavSection.Setup));
+
+    public static bool ShowSidebarTools(string role, bool redesigned) => !redesigned || role != "programmer";
+
     /// <summary>Роли раздаёт ТОЛЬКО супер-администратор (решение Ильи от 10.12.2026).
     /// Прежде это мог любой администратор, и вместе с правом менять источник доверия
     /// (AuthenticationPolicy) это давало обычному администратору способ поднять себя до высшей
