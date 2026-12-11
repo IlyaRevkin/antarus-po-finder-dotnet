@@ -828,7 +828,7 @@ public partial class SearchView : UserControl
                 Executions = executionsBySubtype.GetValueOrDefault(result.SubtypeId, Array.Empty<string>()),
             };
 
-            var card = new FirmwareCard();
+            var card = new FirmwareCard(_services.Cfg);
             card.Configure(result, flags);
             // Выбор версии засчитывается на действиях «взял эту прошивку» — открыл проект/файл,
             // залил в контроллер, скачал локально (см. RecordUsage).

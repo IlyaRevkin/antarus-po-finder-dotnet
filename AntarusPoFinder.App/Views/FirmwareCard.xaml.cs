@@ -246,14 +246,49 @@ public partial class FirmwareCard : UserControl
     /// свёрнутый ряд).</summary>
     private IReadOnlyList<string> _allTags = Array.Empty<string>();
 
-    public FirmwareCard()
+    private readonly ConfigService? _config;
+    private FirmwareCardFlags? _lastFlags;
+    private bool _compact;
+    private readonly int _syncStatusIndex;
+
+    public FirmwareCard() : this(null) { }
+
+    public FirmwareCard(ConfigService? config)
     {
         InitializeComponent();
+        _config = config;
+        _syncStatusIndex = CardContent.Children.IndexOf(SyncStatusLabel);
         MorePopup.Opened += MorePopup_Opened;
         MorePopup.Closed += MorePopup_Closed;
+        ConnectionPopup.Closed += (_, _) => _connectionClosedAt = DateTime.UtcNow;
+        Loaded += (_, _) =>
+        {
+            if (_config is null) return;
+            _config.DesignExperimentChanged -= OnDesignExperimentChanged;
+            _config.DesignExperimentChanged += OnDesignExperimentChanged;
+            RefreshDesign();
+        };
+        Unloaded += (_, _) =>
+        {
+            if (_config is not null) _config.DesignExperimentChanged -= OnDesignExperimentChanged;
+        };
         // Подписка один раз в конструкторе, а не в Configure: Configure зовётся несколько раз на одну
         // карточку (первая отрисовка + досмотр диска), и подписка там копила бы обработчики.
         TagsView.ShowAllRequested += (_, _) => ShowAllTags();
+    }
+
+    private void OnDesignExperimentChanged(object? sender, DesignExperimentChangedEventArgs e)
+    {
+        if (e.Experiment != DesignExperiments.FirmwareCard.CompactLayout) return;
+        if (Dispatcher.CheckAccess()) RefreshDesign();
+        else Dispatcher.InvokeAsync(RefreshDesign);
+    }
+
+    private void RefreshDesign()
+    {
+        if (_lastFlags is null || _compact == (_config?.UseDesignExperiment(DesignExperiments.FirmwareCard.CompactLayout) == true)) return;
+        // Режим мог поменяться через другую карточку после последнего обхода диска.
+        Configure(Result, _lastFlags with { ConnectionMode = _connectionMode });
     }
 
     // ── Исполнение ───────────────────────────────────────────────────────────────────────────────
@@ -354,6 +389,18 @@ public partial class FirmwareCard : UserControl
     public void Configure(HierarchyResult result, FirmwareCardFlags flags)
     {
         Result = result;
+        var wasCompact = _compact;
+        _compact = _config?.UseDesignExperiment(DesignExperiments.FirmwareCard.CompactLayout) == true;
+        // Фоновый обход может вернуть старые flags уже после выбора USB/Ethernet человеком.
+        if (_compact && _lastFlags is not null) flags = flags with { ConnectionMode = _connectionMode };
+        _lastFlags = flags;
+        if (wasCompact != _compact)
+        {
+            MorePopup.IsOpen = false;
+            ConnectionPopup.IsOpen = false;
+            InfoPopup.IsOpen = false;
+        }
+        ApplyCardLayout(result, flags);
 
         NameLabel.Text = result.Name;
         ShowMotif(result);
@@ -387,7 +434,7 @@ public partial class FirmwareCard : UserControl
         // Строка под названием короткая, а остальное уезжает под значок «i» (см. разметку,
         // FwCardMeta.ShortLine и FillInfoPopup). FwCardMeta.Line, собиравшая прежнюю длинную
         // строку, осталась в Core со своими тестами — карточка её больше не зовёт.
-        MetaLabel.Text = FwCardMeta.ShortLine(result.Execution, result.ConfigName, uploadDate);
+        MetaLabel.Text = FwCardMeta.ShortLine(result.Execution, result.ConfigName, _compact ? "" : uploadDate);
         // Пустая строка — не повод держать пустое место под ней.
         MetaLabel.Visibility = string.IsNullOrWhiteSpace(MetaLabel.Text) ? Visibility.Collapsed : Visibility.Visible;
 
@@ -453,7 +500,7 @@ public partial class FirmwareCard : UserControl
         // прошивки заливают за программиста, и единственное, по чему наладчик узнаёт нужную сборку, —
         // это имя, которое ему назвал программист. Прятать ответ на главный вопрос под значок нельзя.
         bool showSource = !string.IsNullOrWhiteSpace(sourceName);
-        SourceNameLabel.Visibility = showSource ? Visibility.Visible : Visibility.Collapsed;
+        SourceNameLabel.Visibility = showSource && !_compact ? Visibility.Visible : Visibility.Collapsed;
         if (showSource)
         {
             SourceNameLabel.Text = $"Исходное название: {sourceName}";
@@ -482,6 +529,9 @@ public partial class FirmwareCard : UserControl
 
         ActionsPanel.Children.Clear();
         _plcLinkCheckButton = null;
+        _connectionArrow = null;
+        _connectionHint = flags.ConnectionHint;
+        _connectionMode = flags.ConnectionMode;
         MorePanel.Children.Clear();
 
         // ── Основной ряд ───────────────────────────────────────────────────
@@ -502,7 +552,7 @@ public partial class FirmwareCard : UserControl
 
         // Диагностика полезна программисту и наладчику, поэтому доступна всем ролям. Ей не нужны
         // файлы версии или Automation: проверяем сеть даже при пустой папке и во время обхода.
-        if (flags.SupportsLoader)
+        if (flags.SupportsLoader && !_compact)
         {
             _plcLinkCheckButton = MakeActionButton("Проверить связь с ПЛК",
                 (_, _) => PlcLinkCheckRequested?.Invoke(this, EventArgs.Empty));
@@ -530,7 +580,18 @@ public partial class FirmwareCard : UserControl
                     : openExt is null ? "Открыть прошивку ПЛК" : $"Открыть прошивку ПЛК ({openExt})",
                 (_, _) => OpenPlcRequested?.Invoke(this, EventArgs.Empty));
             plcBtn.ToolTip = PrimaryOpenTooltip(result, flags, openExt);
+            if (_compact) plcBtn.Style = (Style)FindResource("PrimaryButton");
             ActionsPanel.Children.Add(plcBtn);
+        }
+
+        // Без опубликованного LFS диагностика и подключение остаются доступны. Это меню,
+        // а не обещание загрузки; PSL при наличии открывается своей основной кнопкой.
+        if (_compact && flags.SupportsLoader && !showLoad)
+        {
+            var plcMenu = MakeActionButton("ПЛК ▾", (_, _) => OpenConnectionMenu(_connectionArrow!));
+            _connectionArrow = plcMenu;
+            ShowConnectionMode(flags.ConnectionMode);
+            ActionsPanel.Children.Add(plcMenu);
         }
 
         if (flags.HasHmi)
@@ -587,7 +648,7 @@ public partial class FirmwareCard : UserControl
         // параметром tags: — остальные колонки в UPDATE не попадают вовсе (подробнее — в комментарии
         // к EditFwTagsDialog). Окно модерации при этом никуда не делось: оно по-прежнему в «Ещё» и в
         // разделе «Модерация прошивок».
-        if (flags.CanEditTags)
+        if (flags.CanEditTags && !_compact)
         {
             var tagsBtn = MakeActionButton("Теги", (_, _) => TagsEditRequested?.Invoke(this, EventArgs.Empty));
             tagsBtn.ToolTip = "Короткий редактор тегов этой прошивки: добавить, убрать, выбрать из уже заведённых";
@@ -604,7 +665,7 @@ public partial class FirmwareCard : UserControl
             AddMenuItem("Открыть папку на сервере", () => OpenServerFolderRequested?.Invoke(this, EventArgs.Empty),
                 "Папка версии на сетевом диске (не локальная копия) — чтобы вручную поправить или удалить лишние файлы");
         // Когда основная кнопка — «Загрузить», «открыть прошивку» остаётся доступной здесь.
-        if (showLoad)
+        if (showLoad && !_compact)
             AddMenuItem(openExt is null ? "Открыть прошивку ПЛК" : $"Открыть прошивку ПЛК ({openExt})",
                 () => OpenPlcRequested?.Invoke(this, EventArgs.Empty),
                 "Открыть проект/файл для просмотра, без заливки в контроллер");
@@ -649,6 +710,9 @@ public partial class FirmwareCard : UserControl
 
         AddMenuHeader("Версия");
         AddMenuItem("История версий", () => HistoryRequested?.Invoke(this, EventArgs.Empty));
+        if (_compact && flags.CanEditTags)
+            AddMenuItem("Изменить теги…", () => TagsEditRequested?.Invoke(this, EventArgs.Empty),
+                "Короткий редактор тегов этой прошивки");
         // То же имя, что у страницы сайдбара и её кнопки: обе точки открывают ОДНО окно
         // (EditFirmwareDialog), и два разных названия у одного окна оператора только путали.
         //
@@ -703,6 +767,26 @@ public partial class FirmwareCard : UserControl
     }
 
     private bool _syncStatusShown;
+
+    private void ApplyCardLayout(HierarchyResult result, FirmwareCardFlags flags)
+    {
+        // ClearValue возвращает отступ из текущей темы, а не его копию из другой темы.
+        if (_compact) CardShell.Padding = new Thickness(12);
+        else CardShell.ClearValue(Border.PaddingProperty);
+        CopyRow.Margin = new Thickness(0, _compact ? 4 : 8, 0, 0);
+
+        var compatibility = new List<string>();
+        if (!string.IsNullOrWhiteSpace(result.Controller)) compatibility.Add($"Контроллер: {result.Controller}");
+        if (FwVersionNumber.Parse(result.VersionRaw) is { } version) compatibility.Add($"HW: {version.HwVersion:D4}");
+        CompatibilityLabel.Text = string.Join(FwCardMeta.Separator, compatibility);
+        CompatibilityLabel.Visibility = _compact && compatibility.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ReplacementLabel.Text = string.IsNullOrWhiteSpace(flags.ReplacementNote) ? "" : $"Файл заменён: {flags.ReplacementNote}";
+        ReplacementLabel.Visibility = _compact && ReplacementLabel.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        // Перемещаем существующую строку, сохраняя текст, кисть и ход синхронизации.
+        CardContent.Children.Remove(SyncStatusLabel);
+        CardContent.Children.Insert(_compact ? CardContent.Children.IndexOf(ActionsPanel) + 1 : _syncStatusIndex, SyncStatusLabel);
+    }
 
     /// <summary>Пере-показать строку статуса локальной копии по обновлённым флагам. Нужно, когда обход
     /// диска уже ПОСЛЕ первой отрисовки выяснил, что версии на диске нет (DiskMissing): первая отрисовка
@@ -906,13 +990,13 @@ public partial class FirmwareCard : UserControl
         // Левая половина — та же кнопка, что и была, но теперь БЕЗ своей рамки и заливки: и то и
         // другое принадлежит оболочке, иначе внутри одной кнопки видны две (ровно то, за что эту
         // кнопку и забраковали: «должна быть единая кнопка и в ней область с стрелочкой»).
-        loadBtn.Style = (Style)FindResource("SplitButtonPart");
+        loadBtn.Style = (Style)FindResource(_compact ? "FirmwarePrimarySplitPart" : "SplitButtonPart");
         loadBtn.Margin = new Thickness(0);
 
         var arrow = new Button
         {
             Content = "\u25BE",
-            Style = (Style)FindResource("SplitButtonArrow"),
+            Style = (Style)FindResource(_compact ? "FirmwarePrimarySplitArrow" : "SplitButtonArrow"),
         };
 
         // Волосяная черта между половинами — единственное, что их разделяет внутри общей рамки.
@@ -940,6 +1024,12 @@ public partial class FirmwareCard : UserControl
             Margin = new Thickness(0, 0, 8, 8),
             Child = inner,
         };
+        if (_compact)
+        {
+            shell.SetResourceReference(Border.BackgroundProperty, "AccentBrush");
+            shell.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
+            divider.SetResourceReference(Border.BackgroundProperty, "TextOnAccentBrush");
+        }
 
         _connectionArrow = arrow;
         _connectionHint = flags.ConnectionHint;
@@ -950,15 +1040,16 @@ public partial class FirmwareCard : UserControl
         // чем Click у стрелки, — к моменту обработчика список уже закрыт, и он открывал его
         // заново. Со стороны «жму второй раз, а он разворачивается опять». Поэтому помним момент
         // закрытия и не открываем список, если его только что закрыли этим же щелчком.
-        ConnectionPopup.Closed += (_, _) => _connectionClosedAt = DateTime.UtcNow;
-        arrow.Click += (_, _) =>
-        {
-            if ((DateTime.UtcNow - _connectionClosedAt).TotalMilliseconds < 250) return;
-            BuildConnectionMenu();
-            ConnectionPopup.PlacementTarget = shell;
-            ConnectionPopup.IsOpen = true;
-        };
+        arrow.Click += (_, _) => OpenConnectionMenu(shell);
         return shell;
+    }
+
+    private void OpenConnectionMenu(UIElement target)
+    {
+        if ((DateTime.UtcNow - _connectionClosedAt).TotalMilliseconds < 250) return;
+        BuildConnectionMenu();
+        ConnectionPopup.PlacementTarget = target;
+        ConnectionPopup.IsOpen = true;
     }
 
     /// <summary>ПРЕЖНИЙ выбор подключения — отдельный список рядом с кнопкой. Остаётся рабочей
@@ -1026,6 +1117,29 @@ public partial class FirmwareCard : UserControl
     private void BuildConnectionMenu()
     {
         ConnectionPanel.Children.Clear();
+        if (_compact && _lastFlags is { } flags)
+        {
+            AddMenuHeader("Действия", ConnectionPanel);
+            _plcLinkCheckButton = AddMenuItem("Проверить связь с ПЛК", () =>
+            {
+                if (!_plcLinkCheckRunning) PlcLinkCheckRequested?.Invoke(this, EventArgs.Empty);
+            }, "Проверить TCP/SSH по адресу и таймауту из настроек Loader. Результат появится на карточке; USB не проверяется.", ConnectionPanel);
+            _plcLinkCheckButton.IsEnabled = !_plcLinkCheckRunning;
+            var actions = FirmwareCardActions.Decide(flags.HasLfs, flags.HasPsl, flags.HasPlcFile,
+                flags.SupportsLoader, flags.DiskScanPending);
+            if (actions.ShowLoad)
+            {
+                var ext = flags.PlcOpenExtension;
+                AddMenuItem(ext == ".psl" ? "Открыть проект (PSL)"
+                        : ext is null ? "Открыть прошивку ПЛК" : $"Открыть прошивку ПЛК ({ext})",
+                    () => OpenPlcRequested?.Invoke(this, EventArgs.Empty),
+                    "Открыть проект/файл для просмотра, без заливки в контроллер", ConnectionPanel);
+                if (flags.IsSegnetics && flags.HasPsl && ext != ".psl")
+                    AddMenuItem("Открыть проект (PSL)", () => OpenPslRequested?.Invoke(this, EventArgs.Empty),
+                        "Исходный проект SMLogix", ConnectionPanel);
+            }
+            AddMenuHeader("Подключение", ConnectionPanel);
+        }
         foreach (var (value, caption) in ConnectionModeOptions)
         {
             var chosen = value == _connectionMode;
@@ -1067,7 +1181,7 @@ public partial class FirmwareCard : UserControl
 
         var caption = ConnectionModeOptions.FirstOrDefault(o => o.Value == _connectionMode).Caption
                       ?? ConnectionModeOptions[0].Caption;
-        var tip = $"Подключение к ПЛК: {caption}. Нажмите, чтобы сменить." + NEWLINE +
+        var tip = (_compact ? "Действия ПЛК и подключение. " : "") + $"Подключение к ПЛК: {caption}. Нажмите, чтобы сменить." + NEWLINE +
                   "Выбор запоминается и переносится в настройки самого Segnetics Loader перед заливкой.";
         if (!string.IsNullOrEmpty(_connectionHint)) tip += NEWLINE + _connectionHint;
         _connectionArrow.ToolTip = tip;
@@ -1124,23 +1238,25 @@ public partial class FirmwareCard : UserControl
         }
     }
 
-    private void AddMenuHeader(string text)
+    private void AddMenuHeader(string text, Panel? panel = null)
     {
+        panel ??= MorePanel;
         var header = new TextBlock
         {
             Text = text.ToUpperInvariant(),
             Style = (Style)FindResource("MutedText"),
-            Margin = new Thickness(2, MorePanel.Children.Count == 0 ? 0 : 8, 0, 4),
+            Margin = new Thickness(2, panel.Children.Count == 0 ? 0 : 8, 0, 4),
             FontSize = 10,
         };
-        MorePanel.Children.Add(header);
+        panel.Children.Add(header);
     }
 
     /// <summary>Пункт добавляется, только пока для него действительно есть что показать (см. вызовы в
     /// Configure) — недоступных серых пунктов с объяснением «почему нельзя» больше нет, поэтому и
     /// enabled-параметр здесь не нужен.</summary>
-    private void AddMenuItem(string text, Action action, string? tooltip = null)
+    private Button AddMenuItem(string text, Action action, string? tooltip = null, Panel? panel = null)
     {
+        panel ??= MorePanel;
         var btn = new Button
         {
             Content = text,
@@ -1152,10 +1268,12 @@ public partial class FirmwareCard : UserControl
         };
         btn.Click += (_, _) =>
         {
-            MorePopup.IsOpen = false;
+            if (panel == ConnectionPanel) ConnectionPopup.IsOpen = false;
+            else MorePopup.IsOpen = false;
             action();
         };
-        MorePanel.Children.Add(btn);
+        panel.Children.Add(btn);
+        return btn;
     }
 
     /// <summary>Открытый Popup со StaysOpen="False" держит захват мыши и закрывается сам по нажатию
@@ -1219,9 +1337,23 @@ public partial class FirmwareCard : UserControl
             result.IsOpc ? result.RequestNum : "", result.IsOpc ? result.CabinetSn : "",
             controller, files, tags, replacement);
 
+        if (_compact && !string.IsNullOrWhiteSpace(uploadDate)) rows.Add(("Дата загрузки", uploadDate));
+
         InfoPopupPanel.Children.Clear();
         foreach (var (label, value) in rows)
         {
+            if (_compact)
+            {
+                var selectable = new TextBox
+                {
+                    Text = label + ": " + value, IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
+                    BorderThickness = new Thickness(0), Padding = new Thickness(0), Margin = new Thickness(0, 0, 0, 4),
+                };
+                selectable.SetResourceReference(Control.BackgroundProperty, "BgCardBrush");
+                selectable.SetResourceReference(Control.ForegroundProperty, "TextBrush");
+                InfoPopupPanel.Children.Add(selectable);
+                continue;
+            }
             var line = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) };
             line.Inlines.Add(new System.Windows.Documents.Run(label + ": ")
             {
