@@ -1,5 +1,6 @@
-using System;
+﻿using System;
 using AntarusPoFinder.Core.Domain;
+using AntarusPoFinder.Core.Services.RemoteAssist;
 
 namespace AntarusPoFinder.Core.Data;
 
@@ -31,10 +32,13 @@ public partial class Database
         }
         ExecuteNonQuery("""
             INSERT INTO tickets(id, ticket_type, text, status, created_by, created_by_role, created_at, updated_at,
-                                severity, fw_sync_id, fw_label, rustdesk_id, machine_name)
-            VALUES(@id, @type, @text, @status, @by, @role, @created, @updated, @sev, @fwsync, @fwlabel, @rustdesk, @machine)
+                                severity, fw_sync_id, fw_label, rustdesk_id, machine_name, remote_access_password, remote_access_expires_at, remote_access_updated_at)
+            VALUES(@id, @type, @text, @status, @by, @role, @created, @updated, @sev, @fwsync, @fwlabel, @rustdesk, @machine, @rp, @re, @ra)
             """, cmd =>
         {
+            cmd.Parameters.AddWithValue("@rp", t.Status == TicketStatus.Closed ? "" : TicketRemoteAccess.ValidCiphertext(t.RemoteAccessPassword));
+            cmd.Parameters.AddWithValue("@re", t.Status == TicketStatus.Closed ? "" : t.RemoteAccessExpiresAt);
+            cmd.Parameters.AddWithValue("@ra", t.RemoteAccessUpdatedAt);
             cmd.Parameters.AddWithValue("@sev", FwBugSeverity.Normalize(t.Severity));
             cmd.Parameters.AddWithValue("@fwsync", t.FwSyncId ?? "");
             cmd.Parameters.AddWithValue("@fwlabel", t.FwLabel ?? "");
@@ -63,7 +67,12 @@ public partial class Database
         if (current is null) return false;
         if (string.CompareOrdinal(updatedAt, current) <= 0) return true; // known but stale — already applied, don't retry forever
 
-        ExecuteNonQuery("UPDATE tickets SET status=@s, updated_at=@u WHERE id=@id", cmd =>
+        ExecuteNonQuery("""
+            UPDATE tickets SET status=@s, updated_at=@u,
+                remote_access_password=CASE WHEN @s='closed' THEN '' ELSE remote_access_password END,
+                remote_access_expires_at=CASE WHEN @s='closed' THEN '' ELSE remote_access_expires_at END,
+                remote_access_updated_at=CASE WHEN @s='closed' THEN MAX(remote_access_updated_at,@u) ELSE remote_access_updated_at END WHERE id=@id
+            """, cmd =>
         {
             cmd.Parameters.AddWithValue("@s", status);
             cmd.Parameters.AddWithValue("@u", updatedAt);
@@ -75,7 +84,7 @@ public partial class Database
     public List<Ticket> GetTickets()
     {
         var result = new List<Ticket>();
-        using var r = ExecuteReader("SELECT id, ticket_type, text, status, created_by, created_by_role, created_at, updated_at, severity, fw_sync_id, fw_label, rustdesk_id, machine_name FROM tickets ORDER BY created_at DESC");
+        using var r = ExecuteReader("SELECT id, ticket_type, text, status, created_by, created_by_role, created_at, updated_at, severity, fw_sync_id, fw_label, rustdesk_id, machine_name, remote_access_password, remote_access_expires_at, remote_access_updated_at FROM tickets ORDER BY created_at DESC");
         while (r.Read())
             result.Add(new Ticket
             {
@@ -92,6 +101,9 @@ public partial class Database
                 FwLabel = GetString(r, "fw_label"),
                 RustDeskId = GetString(r, "rustdesk_id"),
                 MachineName = GetString(r, "machine_name"),
+                RemoteAccessPassword = GetString(r, "remote_access_password"),
+                RemoteAccessExpiresAt = GetString(r, "remote_access_expires_at"),
+                RemoteAccessUpdatedAt = GetString(r, "remote_access_updated_at"),
             });
         return result;
     }
@@ -119,6 +131,8 @@ public partial class Database
             return true;
         }
 
+        var remoteChanged = ApplyTicketRemoteAccess(t.Id, t.RustDeskId, t.RemoteAccessPassword,
+            t.RemoteAccessExpiresAt, t.RemoteAccessUpdatedAt);
         var newer = string.CompareOrdinal(t.UpdatedAt, current) > 0;
         var rustDeskIdChanged = false;
         if (!string.IsNullOrEmpty(t.RustDeskId))
@@ -152,11 +166,16 @@ public partial class Database
             }
         }
 
-        if (!newer) return rustDeskIdChanged || machineNameChanged;
+        if (!newer) return remoteChanged || rustDeskIdChanged || machineNameChanged;
 
         var status = ExecuteScalar("SELECT status FROM tickets WHERE id=@id",
             cmd => cmd.Parameters.AddWithValue("@id", t.Id)) as string ?? "";
-        ExecuteNonQuery("UPDATE tickets SET status=@s, updated_at=@u WHERE id=@id", cmd =>
+        ExecuteNonQuery("""
+            UPDATE tickets SET status=@s, updated_at=@u,
+                remote_access_password=CASE WHEN @s='closed' THEN '' ELSE remote_access_password END,
+                remote_access_expires_at=CASE WHEN @s='closed' THEN '' ELSE remote_access_expires_at END,
+                remote_access_updated_at=CASE WHEN @s='closed' THEN MAX(remote_access_updated_at,@u) ELSE remote_access_updated_at END WHERE id=@id
+            """, cmd =>
         {
             cmd.Parameters.AddWithValue("@s", t.Status);
             cmd.Parameters.AddWithValue("@u", t.UpdatedAt);
@@ -164,7 +183,32 @@ public partial class Database
         });
         // Отметка времени подвинулась, а статус тот же (обмен по кругу, повторная выкладка) — для
         // человека не поменялось ничего, и в счётчик «получено» это попадать не должно.
-        return rustDeskIdChanged || machineNameChanged || !string.Equals(status, t.Status, StringComparison.Ordinal);
+        return remoteChanged || rustDeskIdChanged || machineNameChanged || !string.Equals(status, t.Status, StringComparison.Ordinal);
+    }
+
+    /// <summary>Independent LWW revision. Empty password is a revocation tombstone.</summary>
+    public bool ApplyTicketRemoteAccess(string id, string rustDeskId, string password, string expiresAt, string at)
+    {
+        if (string.IsNullOrEmpty(at)) return false;
+        var current = ExecuteScalar("SELECT remote_access_updated_at FROM tickets WHERE id=@id",
+            cmd => cmd.Parameters.AddWithValue("@id", id)) as string;
+        if (current is null || string.CompareOrdinal(at, current) <= 0) return false;
+        ExecuteNonQuery("""
+            UPDATE tickets SET
+                rustdesk_id=CASE WHEN @rd='' THEN rustdesk_id ELSE @rd END,
+                remote_access_password=CASE WHEN status='closed' THEN '' ELSE @p END,
+                remote_access_expires_at=CASE WHEN status='closed' THEN '' ELSE @e END,
+                remote_access_updated_at=@a,
+                updated_at=MAX(updated_at,@a) WHERE id=@id
+            """, cmd =>
+        {
+            cmd.Parameters.AddWithValue("@id", id);
+            cmd.Parameters.AddWithValue("@rd", rustDeskId ?? "");
+            cmd.Parameters.AddWithValue("@p", TicketRemoteAccess.ValidCiphertext(password));
+            cmd.Parameters.AddWithValue("@e", expiresAt ?? "");
+            cmd.Parameters.AddWithValue("@a", at);
+        });
+        return true;
     }
 
     // ── Sync bookkeeping ─────────────────────────────────────────────────────

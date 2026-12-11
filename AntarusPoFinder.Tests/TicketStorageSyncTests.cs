@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -23,6 +23,40 @@ namespace AntarusPoFinder.Tests;
 /// впустую. Настоящего бакета и настоящих ключей тут нет и быть не должно — хранилище подставное.</summary>
 public class TicketStorageSyncTests
 {
+    [Fact]
+    public async Task TicketRemoteAccess_GrantConsumeAndCloseConvergeBetweenMachines()
+    {
+        using var machines = new TwoMachines();
+        var storage = new FakeStorage();
+        var ticket = NewTicket("remote-grant");
+        ticket.Type = TicketType.FwBug;
+        ticket.RustDeskId = "123456789";
+        ticket.RemoteAccessPassword = AntarusPoFinder.Core.Services.RemoteAssist.TicketRemoteAccess.Encrypt("Synthetic123");
+        ticket.RemoteAccessExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30).ToString("O");
+        ticket.RemoteAccessUpdatedAt = "2026-12-01T10:01:00.000";
+        ticket.UpdatedAt = ticket.RemoteAccessUpdatedAt;
+        machines.DbA.InsertTicketIfMissing(ticket);
+        await TicketStorageSync.RunAsync(machines.DbA, storage);
+        await TicketStorageSync.RunAsync(machines.DbB, storage);
+        Assert.True(TicketBoard.CanConnectRemote(Assert.Single(machines.DbB.GetTickets())));
+        Assert.DoesNotContain("Synthetic123", string.Join("", storage.Objects.Values));
+
+        machines.DbA.ApplyTicketRemoteAccess(ticket.Id, ticket.RustDeskId, "", ticket.RemoteAccessExpiresAt,
+            "2026-12-01T10:02:00.000");
+        await TicketStorageSync.RunAsync(machines.DbA, storage);
+        await TicketStorageSync.RunAsync(machines.DbB, storage);
+        Assert.Empty(Assert.Single(machines.DbB.GetTickets()).RemoteAccessPassword);
+        Assert.False(TicketBoard.CanConnectRemote(Assert.Single(machines.DbB.GetTickets())));
+
+        machines.DbB.ApplyTicketStatusIfNewer(ticket.Id, TicketStatus.Closed, "2026-12-01T10:03:00.000");
+        await TicketStorageSync.RunAsync(machines.DbB, storage);
+        await TicketStorageSync.RunAsync(machines.DbA, storage);
+        Assert.Equal(TicketStatus.Closed, Assert.Single(machines.DbA.GetTickets()).Status);
+        Assert.Empty(Assert.Single(machines.DbA.GetTickets()).RemoteAccessExpiresAt);
+        machines.DbA.ApplyRemoteTicket(ticket);
+        Assert.False(TicketBoard.CanConnectRemote(Assert.Single(machines.DbA.GetTickets())));
+    }
+
     [Fact]
     public void RustDeskId_SerializesAndDeserializesStoragePayload()
     {

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using AntarusPoFinder.Core.Data;
 using AntarusPoFinder.Core.Services;
 
@@ -9,6 +9,8 @@ namespace AntarusPoFinder.App;
 /// injection instead of a God-object reference.</summary>
 public class AppServices
 {
+    private Services.TicketRemoteAccessController? _remoteAccess;
+    public Services.TicketRemoteAccessController RemoteAccess => _remoteAccess ??= new(this);
     public Database Db { get; }
     public ConfigService Cfg { get; }
     public HierarchyService Hierarchy { get; }

@@ -1,4 +1,4 @@
-namespace AntarusPoFinder.Core.Domain;
+﻿namespace AntarusPoFinder.Core.Domain;
 
 /// <summary>A bug report / suggestion raised by any role from the "Тикеты" page. Synced between
 /// machines as an append-only event log on the shared network drive (see TicketSyncService in
@@ -21,6 +21,11 @@ public class Ticket
     public string CreatedByRole { get; set; } = "";
     public string CreatedAt { get; set; } = "";
     public string UpdatedAt { get; set; } = "";
+    /// <summary>Only enc: AES-GCM ciphertext. Never the plaintext RustDesk password.</summary>
+    public string RemoteAccessPassword { get; set; } = "";
+    public string RemoteAccessExpiresAt { get; set; } = "";
+    public string RemoteAccessUpdatedAt { get; set; } = "";
+    public override string ToString() => $"Ticket {{ Id = {Id}, RemoteAccessPassword = <скрыт> }}";
     public string RustDeskId { get; set; } = "";
     public string MachineName { get; set; } = "";
 

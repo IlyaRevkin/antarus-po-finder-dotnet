@@ -1,5 +1,6 @@
-using AntarusPoFinder.Core.Domain;
+﻿using AntarusPoFinder.Core.Domain;
 using AntarusPoFinder.Core.Services;
+using AntarusPoFinder.Core.Services.RemoteAssist;
 
 namespace AntarusPoFinder.Tests;
 
@@ -12,7 +13,9 @@ public class TicketRemoteConnectTests
     [InlineData("123456789", true)]
     public void ConnectActionRequiresTargetId(string? id, bool expected)
     {
-        var ticket = new Ticket { RustDeskId = id! };
+        var ticket = new Ticket { Type = TicketType.FwBug, RustDeskId = id!,
+            RemoteAccessPassword = TicketRemoteAccess.Encrypt("Synthetic123"),
+            RemoteAccessExpiresAt = DateTimeOffset.UtcNow.AddMinutes(10).ToString("O") };
 
         Assert.Equal(expected, TicketBoard.CanConnectRemote(ticket));
     }

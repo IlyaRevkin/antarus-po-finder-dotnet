@@ -21,7 +21,7 @@ namespace AntarusPoFinder.Core.Services;
 /// тот день, когда его написали.</summary>
 public static class TicketBoard
 {
-    public static bool CanConnectRemote(Ticket? ticket) => !string.IsNullOrWhiteSpace(ticket?.RustDeskId);
+    public static bool CanConnectRemote(Ticket? ticket) => RemoteAssist.TicketRemoteAccess.IsOpen(ticket);
 
     /// <summary>Тикет, который ещё чего-то требует, — то есть ЛЮБОЙ НЕЗАКРЫТЫЙ.
     ///

@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using AntarusPoFinder.Core.Domain;
@@ -20,7 +20,11 @@ public record TicketEvent(
     // Критичность и ссылка на прошивку — только у багов прошивок. Со значениями по умолчанию,
     // чтобы события, лежащие на диске с прошлой версии, разбирались по-прежнему, а не терялись целиком.
     string? Severity = null, string? FwSyncId = null, string? FwLabel = null, string? RustDeskId = null,
-    string? MachineName = null);
+    string? MachineName = null, string? RemoteAccessPassword = null,
+    string? RemoteAccessExpiresAt = null, string? RemoteAccessUpdatedAt = null)
+{
+    public override string ToString() => $"TicketEvent {{ TicketId = {TicketId}, EventType = {EventType}, RemoteAccessPassword = <скрыт> }}";
+}
 
 /// <summary>Синхронизация тикетов между машинами через тот же сетевой «Конфиг» канал, что и
 /// ConfigSyncService, но отдельным механизмом: ConfigSyncService каждый раз перезаписывает единый
@@ -47,7 +51,17 @@ public static class TicketSyncService
     public static (string Filename, string Payload) BuildCreateEvent(Ticket t)
     {
         var ev = new TicketEvent(Guid.NewGuid().ToString(), t.Id, "create", t.Type, t.Text, t.Status, t.CreatedBy, t.CreatedByRole, t.CreatedAt,
-            t.Severity, t.FwSyncId, t.FwLabel, t.RustDeskId, t.MachineName);
+            t.Severity, t.FwSyncId, t.FwLabel, t.RustDeskId, t.MachineName, TicketRemoteAccess.ValidCiphertext(t.RemoteAccessPassword),
+            t.RemoteAccessExpiresAt, t.RemoteAccessUpdatedAt);
+        return (FileNameFor(ev), JsonSerializer.Serialize(ev));
+    }
+
+    public static (string Filename, string Payload) BuildRemoteAccessEvent(Ticket t)
+    {
+        var ev = new TicketEvent(Guid.NewGuid().ToString(), t.Id, "remote-access", null, null,
+            t.Status, t.CreatedBy, t.CreatedByRole, t.RemoteAccessUpdatedAt,
+            RustDeskId: t.RustDeskId, RemoteAccessPassword: TicketRemoteAccess.ValidCiphertext(t.RemoteAccessPassword),
+            RemoteAccessExpiresAt: t.RemoteAccessExpiresAt, RemoteAccessUpdatedAt: t.RemoteAccessUpdatedAt);
         return (FileNameFor(ev), JsonSerializer.Serialize(ev));
     }
 
@@ -241,6 +255,9 @@ public static class TicketSyncService
                 FwLabel = ev.FwLabel ?? "",
                 RustDeskId = ev.RustDeskId ?? "",
                 MachineName = ev.MachineName ?? "",
+                RemoteAccessPassword = TicketRemoteAccess.ValidCiphertext(ev.RemoteAccessPassword),
+                RemoteAccessExpiresAt = ev.RemoteAccessExpiresAt ?? "",
+                RemoteAccessUpdatedAt = ev.RemoteAccessUpdatedAt ?? "",
             });
             services.Db.MarkTicketSyncFileApplied(name);
             knownTicketIds.Add(ev.TicketId);
@@ -255,6 +272,14 @@ public static class TicketSyncService
             applied++;
         }
 
+        foreach (var (name, ev) in pending.Where(p => p.Ev.EventType == "remote-access"))
+        {
+            if (!knownTicketIds.Contains(ev.TicketId)) continue;
+            services.Db.ApplyTicketRemoteAccess(ev.TicketId, ev.RustDeskId ?? "", ev.RemoteAccessPassword ?? "",
+                ev.RemoteAccessExpiresAt ?? "", ev.RemoteAccessUpdatedAt ?? ev.At);
+            services.Db.MarkTicketSyncFileApplied(name);
+            applied++;
+        }
         return applied;
     }
 }

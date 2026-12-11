@@ -35,6 +35,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
     /// малом интервале, потому что сама проверка дешёвая (см. ConfigSyncService.ReadShared — читает
     /// только Конфиг\revision.json, пока ревизия не выросла).</summary>
     private DispatcherTimer? _revisionPollTimer;
+    private DispatcherTimer? _remoteAssistSyncTimer;
     private DispatcherTimer? _sessionTimer;
     private DispatcherTimer? _sessionTerminationTimer;
     private readonly SessionFilePoller _sessionTerminationPoller =
@@ -285,6 +286,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
     {
         _services = services;
         Notifications = new NotificationCenter(services.Db, services.Cfg);
+        _services.RemoteAccess.Changed += OnRemoteAccessChanged;
 
         foreach (var (pageId, label, section) in RolesConfig.NavItems)
         {
@@ -916,8 +918,27 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
 
     // ── Startup timers (mirrors app.py's exact sequence) ─────────────────────
 
+    private async void OnRemoteAccessChanged()
+    {
+        SyncTicketsNow();
+        await SyncTicketsWithStorageAsync(force: true);
+        ReloadOpenTicketsPage();
+        if (_services.RemoteAccess.LastError is { } error) ShowStatus(error);
+    }
+
     private void StartTimers()
     {
+        // Access offers and remote closure must travel while the ticket page is open or
+        // this machine hosts a session, independently of the ordinary five-minute quiet period.
+        _remoteAssistSyncTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+        _remoteAssistSyncTimer.Tick += async (_, _) =>
+        {
+            if (!_services.RemoteAccess.IsHostingAny && CurrentPageId is not ("fwbugs" or "tickets")) return;
+            SyncTicketsNow();
+            await SyncTicketsWithStorageAsync(force: true);
+            ReloadOpenTicketsPage();
+        };
+        _remoteAssistSyncTimer.Start();
         // 1000ms once: ensure disk folder structure exists. Deliberately BEFORE the 1500ms sync tick
         // below (was 2000ms/after, until live-testing Task 3 exposed the race that ordering caused —
         // see EnsureHierarchy's own doc): EnsureStructure silently auto-moves top-level unrecognised

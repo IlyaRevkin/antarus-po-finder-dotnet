@@ -21,7 +21,15 @@ public partial class TicketsView : UserControl
     private class TicketRow
     {
         public required Ticket Ticket { get; init; }
-        public bool CanConnectRemote => TicketBoard.CanConnectRemote(Ticket);
+        public required AppServices Services { get; init; }
+        public bool CanConnectRemote => (Services.Cfg.CurrentRole() == TicketVisibility.Programmer ||
+            AppSessions.IsAdmin(Services.Cfg.CurrentRole())) && TicketBoard.CanConnectRemote(Ticket);
+        public bool CanGrantRemote => TicketRemoteAccess.CanGrant(Ticket, Services.Cfg.CurrentRole(),
+            Services.CurrentUserName, Environment.MachineName) && !Services.RemoteAccess.IsBusy && !Services.RemoteAccess.IsHosting(Ticket.Id);
+        public bool CanRevokeRemote => Services.RemoteAccess.IsHosting(Ticket.Id);
+        public string RemoteState => CanRevokeRemote
+            ? (TicketRemoteAccess.IsOpen(Ticket) ? "Доступ открыт · до " + DateTimeOffset.Parse(Ticket.RemoteAccessExpiresAt).ToLocalTime().ToString("HH:mm") : "Сеанс подключения · пароль использован")
+            : TicketRemoteAccess.IsOpen(Ticket) ? "Доступ открыт" : "";
         public string TypeLabel => TicketType.Label(Ticket.Type);
 
         /// <summary>Критичность словом — пусто у всего, кроме багов прошивок.</summary>
@@ -105,7 +113,8 @@ public partial class TicketsView : UserControl
 
         ApplyTab();
         ApplyPageLayout();
-        Loaded += (_, _) => Activate();
+        Loaded += (_, _) => { _services.RemoteAccess.Changed += RemoteAccessChanged; Activate(); };
+        Unloaded += (_, _) => _services.RemoteAccess.Changed -= RemoteAccessChanged;
     }
 
     /// <summary>Бета: страница — это СПИСОК, а не ряд кнопок под ним. Тикет Ильи дословно:
@@ -404,7 +413,7 @@ ApplyScopeHint();
             .Select(c => (Column: c, Direction: c.SortDirection))
             .ToList();
 
-        TicketsGrid.ItemsSource = visible.Select(t => new TicketRow { Ticket = t }).ToList();
+        TicketsGrid.ItemsSource = visible.Select(t => new TicketRow { Ticket = t, Services = _services }).ToList();
 
         if (sort.Count > 0)
         {
@@ -430,11 +439,47 @@ ApplyScopeHint();
 
     private void TicketsGrid_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateActionButtons();
 
+    private void RemoteAccessChanged()
+    {
+        ReloadGrid();
+        if (_services.RemoteAccess.LastError is { } error)
+            _host.ShowStatus(error, category: NotificationCategory.General);
+    }
+
+    private async void GrantRemoteAccess_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not Button { DataContext: TicketRow row } button || !row.CanGrantRemote) return;
+        button.IsEnabled = false;
+        try
+        {
+            await _services.RemoteAccess.OpenAsync(row.Ticket);
+            _host.ShowStatus("Доступ программисту открыт на 30 минут", category: NotificationCategory.General);
+            RemoteAccessChanged();
+        }
+        catch (Exception ex) { AppMessageBox.Show(ex.Message, "Удалённый доступ", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        finally { button.IsEnabled = true; }
+    }
+
+    private async void RevokeRemoteAccess_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not FrameworkElement { DataContext: TicketRow row } || !row.CanRevokeRemote) return;
+        try
+        {
+            await _services.RemoteAccess.CloseAsync();
+            _host.ShowStatus("Доступ программисту закрыт", category: NotificationCategory.General);
+            RemoteAccessChanged();
+        }
+        catch { AppMessageBox.Show("RustDesk не подтвердил отзыв доступа. Остановите RustDesk на этом компьютере.",
+            "Удалённый доступ", MessageBoxButton.OK, MessageBoxImage.Warning); }
+    }
+
     private void ConnectRustDesk_Click(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
         if (sender is not FrameworkElement { DataContext: TicketRow row } ||
-            !TicketBoard.CanConnectRemote(row.Ticket)) return;
+            !row.CanConnectRemote) return;
 
         try
         {
@@ -445,14 +490,15 @@ ApplyScopeHint();
                 return;
             }
 
-            Process.Start(new ProcessStartInfo(exe, RustDeskService.BuildConnectArguments(row.Ticket.RustDeskId))
+            _services.Cfg.ApplyRustDeskConfigToThisMachine();
+            Process.Start(new ProcessStartInfo(exe, TicketRemoteAccess.BuildConnectArguments(row.Ticket))
             {
                 UseShellExecute = true
             });
         }
-        catch (Exception ex)
+        catch
         {
-            AppMessageBox.Show($"Не удалось запустить RustDesk.\n{ex.Message}", "RustDesk", MessageBoxButton.OK, MessageBoxImage.Error);
+            AppMessageBox.Show("Не удалось запустить RustDesk. Проверьте комплект Finder и срок доступа.", "RustDesk", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -759,7 +805,7 @@ ApplyScopeHint();
         _ = SyncWithStorageAsync();
     }
 
-    private void SetStatus_Click(object sender, RoutedEventArgs e)
+    private async void SetStatus_Click(object sender, RoutedEventArgs e)
     {
         if (TicketsGrid.SelectedItem is not TicketRow row) return;
         if ((sender as Button)?.Tag is not string newStatus) return;
@@ -772,7 +818,20 @@ ApplyScopeHint();
         // возможных: он неотличим от сломанной синхронизации.
         if (!TicketVisibility.CanModerate(row.Ticket, _services.Cfg.CurrentRole(), _services.CurrentUserName)) return;
 
-        var at = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss.fff");
+        if (newStatus == TicketStatus.Closed && _services.RemoteAccess.IsHosting(row.Ticket.Id))
+        {
+            try { await _services.RemoteAccess.CloseAsync(); }
+            catch
+            {
+                AppMessageBox.Show("RustDesk не подтвердил отзыв. Остановите RustDesk перед закрытием тикета.",
+                    "Удалённый доступ", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+        }
+        var latest = _services.Db.GetTickets().First(t => t.Id == row.Ticket.Id);
+        var statusAt = DateTime.Now;
+        if (DateTime.TryParse(latest.UpdatedAt, out var previousAt) && previousAt >= statusAt) statusAt = previousAt.AddMilliseconds(1);
+        var at = statusAt.ToString("yyyy-MM-ddTHH:mm:ss.fff");
         _services.Db.ApplyTicketStatusIfNewer(row.Ticket.Id, newStatus, at);
         // Запись в очередь автовыгрузки идёт по УЖЕ НОВОМУ состоянию: сам row.Ticket в памяти
         // остался со старым статусом, и отправить его значило бы отправить то, что только что

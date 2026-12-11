@@ -12,6 +12,12 @@ namespace AntarusPoFinder.App;
 
 public partial class App : Application
 {
+    private async Task RunRustDeskGuardAsync()
+    {
+        var result = await Services.RustDeskAccessGuard.RunAsync();
+        Shutdown(result);
+    }
+
     private static readonly string CrashLogPath = Path.Combine(ConfigService.AppData, "crash.log");
 
     /// <summary>Set right after AppServices is constructed below — null until then, so a crash
@@ -118,6 +124,12 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        if (e.Args.Length == 1 && e.Args[0] == "--rustdesk-access-guard")
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            _ = RunRustDeskGuardAsync();
+            return;
+        }
         base.OnStartup(e);
 
         ApplyToolTipTiming();

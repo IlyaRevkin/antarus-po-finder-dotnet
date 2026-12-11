@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Linq;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -113,7 +113,11 @@ public static class TicketStorageSync
         string CreatedBy, string CreatedByRole, string CreatedAt, string UpdatedAt,
         List<CommentPayload>? Comments = null,
         string? Severity = null, string? FwSyncId = null, string? FwLabel = null, string? RustDeskId = null,
-        string? MachineName = null);
+        string? MachineName = null, string? RemoteAccessPassword = null,
+        string? RemoteAccessExpiresAt = null, string? RemoteAccessUpdatedAt = null)
+    {
+        public override string ToString() => $"TicketPayload {{ Id = {Id}, RemoteAccessPassword = <скрыт> }}";
+    }
 
     /// <summary>Реплика переписки внутри объекта тикета. Отдельным объектом в хранилище реплики не
     /// лежат намеренно: их всегда читают вместе с тикетом, а один объект вместо десятка — это и
@@ -143,7 +147,9 @@ public static class TicketStorageSync
             string.IsNullOrEmpty(t.FwSyncId) ? null : t.FwSyncId,
             string.IsNullOrEmpty(t.FwLabel) ? null : t.FwLabel,
             string.IsNullOrEmpty(t.RustDeskId) ? null : t.RustDeskId,
-            string.IsNullOrEmpty(t.MachineName) ? null : t.MachineName),
+            string.IsNullOrEmpty(t.MachineName) ? null : t.MachineName,
+            RemoteAssist.TicketRemoteAccess.ValidCiphertext(t.RemoteAccessPassword),
+            t.RemoteAccessExpiresAt, t.RemoteAccessUpdatedAt),
         JsonOptions);
 
     /// <summary>Разбор объекта из хранилища. Терпимый: незнакомые поля игнорируются, отсутствующий
@@ -174,6 +180,9 @@ public static class TicketStorageSync
                 FwLabel = (p.FwLabel ?? "").Trim(),
                 RustDeskId = p.RustDeskId ?? "",
                 MachineName = p.MachineName ?? "",
+                RemoteAccessPassword = RemoteAssist.TicketRemoteAccess.ValidCiphertext(p.RemoteAccessPassword),
+                RemoteAccessExpiresAt = p.RemoteAccessExpiresAt ?? "",
+                RemoteAccessUpdatedAt = p.RemoteAccessUpdatedAt ?? "",
             };
         }
         catch (JsonException) { return null; }
@@ -262,6 +271,7 @@ public static class TicketStorageSync
             if (IsTicketObject(entry.Key)) remote[entry.Key] = entry;
 
         int pulled = 0, pushed = 0, failed = 0;
+        var remoteAccessRevisions = new Dictionary<string, string>(StringComparer.Ordinal);
         var missingRemoteRustDeskIds = new HashSet<string>(StringComparer.Ordinal);
         var missingRemoteMachineNames = new HashSet<string>(StringComparer.Ordinal);
 
@@ -287,6 +297,7 @@ public static class TicketStorageSync
             if (ticket is null) { failed++; continue; }
 
             var changed = db.ApplyRemoteTicket(ticket);
+            remoteAccessRevisions[key] = ticket.RemoteAccessUpdatedAt;
             if (string.IsNullOrEmpty(ticket.RustDeskId)) missingRemoteRustDeskIds.Add(key);
             if (string.IsNullOrEmpty(ticket.MachineName)) missingRemoteMachineNames.Add(key);
             // Переписка приезжает ВСЕГДА, даже если сам тикет не изменился: реплику могли добавить
@@ -316,7 +327,9 @@ public static class TicketStorageSync
             // новее того, которое мы в бакете видели.
             var upToDate = seen is not null && remote.ContainsKey(key) &&
                            string.CompareOrdinal(t.UpdatedAt, seen.RemoteUpdatedAt) <= 0 &&
-                           !needsRustDeskId && !needsMachineName;
+                           !needsRustDeskId && !needsMachineName &&
+                           (!remoteAccessRevisions.TryGetValue(key, out var remoteRevision) ||
+                            string.CompareOrdinal(t.RemoteAccessUpdatedAt, remoteRevision) <= 0);
             if (upToDate) continue;
 
             var error = await storage.PutAsync(key, Serialize(t, db.GetTicketComments(t.Id)), ct);

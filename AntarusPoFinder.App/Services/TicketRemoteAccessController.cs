@@ -1,0 +1,171 @@
+using System.Diagnostics;
+using System.IO;
+using System.Text.Json;
+using System.Windows.Threading;
+using AntarusPoFinder.Core.Domain;
+using AntarusPoFinder.Core.Services.RemoteAssist;
+
+namespace AntarusPoFinder.App.Services;
+
+/// <summary>One active local grant, independent of the currently displayed page.</summary>
+public sealed class TicketRemoteAccessController(AppServices services)
+{
+    private Process? _guard;
+    private string? _ticketId;
+    private DispatcherTimer? _timer;
+    private bool _closing;
+    private Task? _observer;
+    public event Action? Changed;
+    public bool IsHosting(string id) => _ticketId == id;
+    public bool IsHostingAny => _ticketId is not null;
+    public bool IsBusy { get; private set; }
+
+    public async Task OpenAsync(Ticket ticket)
+    {
+        if (IsBusy) throw new InvalidOperationException("Дождитесь открытия доступа.");
+        IsBusy = true;
+        try { await OpenCoreAsync(ticket); }
+        finally { IsBusy = false; Changed?.Invoke(); }
+    }
+
+    private async Task OpenCoreAsync(Ticket ticket)
+    {
+        if (!TicketRemoteAccess.CanGrant(ticket, services.Cfg.CurrentRole(), services.CurrentUserName, Environment.MachineName))
+            throw new InvalidOperationException("Открыть доступ можно только для своего баг-тикета на компьютере, где он создан.");
+        if (RustDeskService.ResolveExe(null) is null)
+            throw new InvalidOperationException("В комплекте Finder не найден rustdesk/RustDesk.exe. Восстановите папку rustdesk из дистрибутива Finder.");
+        if (!services.Cfg.HasRustDeskSettings())
+            throw new InvalidOperationException("Не настроен кастом-сервер RustDesk. Импортируйте настройки удалённого доступа.");
+        if (_guard is not null) await CloseAsync();
+        LastError = null;
+        services.Cfg.ApplyRustDeskConfigToThisMachine();
+        var start = new ProcessStartInfo(Environment.ProcessPath!, "--rustdesk-access-guard")
+        {
+            UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden,
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        var guard = Process.Start(start) ?? throw new IOException("Не удалось запустить защиту временного доступа.");
+        _guard = guard;
+        _ticketId = ticket.Id;
+        try
+        {
+            var bootstrap = new RustDeskAccessGuard.Bootstrap
+            {
+                Rendezvous = services.Cfg.RustDeskRendezvousServer(),
+                Relay = services.Cfg.RustDeskRelayServer(), Key = services.Cfg.RustDeskKey()
+            };
+            await guard.StandardInput.WriteLineAsync(TicketRemoteAccess.Encrypt(JsonSerializer.Serialize(bootstrap)));
+            await guard.StandardInput.FlushAsync();
+            var ready = await guard.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(60));
+            var grant = JsonSerializer.Deserialize<RustDeskAccessGuard.Grant>(TicketRemoteAccess.Decrypt(ready));
+            if (grant is null || TicketRemoteAccess.ValidCiphertext(grant.Password).Length == 0)
+                throw new IOException();
+            var fresh = services.Db.GetTickets().First(t => t.Id == ticket.Id);
+            if (!TicketRemoteAccess.CanGrant(fresh, services.Cfg.CurrentRole(), services.CurrentUserName, Environment.MachineName))
+                throw new IOException();
+            ticket.RustDeskId = grant.Id;
+            ticket.RemoteAccessPassword = grant.Password;
+            ticket.RemoteAccessExpiresAt = grant.ExpiresAt;
+            Save(ticket);
+            _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _timer.Tick += async (_, _) =>
+            {
+                var current = services.Db.GetTickets().FirstOrDefault(t => t.Id == _ticketId);
+                if (!_closing && (current is null || current.Status == TicketStatus.Closed ||
+                    !DateTimeOffset.TryParse(current.RemoteAccessExpiresAt, out var end) || end <= DateTimeOffset.UtcNow))
+                {
+                    try { await CloseAsync(); } catch { Changed?.Invoke(); }
+                }
+            };
+            _timer.Start();
+            _observer = ObserveAsync(guard);
+        }
+        catch
+        {
+            guard.StandardInput.Close(); // EOF causes rollback in the independent guard.
+            try { await guard.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15)); } catch { }
+            ClearCredential(finished: true);
+            _guard = null; _ticketId = null;
+            guard.Dispose();
+            throw new IOException("RustDesk не подтвердил временный доступ. Проверьте комплект RustDesk и совместимость локального IPC; доступ не опубликован.");
+        }
+    }
+
+    private void Save(Ticket ticket)
+    {
+        var current = services.Db.GetTickets().First(t => t.Id == ticket.Id);
+        var at = DateTime.Now;
+        if (DateTime.TryParse(current.RemoteAccessUpdatedAt, out var previous) && previous >= at)
+            at = previous.AddMilliseconds(1);
+        ticket.RemoteAccessUpdatedAt = at.ToString("yyyy-MM-ddTHH:mm:ss.fff");
+        services.Db.ApplyTicketRemoteAccess(ticket.Id, ticket.RustDeskId, ticket.RemoteAccessPassword,
+            ticket.RemoteAccessExpiresAt, ticket.RemoteAccessUpdatedAt);
+        var ev = TicketSyncService.BuildRemoteAccessEvent(ticket);
+        services.Db.EnqueueTicketOutbox(ev.Filename, ev.Payload);
+        Changed?.Invoke();
+    }
+
+    private void ClearCredential(bool finished)
+    {
+        if (_ticketId is null) return;
+        var ticket = services.Db.GetTickets().FirstOrDefault(t => t.Id == _ticketId);
+        if (ticket is null) return;
+        ticket.RemoteAccessPassword = "";
+        if (finished) ticket.RemoteAccessExpiresAt = "";
+        Save(ticket);
+    }
+
+    private async Task ObserveAsync(Process guard)
+    {
+        var confirmedClosed = false;
+        try
+        {
+            while (await guard.StandardOutput.ReadLineAsync() is { } state)
+            {
+                if (state == "consumed") ClearCredential(finished: false);
+                if (state == "closed")
+                {
+                    confirmedClosed = true;
+                    LastError = null;
+                    ClearCredential(finished: true);
+                    break;
+                }
+                if (state == "revoke-error")
+                {
+                    if (LastError is null)
+                    {
+                        LastError = "RustDesk не подтвердил отзыв доступа. Защита повторяет отзыв; проверьте RustDesk на этом компьютере.";
+                        Changed?.Invoke();
+                    }
+                }
+            }
+            await guard.WaitForExitAsync();
+            if (!confirmedClosed) LastError = "Защита доступа завершилась без подтверждения отзыва. Проверьте, что RustDesk остановлен.";
+        }
+        catch { LastError = "Связь с защитой доступа потеряна. Проверьте, что RustDesk остановлен."; }
+        finally
+        {
+            ClearCredential(finished: true);
+            _timer?.Stop();
+            _guard = null; _ticketId = null;
+            guard.Dispose();
+            Changed?.Invoke();
+        }
+    }
+
+    public string? LastError { get; private set; }
+
+    public async Task CloseAsync()
+    {
+        if (_guard is null || _closing) return;
+        _closing = true;
+        LastError = null;
+        try
+        {
+            _guard.StandardInput.Close();
+            if (_observer is not null) await _observer.WaitAsync(TimeSpan.FromSeconds(20));
+            if (LastError is not null) throw new IOException(LastError);
+        }
+        finally { _closing = false; }
+    }
+}
