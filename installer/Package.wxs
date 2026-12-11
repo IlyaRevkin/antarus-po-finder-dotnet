@@ -36,6 +36,7 @@
                (SegneticsLoaderResolver.DefaultBundledPath = <папка приложения>\Loader\SegneticsLoader.Automation.exe),
                поэтому оператору не нужно ничего настраивать. -->
           <Directory Id="LoaderDir" Name="Loader" />
+          <Directory Id="RustDeskDir" Name="rustdesk" />
         </Directory>
       </Directory>
     </StandardDirectory>
@@ -83,6 +84,9 @@
       <!-- Встроенный Segnetics Loader ставится вместе с приложением и обновляется тем же MSI —
            так «Загрузить в ПЛК» работает из коробки, а каждое обновление Finder подтягивает
            актуальный Loader. Локальную копию SMLogix Loader синхронизирует самостоятельно. -->
+      <Feature Id="RustDeskFeature" Title="RustDesk" Level="1" AllowAbsent="no" AllowAdvertise="no">
+        <Files Directory="RustDeskDir" Include="publish\rustdesk\RustDesk.exe" />
+      </Feature>
       <Feature Id="SegneticsLoaderFeature" Title="Segnetics Loader (загрузчик в контроллер)"
                Level="1" AllowAbsent="no" AllowAdvertise="no">
         <Files Directory="LoaderDir"
