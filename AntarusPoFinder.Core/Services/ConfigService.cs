@@ -364,7 +364,7 @@ public partial class ConfigService
 
     public string Get(string key)
     {
-        var preset = Defaults.GetValueOrDefault(key, "");
+        var preset = DesignExperiments.TryGet(key, out _) ? "false" : Defaults.GetValueOrDefault(key, "");
         var stored = _db.GetSetting(key, preset);
         // Пустая строка у ключей из PresetKeys — это «не настроено», а не значение: возвращаем
         // предустановку. Так стёртое поле и приехавшая по синхронизации пустота не могут навсегда
@@ -372,7 +372,15 @@ public partial class ConfigService
         return stored.Length == 0 && PresetKeys.Contains(key) ? preset : stored;
     }
 
-    public void Set(string key, string value) => _db.SetSetting(key, value);
+    public void Set(string key, string value)
+    {
+        var isExperiment = DesignExperiments.TryGet(key, out var experiment);
+        var wasEnabled = isExperiment && Get(key).Equals("true", StringComparison.OrdinalIgnoreCase);
+        _db.SetSetting(key, value);
+        var enabled = value.Equals("true", StringComparison.OrdinalIgnoreCase);
+        if (isExperiment && wasEnabled != enabled)
+            DesignExperimentChanged?.Invoke(this, new DesignExperimentChangedEventArgs(experiment, enabled));
+    }
 
     /// <summary>Пометить настройки как «сохранил человек здесь и сейчас». Приём общего конфига не
     /// затирает такую настройку значением из снимка, который старше правки (см. таблицу

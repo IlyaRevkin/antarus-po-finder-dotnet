@@ -35,6 +35,10 @@
             <Button x:Name="TabBtnGeneral" Style="{StaticResource NavButton}" Tag="Active" Padding="16,8" Margin="0,0,4,0" Click="Tab_Click">
                 <TextBlock Text="Общие" Style="{StaticResource NavButtonContentText}"/>
             </Button>
+            <Button x:Name="TabBtnDesign" Style="{StaticResource NavButton}" Padding="16,8" Margin="0,0,4,0"
+                    Visibility="Collapsed" Click="Tab_Click">
+                <TextBlock Text="Дизайн" Style="{StaticResource NavButtonContentText}"/>
+            </Button>
             <Button x:Name="TabBtnHierarchy" Style="{StaticResource NavButton}" Padding="16,8" Margin="0,0,4,0" Click="Tab_Click">
                 <TextBlock Text="Иерархия" Style="{StaticResource NavButtonContentText}"/>
             </Button>
@@ -135,6 +139,8 @@
         <Grid Grid.Row="2" Grid.ColumnSpan="2" x:Name="SettingsBody">
         <ScrollViewer x:Name="MainScrollViewer" VerticalScrollBarVisibility="Auto">
             <Grid>
+
+                <ContentControl x:Name="DesignTab" Visibility="Collapsed"/>
 
                 <StackPanel x:Name="ItTab" Visibility="Collapsed" MaxWidth="760" HorizontalAlignment="Left">
                     <TextBlock Text="ИТ — мост обмена" Style="{StaticResource TitleText}" Margin="0,0,0,12"/>

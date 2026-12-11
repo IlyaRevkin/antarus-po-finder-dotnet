@@ -125,7 +125,8 @@ public static class ConfigSyncService
     /// миграции, а забытое имя — это молча пропущенная миграция на чужой машине, то есть ровно та
     /// поломка, которую заметят в последнюю очередь.</summary>
     private static bool IsPerMachineSetting(string key) =>
-        SkipSettingsKeys.Contains(key) || key.StartsWith(MigrationFlagPrefix, StringComparison.Ordinal);
+        SkipSettingsKeys.Contains(key) || key.StartsWith(MigrationFlagPrefix, StringComparison.Ordinal)
+        || key.StartsWith(DesignExperiments.KeyPrefix, StringComparison.Ordinal);
 
     /// <summary>Префикс отметок выполненных разовых миграций — см. <see cref="IsPerMachineSetting"/>
     /// и Database.RunDataMigrations, где они и заводятся.</summary>
@@ -152,7 +153,8 @@ public static class ConfigSyncService
     /// не общее правило (обязательность входа задаётся значением по умолчанию в ConfigService, а не
     /// синхронизацией). Транспорт обмена (sync_transport/server_url) тоже локальный: переключение на
     /// сервер отрезает машины со старой версией и потому решается на каждой машине отдельно.</summary>
-    private static readonly HashSet<string> SkipSettingsKeys = new()
+    // Реестр дополняет исключения сам: новая личная проба не должна стать общей политикой.
+    private static readonly HashSet<string> SkipSettingsKeys = new(DesignExperiments.All.Select(x => x.Key), StringComparer.Ordinal)
     {
         // Реквизиты будущего моста настраиваются локально: публикация пока не согласована.
         "bridge_address", "bridge_port", "bridge_tls", "bridge_user", "bridge_password",

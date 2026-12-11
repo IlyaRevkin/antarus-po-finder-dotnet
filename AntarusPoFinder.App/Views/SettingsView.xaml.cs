@@ -184,6 +184,7 @@ public partial class SettingsView : UserControl
         InitializeComponent();
         _services = services;
         _host = host;
+        TabBtnDesign.Visibility = AppIdentity.IsBeta ? Visibility.Visible : Visibility.Collapsed;
         _itSettings = new ItSettingsService(services.Cfg);
         Loaded += (_, _) =>
         {
@@ -379,7 +380,7 @@ public partial class SettingsView : UserControl
     /// вкладки его забывали в одном из трёх мест).</summary>
     private Button[] AllTabButtons() => new[]
     {
-        TabBtnGeneral, TabBtnHierarchy, TabBtnFirmware, TabBtnModeration, TabBtnReservations,
+        TabBtnGeneral, TabBtnDesign, TabBtnHierarchy, TabBtnFirmware, TabBtnModeration, TabBtnReservations,
         TabBtnTags, TabBtnTickets, TabBtnHosting, TabBtnEmail, TabBtnQuickApps, TabBtnLoader, TabBtnConnection, TabBtnPrinting, TabBtnUsers,
         TabBtnSessions, TabBtnRemoteAccess, TabBtnIt, TabBtnCleanup,
     };
@@ -396,6 +397,7 @@ public partial class SettingsView : UserControl
     private (string Group, Button Button)[] SidebarLayout() => new[]
     {
         ("", TabBtnGeneral),
+        ("", TabBtnDesign),
         ("РАБОТА", TabBtnHierarchy),
         ("", TabBtnFirmware),
         ("", TabBtnModeration),
@@ -577,6 +579,7 @@ public partial class SettingsView : UserControl
             "moderation" => TabBtnModeration,
             "hierarchy" => TabBtnHierarchy,
             "loader" => TabBtnLoader,
+            "design" => TabBtnDesign,
             // «Тикеты» в бете живут вкладкой настроек, а не пунктом меню (см. RolesConfig.BetaNavItems),
             // и в обход страниц поэтому не попадают вовсе. Именно на этой вкладке и пряталась вёрстка,
             // на которую пожаловался Илья: страница прокручивалась целиком, унося кнопки за край окна.
@@ -588,6 +591,7 @@ public partial class SettingsView : UserControl
 
     private void Tab_Click(object sender, RoutedEventArgs e)
     {
+        if (sender == TabBtnDesign && !AppIdentity.IsBeta) return;
         if (sender == TabBtnIt && !ItSettingsService.CanAccess(_services.Cfg.CurrentRole()))
             return;
         if (sender != TabBtnIt) CancelItChecks();
@@ -599,6 +603,7 @@ public partial class SettingsView : UserControl
         ((Button)sender).Tag = "Active";
 
         GeneralTab.Visibility = Visibility.Collapsed;
+        DesignTab.Visibility = Visibility.Collapsed;
         HierarchyTab.Visibility = Visibility.Collapsed;
         FirmwareTab.Visibility = Visibility.Collapsed;
         ModerationTab.Visibility = Visibility.Collapsed;
@@ -623,6 +628,11 @@ public partial class SettingsView : UserControl
         else if (sender == TabBtnConnection) { ConnectionTab.Visibility = Visibility.Visible; LoadConnectionTab(); }
         else if (sender == TabBtnPrinting) { PrintingTab.Visibility = Visibility.Visible; LoadPrintingTab(); }
         else if (sender == TabBtnGeneral) GeneralTab.Visibility = Visibility.Visible;
+        else if (sender == TabBtnDesign)
+        {
+            DesignTab.Content ??= new DesignExperimentsView(_services.Cfg);
+            DesignTab.Visibility = Visibility.Visible;
+        }
         // Исполнения теперь живут ВНУТРИ «Иерархии» (бета 2.0), поэтому и перерисовываются вместе
         // с ней: отдельной вкладки, по заходу на которую это делалось, больше нет.
         else if (sender == TabBtnHierarchy) { HierarchyTab.Visibility = Visibility.Visible; RenderExecutions(); RenderSubtypeExecutions(); }
@@ -668,6 +678,8 @@ public partial class SettingsView : UserControl
     /// Иерархия/Прошивки/Пользователи immediately, not just on the next fresh navigation.</summary>
     public void ApplyRoleVisibility()
     {
+        // Оформление личное: бета-вкладку видят все роли.
+        TabBtnDesign.Visibility = AppIdentity.IsBeta ? Visibility.Visible : Visibility.Collapsed;
         var role = _services.Cfg.CurrentRole();
         var isAdmin = Core.Services.AppSessions.IsAdmin(role);
 
