@@ -55,7 +55,7 @@ public class UpdateSourceSelectionTests
     public async Task CheckForUpdatesAsync_FolderAvailable_UsesFolderAndDoesNotAskGitHub()
     {
         using var root = new TempRoot();
-        File.WriteAllText(Path.Combine(root.Path, "AntarusPoFinder-1.0.0.exe"), "release");
+        File.WriteAllText(Path.Combine(root.Path, AntarusPoFinder.Core.Domain.AppIdentity.IsBeta ? "AntarusPoFinderBeta-1.0.0.exe" : "AntarusPoFinder-1.0.0.exe"), "release");
 
         var handler = new FakeHttpMessageHandler(_ =>
             new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(OneReleaseJson) });
@@ -154,7 +154,7 @@ public class UpdateSourceSelectionTests
     public async Task ProbeSourcesAsync_FolderAliveGitHubDown_EffectiveSourceIsFolder()
     {
         using var root = new TempRoot();
-        File.WriteAllText(Path.Combine(root.Path, "AntarusPoFinder-2.0.0.exe"), "release");
+        File.WriteAllText(Path.Combine(root.Path, AntarusPoFinder.Core.Domain.AppIdentity.IsBeta ? "AntarusPoFinderBeta-2.0.0.exe" : "AntarusPoFinder-2.0.0.exe"), "release");
         try
         {
             AppUpdateService.SetHttpClientForTests(new HttpClient(

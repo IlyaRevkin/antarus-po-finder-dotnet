@@ -800,7 +800,9 @@ ApplyScopeHint();
         // Службы передаются ради обсуждения: реплики читаются и пишутся в базу, а после закрытия
         // окна список перечитывается — реплика меняет и время правки тикета, а по нему строится
         // порядок и решается, отдавать ли тикет в хранилище.
-        new TicketDetailDialog(row.Ticket, _services.Cfg.RootPath(), _services) { Owner = Window.GetWindow(this) }.ShowDialog();
+        new TicketDetailDialog(row.Ticket, _services.Cfg.RootPath(), _services, row,
+            GrantRemoteAccess_Click, RevokeRemoteAccess_Click, ConnectRustDesk_Click)
+            { Owner = Window.GetWindow(this) }.ShowDialog();
         ReloadGrid();
         _ = SyncWithStorageAsync();
     }

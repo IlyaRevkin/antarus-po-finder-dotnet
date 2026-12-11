@@ -34,6 +34,14 @@ namespace AntarusPoFinder.Tests;
 [Collection("wpf")]
 public partial class ViewsRenderTests
 {
+    public sealed class TicketRemoteTestRow
+    {
+        public bool CanGrantRemote { get; set; }
+        public bool CanRevokeRemote { get; set; }
+        public bool CanConnectRemote { get; set; }
+        public string RemoteState { get; set; } = "";
+    }
+
     // ── STA-поток с поднятым приложением ──────────────────────────────────────
 
     /// <summary>Один STA-поток на весь класс. xUnit гоняет тесты на пуле, а WPF так не умеет — любое
@@ -972,6 +980,31 @@ public partial class ViewsRenderTests
             Assert.NotNull(folder);
             Assert.Equal(Visibility.Collapsed, open!.Visibility);
             Assert.Equal(Visibility.Collapsed, folder!.Visibility);
+        });
+    }
+
+    [Fact]
+    public void TicketDetailDialog_ПоказываетДоступВКарточкеИПередаётДействие()
+    {
+        Ui.Run(() =>
+        {
+            using var machines = new AntarusPoFinder.Tests.TestHelpers.TwoMachines();
+            var ticket = new Ticket { Id = "remote-test", Type = TicketType.FwBug, Status = TicketStatus.Open };
+            var row = new TicketRemoteTestRow { CanGrantRemote = true };
+            var clicked = false;
+            var dialog = new TicketDetailDialog(ticket, null, machines.SvcA, row,
+                (_, _) => clicked = true);
+            dialog.Show();
+            Render(dialog);
+            var panel = Assert.IsType<StackPanel>(dialog.FindName("RemoteActionsPanel"));
+            var grant = Assert.IsType<Button>(dialog.FindName("GrantRemoteButton"));
+            var connect = Assert.IsType<Button>(dialog.FindName("ConnectRemoteButton"));
+            Assert.Equal(Visibility.Visible, panel.Visibility);
+            Assert.Equal(Visibility.Visible, grant.Visibility);
+            Assert.Equal(Visibility.Collapsed, connect.Visibility);
+            grant.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(clicked);
+            dialog.Close();
         });
     }
 

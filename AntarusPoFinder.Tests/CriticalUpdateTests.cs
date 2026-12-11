@@ -26,7 +26,9 @@ public class CriticalUpdateTests
     private sealed class FakeHandler : HttpMessageHandler
     {
         private readonly string _json;
-        public FakeHandler(string json) => _json = json;
+        public FakeHandler(string json) => _json = AntarusPoFinder.Core.Domain.AppIdentity.IsBeta
+            ? json.Replace("v1.2.3", "beta-v1.2.3").Replace("AntarusPoFinder-", "AntarusPoFinderBeta-")
+            : json;
         protected override System.Threading.Tasks.Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, System.Threading.CancellationToken ct) =>
             System.Threading.Tasks.Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
@@ -116,7 +118,7 @@ public class CriticalUpdateTests
     public async System.Threading.Tasks.Task В_папке_обновлений_меткой_служит_файл_рядом()
     {
         using var root = new TempRoot();
-        var exe = Path.Combine(root.Path, "AntarusPoFinder-2.0.0.exe");
+        var exe = Path.Combine(root.Path, AntarusPoFinder.Core.Domain.AppIdentity.IsBeta ? "AntarusPoFinderBeta-2.0.0.exe" : "AntarusPoFinder-2.0.0.exe");
         File.WriteAllText(exe, "release");
         File.WriteAllText(exe + ".critical", "");
 
@@ -129,7 +131,7 @@ public class CriticalUpdateTests
     public async System.Threading.Tasks.Task Без_файла_метки_релиз_из_папки_обычный()
     {
         using var root = new TempRoot();
-        File.WriteAllText(Path.Combine(root.Path, "AntarusPoFinder-2.0.0.exe"), "release");
+        File.WriteAllText(Path.Combine(root.Path, AntarusPoFinder.Core.Domain.AppIdentity.IsBeta ? "AntarusPoFinderBeta-2.0.0.exe" : "AntarusPoFinder-2.0.0.exe"), "release");
 
         var result = await AppUpdateService.CheckForUpdatesAsync(root.Path);
 

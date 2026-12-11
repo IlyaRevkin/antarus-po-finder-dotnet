@@ -93,8 +93,9 @@ public partial class Database
     private int _searchIndexRevision = -1;
     private int _dataRevision;
 
-    private const string SearchIndexSql = """
+    private string SearchIndexSql() => $"""
         SELECT fv.*,
+               fv.id IN (SELECT fv.id {UnreleasedFromWhere()}) AS is_on_moderation,
                es.group_id     AS group_id,
                eg.name         AS group_name,
                es.name         AS subtype_name,
@@ -104,7 +105,7 @@ public partial class Database
         JOIN equipment_subtypes es ON fv.subtype_id  = es.id
         JOIN equipment_groups   eg ON es.group_id    = eg.id
         JOIN controller_models  cm ON fv.controller_id = cm.id
-        WHERE fv.archived = 0 AND (fv.status IS NULL OR fv.status = 'active') AND {0}
+        WHERE fv.archived = 0 AND (fv.status IS NULL OR fv.status = 'active') AND {NotDeleted("fv")}
         ORDER BY fv.id DESC
         """;
 
@@ -129,11 +130,14 @@ public partial class Database
         if (_searchIndex is not null && _searchIndexRevision == _dataRevision) return _searchIndex;
 
         var rows = new List<FwVersionRecord>();
-        using (var reader = ExecuteReader(string.Format(SearchIndexSql, NotDeleted("fv"))))
+        // Тот же отбор, что у страницы модерации и её счётчика; вычисляется один раз на снимок,
+        // до фильтров поиска, без отдельного запроса на каждую карточку.
+        using (var reader = ExecuteReader(SearchIndexSql()))
         {
             while (reader.Read())
             {
                 var rec = ReadFwVersion(reader);
+                rec.IsOnModeration = GetBool(reader, "is_on_moderation");
                 rec.GroupId = GetInt(reader, "group_id");
                 rec.GroupName = GetString(reader, "group_name");
                 rec.SubtypeName = GetString(reader, "subtype_name");
@@ -762,7 +766,8 @@ public partial class Database
             if (best is not null)
             {
                 var inline = released.Count == 0 ? Array.Empty<FwVersionRecord>()
-                    : pending.Select(e => e.Row).DistinctBy(r => r.VersionRaw).ToArray();
+                    : pending.Select(e => e.Row).Where(r => r.IsOnModeration)
+                        .DistinctBy(r => r.VersionRaw).ToArray();
                 if (showAllVersions)
                     picked.AddRange(released.Select(e => ReferenceEquals(e, best)
                         ? e with { ModerationVersions = inline } : e));

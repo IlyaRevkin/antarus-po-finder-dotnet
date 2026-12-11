@@ -474,6 +474,7 @@ public partial class Database
         while (reader.Read())
         {
             var rec = ReadFwVersion(reader);
+            rec.IsOnModeration = true;
             rec.GroupName = GetString(reader, "group_name");
             rec.SubtypeName = GetString(reader, "subtype_name");
             rec.CtrlName = GetString(reader, "ctrl_name");

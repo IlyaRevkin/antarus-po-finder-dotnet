@@ -105,15 +105,126 @@ public class ReleaseModerationChangesTests
     }
 
     [Fact]
-    public void MultiplePendingVersions_AreAllVisibleUnderRelease()
+    public void MultiplePendingVersions_OnlyQueuedSuccessorIsVisibleUnderRelease()
     {
         using var f = new Fixture();
         f.Add(1, released: true);
         f.Add(2);
-        f.Add(3);
-        Assert.Equal(2, Assert.Single(f.Search()).ModerationVersions.Count);
+        var pending = f.Add(3);
+        var queued = Assert.Single(f.Db.GetModerationQueue()).Primary;
+        Assert.Equal(pending, queued.Id);
+        Assert.Equal(new[] { queued.VersionRaw }, Assert.Single(f.Search()).ModerationVersions);
         // Снимок индекса не хранит приклеенные подписи между запросами.
-        Assert.Equal(2, Assert.Single(f.Search()).ModerationVersions.Count);
+        Assert.Equal(new[] { queued.VersionRaw }, Assert.Single(f.Search()).ModerationVersions);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SupersededUnreleasedVersion_HasNoModerationBadgeOrInlineLabel(bool all)
+    {
+        using var f = new Fixture();
+        var old = f.Add(1, tags: "старыйтег");
+        var release = f.Add(2, released: true);
+        Assert.False(f.Db.GetFwVersions().Single(r => r.Id == old).Released);
+        Assert.Empty(f.Db.GetModerationQueue());
+        Assert.Equal(0, f.Db.GetUnreleasedFwVersionsCount());
+        var hit = Assert.Single(f.Search("старыйтег", all));
+        Assert.Equal(release, hit.FwVersionId);
+        Assert.False(hit.IsOnModeration);
+        Assert.Empty(hit.ModerationVersions);
+    }
+
+    [Fact]
+    public void AllUnreleasedVersions_BadgesMatchQueueMembershipAndCounter()
+    {
+        using var f = new Fixture();
+        var old = f.Add(1);
+        var pending = f.Add(2);
+        f.Add(1, hw: 2);
+        f.Add(1, execution: "3 насоса");
+        var hits = f.Search(all: true);
+        var queue = f.Db.GetModerationQueue();
+        var queuedIds = queue.SelectMany(g => g.Ids).ToHashSet();
+        Assert.Contains(hits, h => h.FwVersionId == old && !h.IsOnModeration);
+        Assert.Contains(hits, h => h.FwVersionId == pending && h.IsOnModeration);
+        Assert.All(hits, h => Assert.Equal(queuedIds.Contains(h.FwVersionId), h.IsOnModeration));
+        Assert.Equal(queue.Count, f.Db.GetUnreleasedFwVersionsCount());
+        Assert.Equal(queue.Count, hits.Count(h => h.IsOnModeration));
+    }
+
+    [Fact]
+    public void ConfigurationOutsideQueue_IsSearchableWithoutModerationBadge()
+    {
+        using var f = new Fixture();
+        var config = f.Add(1, config: "вариант", tags: "конфигурация");
+        var hit = Assert.Single(f.Search("конфигурация"));
+        Assert.Equal(config, hit.FwVersionId);
+        Assert.Empty(f.Db.GetModerationQueue());
+        Assert.Equal(0, f.Db.GetUnreleasedFwVersionsCount());
+        Assert.False(hit.IsOnModeration);
+        Assert.Empty(hit.ModerationVersions);
+    }
+
+    [Fact]
+    public void ExistingDatabase_ComputesBadgeWithoutChangingUnreleasedHistory()
+    {
+        using var f = new Fixture();
+        var old = f.Add(1, tags: "старыйтег");
+        f.Add(2, released: true);
+        using var reopened = new Database(f.File.Path);
+        var hit = Assert.Single(SearchService.Search(reopened, "старыйтег"));
+        Assert.False(hit.IsOnModeration);
+        Assert.Empty(hit.ModerationVersions);
+        Assert.Empty(reopened.GetModerationQueue());
+        Assert.False(reopened.GetFwVersions().Single(r => r.Id == old).Released);
+    }
+
+    [Fact]
+    public void QueuedCopies_BothHaveBadgesWhileCounterCountsOneGroup()
+    {
+        using var f = new Fixture();
+        var original = f.Add(1);
+        var sub = f.Db.GetSubtypesForGroup(f.Sub.GroupId).First(s => s.Id != f.Sub.Id).Id!.Value;
+        f.Add(1, subtype: sub, copyOf: f.Db.GetFwVersionSyncId(original));
+        var queue = Assert.Single(f.Db.GetModerationQueue());
+        Assert.Equal(2, queue.Records.Count);
+        Assert.Equal(1, f.Db.GetUnreleasedFwVersionsCount());
+        Assert.All(queue.Records, r => Assert.True(SearchService.ToHierarchyResult(r).IsOnModeration));
+        var hits = SearchService.Search(f.Db, "", showAllVersions: true);
+        Assert.Equal(2, hits.Count);
+        Assert.All(hits, h => Assert.True(h.IsOnModeration));
+        Assert.Equal(queue.Ids, hits.Select(h => h.FwVersionId).OrderBy(id => id).ToList());
+    }
+
+    [Theory]
+    [InlineData("release")]
+    [InlineData("reject")]
+    [InlineData("archive")]
+    [InlineData("rollback")]
+    [InlineData("delete")]
+    public void LeavingModeration_RefreshesCachedSearchAndBadge(string action)
+    {
+        using var f = new Fixture();
+        f.Add(1, released: true);
+        var pending = f.Add(2);
+        Assert.Single(Assert.Single(f.Search()).ModerationVersions);
+        Assert.Equal(1, f.Db.GetUnreleasedFwVersionsCount());
+        switch (action)
+        {
+            case "release": f.Db.ReleaseModerationGroup(new[] { pending }); break;
+            case "reject": f.Db.RejectModerationGroup(new[] { pending }); break;
+            case "archive": f.Db.ArchiveFwVersion(pending); break;
+            case "rollback": Assert.True(f.Db.RollbackFwVersion(pending)); break;
+            case "delete": f.Db.TombstoneFwVersion(pending); break;
+        }
+        Assert.Empty(f.Db.GetModerationQueue());
+        Assert.Equal(0, f.Db.GetUnreleasedFwVersionsCount());
+        Assert.All(f.Search(all: true), h =>
+        {
+            Assert.False(h.IsOnModeration);
+            Assert.Empty(h.ModerationVersions);
+        });
     }
 
     [Fact]

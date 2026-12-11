@@ -102,6 +102,11 @@ public class FwVersionRecord
     public string Execution { get; set; } = "";
 
     // Populated by joins for display purposes (not stored on this table).
+    /// <summary>Принадлежность реальной очереди модерации, вычисленная запросом очереди при чтении
+    /// поискового снимка. Не равна !Released: заменённые версии и конфигурации не стоят в очереди.
+    /// Не хранится в БД и не передаётся обменом.</summary>
+    public bool IsOnModeration { get; set; }
+
     /// <summary>Тип шкафа, которому принадлежит подтип версии — нужен фильтру поиска по типу шкафа
     /// (Database.SearchFwVersionsByTokens): подтип у версии свой, а тип берётся через него.</summary>
     public int GroupId { get; set; }

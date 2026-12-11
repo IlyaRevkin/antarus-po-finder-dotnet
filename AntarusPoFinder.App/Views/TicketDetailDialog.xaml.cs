@@ -24,11 +24,29 @@ public partial class TicketDetailDialog : Window
     /// значило бы разложить её по трём привязкам с конвертерами.</summary>
     private sealed record CommentRow(string Head, string Body);
 
-    public TicketDetailDialog(Ticket ticket, string? root, AppServices? services = null)
+    public TicketDetailDialog(Ticket ticket, string? root, AppServices? services = null,
+        object? remoteRow = null, RoutedEventHandler? grantRemote = null,
+        RoutedEventHandler? revokeRemote = null, RoutedEventHandler? connectRemote = null)
     {
         InitializeComponent();
         _ticket = ticket;
         _services = services;
+
+        if (ticket.Type == TicketType.FwBug && remoteRow is not null && services is not null)
+        {
+            RemoteActionsPanel.DataContext = remoteRow;
+            RemoteActionsPanel.Visibility = Visibility.Visible;
+            if (grantRemote is not null) GrantRemoteButton.Click += grantRemote;
+            if (revokeRemote is not null) RevokeRemoteButton.Click += revokeRemote;
+            if (connectRemote is not null) ConnectRemoteButton.Click += connectRemote;
+            void RefreshRemote() => Dispatcher.BeginInvoke(() =>
+            {
+                RemoteActionsPanel.DataContext = null;
+                RemoteActionsPanel.DataContext = remoteRow;
+            });
+            services.RemoteAccess.Changed += RefreshRemote;
+            Closed += (_, _) => services.RemoteAccess.Changed -= RefreshRemote;
+        }
 
         // Критичность в самом заголовке, а не отдельной строчкой ниже: человек, открывший тикет, должен
         // понять степень беды раньше, чем дочитает описание до конца.

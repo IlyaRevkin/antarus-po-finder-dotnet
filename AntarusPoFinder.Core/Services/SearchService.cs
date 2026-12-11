@@ -259,7 +259,7 @@ public static class SearchService
             HmiExecutableHint = row.HmiExecutableHint,
             FirmwareDir = FirmwarePathLocalizer.Localize(row.DiskPath, localRoot),
             VersionRaw = row.VersionRaw,
-            IsOnModeration = !row.Released,
+            IsOnModeration = row.IsOnModeration,
             ModerationVersions = moderationVersions?.Select(r => r.VersionRaw).ToArray() ?? Array.Empty<string>(),
             SourceName = row.SourceName,
             AuthorName = row.AuthorName,

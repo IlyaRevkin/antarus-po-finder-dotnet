@@ -223,6 +223,7 @@
                     Visibility="{Binding SidebarExperimentEnabled, Converter={StaticResource BoolToVis}}">
                 <StackPanel>
                     <Button x:Name="SidebarWidthToggle" Content="{Binding SidebarToggleItem}" Style="{StaticResource SidebarMenuButton}"
+                            Width="36" MinHeight="32" Height="32" Padding="8,6" HorizontalAlignment="Right"
                             Command="{Binding ToggleSidebarCommand}"/>
                     <TextBlock Text="Antarus ПО Finder" Style="{StaticResource SidebarMenuHeading}" FontSize="14" FontWeight="SemiBold"/>
                     <TextBlock Text="{Binding CurrentUserLabel}" Style="{StaticResource SidebarMenuHeading}" Margin="8,0,8,4"

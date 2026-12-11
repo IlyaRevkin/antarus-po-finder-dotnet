@@ -126,6 +126,7 @@ public static class ConfigSyncService
     /// поломка, которую заметят в последнюю очередь.</summary>
     private static bool IsPerMachineSetting(string key) =>
         ConfigService.IsLocalNotificationSetting(key) ||
+        ConfigService.IsLocalEthernetProfileSetting(key) ||
         SkipSettingsKeys.Contains(key) || key.StartsWith(MigrationFlagPrefix, StringComparison.Ordinal)
         || key.StartsWith(DesignExperiments.KeyPrefix, StringComparison.Ordinal);
 
@@ -294,6 +295,8 @@ public static class ConfigSyncService
         "loader_exe_path", "loader_connection_mode", "loader_plc_ip", "loader_network_adapter",
         "loader_check_link", "loader_link_timeout_ms", "loader_format_default",
         "loader_update_kernel_default", "loader_last_target",
+        // Профили переносим отдельными ключами, последний выбор принадлежит этой машине.
+        ConfigService.LastEthernetProfileKey,
         "app_update_path", "app_auto_update", "fw_auto_update_dirs", "config_last_synced_at", "config_last_checked_at",
         // config_last_pushed_at — тот же per-machine watermark, что и два соседних выше, но раньше
         // (до этого фикса) сюда не был добавлен: FinishExport пишет его ПОСЛЕ того, как первый

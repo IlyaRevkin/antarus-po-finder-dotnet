@@ -1,0 +1,57 @@
+<Window x:Class="AntarusPoFinder.App.Views.EthernetProfileDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Icon="pack://application:,,,/AntarusPoFinder.App;component/Assets/icon.ico"
+        Title="Подключение ETH" Width="620" SizeToContent="Height"
+        ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextBrush}">
+    <StackPanel Margin="24">
+        <TextBlock Text="Профиль подключения" Style="{StaticResource TitleText}" Margin="0,0,0,8"/>
+        <TextBlock x:Name="IntroText" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,18"/>
+        <Grid Margin="0,0,0,16">
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <ComboBox x:Name="ProfilesBox" MinWidth="250" SelectionChanged="Profile_Changed"
+                      AutomationProperties.Name="Сохранённый профиль ETH"/>
+            <Button x:Name="NewProfileBtn" Grid.Column="1" Content="Новый профиль" Style="{StaticResource SecondaryButton}"
+                    Margin="10,0,0,0" Click="NewProfile_Click"/>
+        </Grid>
+        <Border Background="{DynamicResource BgCardBrush}" CornerRadius="8" Padding="16">
+            <StackPanel>
+                <TextBlock Text="Название профиля" Margin="0,0,0,5"/>
+                <TextBox x:Name="ProfileNameBox" Height="32" MaxLength="100" Margin="0,0,0,14"
+                         AutomationProperties.Name="Название профиля"/>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                    <RadioButton x:Name="DhcpRadio" Content="DHCP" GroupName="AddressMode" Margin="0,0,24,0" Checked="Mode_Changed"/>
+                    <RadioButton x:Name="StaticRadio" Content="Статический IP" GroupName="AddressMode" Checked="Mode_Changed"/>
+                </StackPanel>
+                <TextBlock x:Name="DhcpHint" Text="Loader автоматически установит связь с ПЛК через выбранный адаптер."
+                           Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
+                <Grid x:Name="StaticFields" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="IPv4-адрес ПЛК" Margin="0,4,0,5"/>
+                    <TextBlock Grid.Column="2" Text="Маска подсети" Margin="0,4,0,5"/>
+                    <TextBox x:Name="IpBox" Height="32" Grid.Row="1" MaxLength="15" AutomationProperties.Name="IPv4-адрес ПЛК"/>
+                    <TextBox x:Name="MaskBox" Height="32" Grid.Row="1" Grid.Column="2" MaxLength="15" AutomationProperties.Name="Маска подсети"/>
+                    <TextBlock Grid.Row="2" Text="Шлюз (необязательно)" Margin="0,12,0,5"/>
+                    <TextBox x:Name="GatewayBox" Height="32" Grid.Row="3" MaxLength="15" AutomationProperties.Name="Шлюз"/>
+                    <TextBlock Grid.Row="4" Grid.ColumnSpan="3" Margin="0,12,0,0" Style="{StaticResource MutedText}" TextWrapping="Wrap"
+                               Text="Маска и шлюз сохраняются как памятка о сети объекта. Настройте адаптер ПК для этой подсети в Windows."/>
+                </Grid>
+            </StackPanel>
+        </Border>
+        <TextBlock Text="Сетевой адаптер профиля на этом компьютере" Margin="0,16,0,5"/>
+        <ComboBox x:Name="AdapterBox" AutomationProperties.Name="Сетевой адаптер"/>
+        <TextBlock Text="Профиль сохранится для следующих загрузок. Последний использованный будет выбран по умолчанию."
+                   Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,14,0,0"/>
+        <TextBlock x:Name="ErrorText" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap"
+                   Visibility="Collapsed" Margin="0,12,0,0"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+            <Button x:Name="ContinueBtn" Content="Продолжить" IsDefault="True" MinWidth="130" Click="Continue_Click" Margin="0,0,10,0"/>
+            <Button Content="Отмена" IsCancel="True" MinWidth="90" Style="{StaticResource SecondaryButton}"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

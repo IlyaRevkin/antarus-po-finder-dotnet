@@ -267,9 +267,10 @@ public static class LoaderConnectionSettings
     /// говорить одно и то же, иначе переключатель снова начнёт жить своей жизнью.</summary>
     public static (LoaderConnectionApplyResult Apply, LoaderConnectionState State) ApplyAndDescribe(
         PlcConnectionMode mode, string? ip, string? adapter, string? settingsPath = null,
-        IReadOnlyList<PlcNetworkAdapterInfo>? availableAdapters = null)
+        IReadOnlyList<PlcNetworkAdapterInfo>? availableAdapters = null,
+        EthernetConnectionProfile? ethernetProfile = null)
     {
-        var applied = Apply(mode, ip, adapter, settingsPath, availableAdapters);
+        var applied = Apply(mode, ip, adapter, settingsPath, availableAdapters, ethernetProfile);
         var (inLoader, snapshot) = ReadModeAndSnapshot(settingsPath);
         applied = applied with { SettingsAfter = snapshot };
         var state = Describe(mode, inLoader);
@@ -292,8 +293,13 @@ public static class LoaderConnectionSettings
     /// <paramref name="availableAdapters"/> — снимок для воспроизводимой проверки без сети;
     /// при обычной работе читается текущий список интерфейсов ОС.</summary>
     public static LoaderConnectionApplyResult Apply(PlcConnectionMode mode, string? ip, string? adapter,
-        string? settingsPath = null, IReadOnlyList<PlcNetworkAdapterInfo>? availableAdapters = null)
+        string? settingsPath = null, IReadOnlyList<PlcNetworkAdapterInfo>? availableAdapters = null,
+        EthernetConnectionProfile? ethernetProfile = null)
     {
+        // USB не читает и не применяет настройки ETH-профиля.
+        ethernetProfile = mode == PlcConnectionMode.Ethernet ? ethernetProfile?.Normalize() : null;
+        if (ethernetProfile?.ValidationError() is { } validationError)
+            return LoaderConnectionApplyResult.Skipped(validationError);
         if (mode == PlcConnectionMode.Unspecified && string.IsNullOrWhiteSpace(ip) && string.IsNullOrWhiteSpace(adapter))
             return LoaderConnectionApplyResult.Skipped();
 
@@ -332,6 +338,33 @@ public static class LoaderConnectionSettings
 
         var changed = new List<string>();
 
+        if (ethernetProfile is not null)
+        {
+            // Проверенный контракт AppSettings поставляемого Loader. Не создаём выдуманные
+            // поля в неизвестной схеме; весь перенос сохраняется одной атомарной записью ниже.
+            var dhcpField = obj.FirstOrDefault(p => string.Equals(p.Key, "UseEthernetDhcp", StringComparison.OrdinalIgnoreCase)).Key;
+            if (dhcpField is null || obj[dhcpField] is not JsonValue flag || !flag.TryGetValue<bool>(out var previousDhcp))
+                return Finish(LoaderConnectionApplyResult.Skipped("В настройках Loader нет поддерживаемого поля UseEthernetDhcp. Откройте поставляемый Loader и сохраните настройки подключения."));
+            var dhcp = ethernetProfile.AddressMode == EthernetAddressMode.Dhcp;
+            if (previousDhcp != dhcp)
+            {
+                obj[dhcpField] = dhcp;
+                changed.Add(dhcpField);
+            }
+            ip = dhcp ? null : ethernetProfile.IpAddress;
+            if (!dhcp)
+            {
+                var hostField = obj.FirstOrDefault(p => string.Equals(p.Key, "PlcHost", StringComparison.OrdinalIgnoreCase)).Key;
+                if (hostField is null || obj[hostField] is not JsonValue host || !host.TryGetValue<string>(out var previousHost))
+                    return Finish(LoaderConnectionApplyResult.Skipped("В настройках Loader нет поддерживаемого поля PlcHost для статического адреса."));
+                if (previousHost != ip)
+                {
+                    obj[hostField] = ip;
+                    changed.Add(hostField);
+                }
+            }
+        }
+
         // РЕЖИМ — ОТДЕЛЬНО ОТ ОСТАЛЬНОГО. Адрес и адаптер — уточнения, а режим это и есть «через
         // что грузим»: не нашли его поля — перенос ПРОВАЛЕН, сколько бы ни записалось остального.
         // Прежний код мерил успех одним счётчиком изменений, и из-за этого путал две совершенно
@@ -352,7 +385,7 @@ public static class LoaderConnectionSettings
                 "в settings.json найдено несколько возможных полей режима подключения, и определить активное " +
                 "безопасно нельзя" + FieldsTail(obj) + " — выберите режим в самом Loader."));
 
-        if (!string.IsNullOrWhiteSpace(ip) && mode != PlcConnectionMode.Usb)
+        if (ethernetProfile is null && !string.IsNullOrWhiteSpace(ip) && mode != PlcConnectionMode.Usb)
             TrySetString(obj, IpKeys, ip!.Trim(), changed);
         if (!string.IsNullOrWhiteSpace(adapter))
         {

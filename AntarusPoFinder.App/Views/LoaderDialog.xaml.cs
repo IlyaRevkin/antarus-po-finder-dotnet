@@ -78,6 +78,7 @@ public partial class LoaderDialog : Window
     /// текста ошибки не вычитывается.</summary>
     private LoaderConnectionState? _connectionState;
     private LoaderConnectionApplyResult? _initialConnectionSettings;
+    private EthernetConnectionProfile? _ethernetProfile;
     private readonly List<LoaderSettingsSnapshot> _connectionSettings = new();
 
     /// <summary>Текущий запуск форматирует проект и обновляет ядро ПЛК — от этого зависит, безопасно
@@ -279,6 +280,14 @@ public partial class LoaderDialog : Window
             return false;
         }
 
+        // Общая точка для обычной и компактной карточек. Отмена не запускает Loader.
+        if (!EthernetProfileSelection.BeforeStart(cfg, job.Operation,
+                last => EthernetProfileDialog.Ask(owner, cfg, last), out var ethernetProfile))
+        {
+            lease?.Dispose();
+            return false;
+        }
+
         // ПЕРЕНОС ВЫБОРА ПОДКЛЮЧЕНИЯ — ДО вопроса про форматирование, а не внутри заливки.
         //
         // Раньше он делался в PrepareConnectionAsync, то есть уже после того, как окно подготовки
@@ -287,8 +296,15 @@ public partial class LoaderDialog : Window
         // пишет «Loader настроен на Ethernet». Теперь выбор доезжает первым, и вопрос задаётся уже
         // по действительному состоянию — а если перенести не удалось, об этом прямо сказано.
         // Сборка LFS не подключается к ПЛК и не должна менять его настройки.
-        var initialConnection = job.Operation == LoaderOperation.Deploy ? ApplyConnectionChoiceWithResult(cfg) : default;
+        var initialConnection = job.Operation == LoaderOperation.Deploy ? ApplyConnectionChoiceWithResult(cfg, ethernetProfile) : default;
         var connection = initialConnection.State;
+        if (ethernetProfile is not null && connection is { Honored: false })
+        {
+            AppMessageBox.Show(connection.Trouble ?? connection.Summary, "Подключение ETH",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            lease?.Dispose();
+            return false;
+        }
 
         // Вопрос про форматирование — ДО открытия окна операции: окно стартует загрузку само, и
         // спрашивать внутри него было бы уже поздно (см. PlcPreparation).
@@ -315,6 +331,7 @@ public partial class LoaderDialog : Window
             Owner = MainWindowOwner(owner),
             _initialConnectionSettings = initialConnection.Apply,
             _connectionState = connection,
+            _ethernetProfile = ethernetProfile,
         };
         dialog.Show();
         return true;
@@ -328,10 +345,12 @@ public partial class LoaderDialog : Window
     /// начнёт жить отдельно от того, чем грузят на самом деле.</summary>
     public static LoaderConnectionState ApplyConnectionChoice(ConfigService cfg) => ApplyConnectionChoiceWithResult(cfg).State;
 
-    private static (LoaderConnectionApplyResult Apply, LoaderConnectionState State) ApplyConnectionChoiceWithResult(ConfigService cfg)
+    private static (LoaderConnectionApplyResult Apply, LoaderConnectionState State) ApplyConnectionChoiceWithResult(
+        ConfigService cfg, EthernetConnectionProfile? ethernetProfile = null)
     {
         var mode = LoaderConnectionSettings.ParseMode(cfg.LoaderConnectionMode());
-        return LoaderConnectionSettings.ApplyAndDescribe(mode, cfg.LoaderPlcIp(), cfg.LoaderNetworkAdapter());
+        return LoaderConnectionSettings.ApplyAndDescribe(mode, cfg.LoaderPlcIp(), cfg.LoaderNetworkAdapter(),
+            ethernetProfile: ethernetProfile);
     }
 
     /// <summary>Главное окно приложения, если оно есть и это не оно само нас открыло. Отдельный
@@ -651,10 +670,17 @@ public partial class LoaderDialog : Window
     private async Task<bool> PrepareConnectionAsync(CancellationToken cancellationToken)
     {
         var mode = LoaderConnectionSettings.ParseMode(_cfg.LoaderConnectionMode());
+        if (mode == PlcConnectionMode.Ethernet && _ethernetProfile is null
+            && !EthernetProfileSelection.BeforeStart(_cfg, LoaderOperation.Deploy,
+                last => EthernetProfileDialog.Ask(this, _cfg, last), out _ethernetProfile))
+            return false;
         var ip = _cfg.LoaderPlcIp();
+        if (mode == PlcConnectionMode.Ethernet && _ethernetProfile is { } profile)
+            ip = profile.AddressMode == EthernetAddressMode.Dhcp ? "" : profile.IpAddress;
         var adapter = _cfg.LoaderNetworkAdapter();
 
-        var (applied, state) = LoaderConnectionSettings.ApplyAndDescribe(mode, ip, adapter);
+        var (applied, state) = LoaderConnectionSettings.ApplyAndDescribe(mode, ip, adapter,
+            ethernetProfile: _ethernetProfile);
         _connectionSettings.Clear();
         if (_initialConnectionSettings is { } initial)
         {
@@ -679,6 +705,12 @@ public partial class LoaderDialog : Window
             LoaderConnectionAgreement.Unknown when mode != PlcConnectionMode.Unspecified => true,
             _ => false,
         } ? LoaderLogLevel.Warning : LoaderLogLevel.Info);
+
+        if (mode == PlcConnectionMode.Ethernet && _ethernetProfile is not null)
+        {
+            AppendLog($"Профиль ETH: {_ethernetProfile.Name} — {_ethernetProfile.Summary}.");
+            if (!state.Honored) return false;
+        }
 
         // Проверяем связь по ДЕЙСТВУЮЩЕМУ режиму, а не по выбранному: если выбор до Loader не
         // доехал, заливка всё равно пойдёт по его настройкам, и проверять надо именно их.
@@ -708,7 +740,7 @@ public partial class LoaderDialog : Window
     {
         if (!await PrepareConnectionAsync(cancellationToken))
         {
-            AppendLog("Загрузка не запущена: наладчик отменил её после проверки связи.", LoaderLogLevel.Warning);
+            AppendLog("Загрузка не запущена: подключение не подтверждено.", LoaderLogLevel.Warning);
             Progress.IsIndeterminate = false;
             PercentLabel.Text = "";
             StageLabel.Text = "Не запускалось";
@@ -950,6 +982,10 @@ public partial class LoaderDialog : Window
         }
 
         var target = LoaderFailureHint.TargetMode(_switchTo);
+        if (!EthernetProfileSelection.BeforeStart(_cfg, LoaderOperation.Deploy,
+                last => EthernetProfileDialog.Ask(this, _cfg, last), out var profile, target))
+            return;
+        _ethernetProfile = profile;
         _cfg.SetLoaderConnectionMode(LoaderConnectionSettings.ModeToConfig(target));
         AppendLog($"Подключение переключено на {LoaderConnectionSettings.ModeCaption(target)} — пробуем снова.");
 

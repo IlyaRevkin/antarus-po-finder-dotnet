@@ -15,6 +15,68 @@ namespace AntarusPoFinder.Tests;
 
 public partial class ViewsRenderTests
 {
+    [Theory]
+    [InlineData("Light", false)]
+    [InlineData("Light", true)]
+    [InlineData("Dark", false)]
+    [InlineData("Dark", true)]
+    public void FirmwareCard_ModerationBadgeMatchesDatabaseQueue(string theme, bool compact)
+    {
+        Ui.Run(() =>
+        {
+            using var file = new TempDb();
+            using var db = new Database(file.Path);
+            var cfg = new ConfigService(db);
+            cfg.SetDesignExperimentEnabled(DesignExperiments.FirmwareCard.CompactLayout, compact);
+            var group = db.GetAllEquipmentGroups().First(g => g.Name == "НГР");
+            var sub = db.GetSubtypesForGroup(group.Id!.Value).First(s => s.Name == "XL");
+            var ctrl = db.GetAllModifications().First(m => m.ControllerName == "SMH4").ControllerId;
+            var card = ThemedFirmwareCard(cfg, theme);
+
+            int Add(int sw, bool released = false)
+            {
+                var id = db.AddFwVersion(new FwVersionRecord
+                {
+                    SubtypeId = sub.Id!.Value, ControllerId = ctrl, HwVersion = 1, SwVersion = sw,
+                    VersionRaw = FwVersionNumber.Build(2, 1, 1, sw, includeDate: false).Raw,
+                });
+                if (released) db.MarkFwVersionReleased(id);
+                return id;
+            }
+
+            void Check(bool standalone, int inlineCount, int queueCount)
+            {
+                var result = Assert.Single(SearchService.Search(db, "XL"));
+                Assert.Equal(standalone, result.IsOnModeration);
+                Assert.Equal(inlineCount, result.ModerationVersions.Count);
+                var queue = db.GetModerationQueue();
+                Assert.Equal(queueCount, queue.Count);
+                Assert.Equal(queue.Count, db.GetUnreleasedFwVersionsCount());
+                Assert.All(result.ModerationVersions, v =>
+                    Assert.Contains(queue.SelectMany(g => g.Records), r => r.VersionRaw == v));
+                card.Configure(result, new FirmwareCardFlags());
+                RenderFirmwareCard(card, 520);
+                Assert.Equal(queueCount > 0 ? Visibility.Visible : Visibility.Collapsed,
+                    card.ModerationPanel.Visibility);
+                Assert.Equal(inlineCount > 0 ? Visibility.Visible : Visibility.Collapsed,
+                    card.ModerationVersionsLabel.Visibility);
+                Assert.Equal(string.Join("\n", result.ModerationVersions.Select(v => $"на модерации: v{v}")),
+                    card.ModerationVersionsLabel.Text);
+            }
+
+            Add(1);
+            Check(standalone: true, inlineCount: 0, queueCount: 1);
+            Add(2, released: true);
+            Check(standalone: false, inlineCount: 0, queueCount: 0);
+            Add(3);
+            Check(standalone: false, inlineCount: 1, queueCount: 1);
+            var latest = Add(4);
+            Check(standalone: false, inlineCount: 1, queueCount: 1);
+            db.ReleaseModerationGroup(new[] { latest });
+            Check(standalone: false, inlineCount: 0, queueCount: 0);
+        });
+    }
+
     public static IEnumerable<object[]> FirmwareCardLayouts()
     {
         foreach (var theme in new[] { "Light", "Dark" })

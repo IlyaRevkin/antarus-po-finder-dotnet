@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Publishes AntarusPoFinder.App as a self-contained single-file exe and builds the MSI installer
     around it. Run from anywhere; paths are resolved relative to this script.

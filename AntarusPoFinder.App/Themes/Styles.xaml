@@ -473,11 +473,11 @@
     <DataTemplate x:Key="SidebarMenuContent">
         <Grid>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="20"/>
+                <ColumnDefinition Width="18"/>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <Path Data="{Binding Icon}" Width="20" Height="20" Stretch="Uniform" StrokeThickness="1.6"
+            <Path Data="{Binding Icon}" Width="16" Height="16" Stretch="Uniform" StrokeThickness="1.5"
                   StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
             <TextBlock Grid.Column="1" Text="{Binding Label}" Margin="10,0,0,0" Style="{StaticResource SidebarMenuLabel}"/>
@@ -502,8 +502,8 @@
         </Grid>
     </DataTemplate>
     <Style x:Key="SidebarMenuButton" TargetType="Button" BasedOn="{StaticResource NavButton}">
-        <Setter Property="MinHeight" Value="40"/>
-        <Setter Property="Padding" Value="10,8"/>
+        <Setter Property="MinHeight" Value="36"/>
+        <Setter Property="Padding" Value="10,6"/>
         <Setter Property="Margin" Value="0,0,0,2"/>
         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
         <Setter Property="ContentTemplate" Value="{StaticResource SidebarMenuContent}"/>

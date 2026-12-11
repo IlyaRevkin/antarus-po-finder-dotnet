@@ -26,6 +26,31 @@
         <StackPanel Grid.Row="0" Margin="0,0,0,12">
             <TextBlock x:Name="HeaderText" Style="{StaticResource TitleText}" TextWrapping="Wrap" Margin="0,0,0,4"/>
             <TextBlock x:Name="MetaText" Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
+            <StackPanel x:Name="RemoteActionsPanel" Visibility="Collapsed" Margin="0,8,0,0">
+                <TextBlock Text="Удалённая помощь" FontWeight="SemiBold" Margin="0,0,0,3"/>
+                <TextBlock Text="Наладчик открывает доступ на своём компьютере; программист подключается из этого тикета." Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding RemoteState}" Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
+                <WrapPanel Margin="0,4,0,0">
+                    <Button x:Name="GrantRemoteButton" Content="Дать доступ программисту" Margin="0,0,6,4">
+                        <Button.Style><Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers><DataTrigger Binding="{Binding CanGrantRemote}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+                        </Style></Button.Style>
+                    </Button>
+                    <Button x:Name="RevokeRemoteButton" Content="Закрыть доступ" Margin="0,0,6,4">
+                        <Button.Style><Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers><DataTrigger Binding="{Binding CanRevokeRemote}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+                        </Style></Button.Style>
+                    </Button>
+                    <Button x:Name="ConnectRemoteButton" Content="Подключиться через RustDesk" Margin="0,0,6,4">
+                        <Button.Style><Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers><DataTrigger Binding="{Binding CanConnectRemote}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+                        </Style></Button.Style>
+                    </Button>
+                </WrapPanel>
+            </StackPanel>
         </StackPanel>
 
         <!-- Full text, wrapped and scrollable — the grid row itself only shows a trimmed single
