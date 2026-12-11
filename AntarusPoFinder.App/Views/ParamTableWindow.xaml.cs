@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -877,8 +877,8 @@ public partial class ParamTableWindow : Window
     /// на объекте её сегодня не было бы.</summary>
     private void Announce(string message)
     {
-        _host.ShowStatus(message, category: NotificationCategory.FirmwareAndParams);
-        _host.PushCatalogChange(message);
+        _host.ShowStatus(message, category: NotificationCategory.FirmwareCatalogChanged);
+        _host.PushCatalogChange(message, category: NotificationCategory.FirmwareCatalogChanged);
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => DialogResult = true;

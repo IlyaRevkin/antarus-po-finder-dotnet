@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -1290,8 +1290,8 @@ public partial class EditFirmwareDialog : Window
         if (r.Removed.Count > 0) parts.Add($"убрано {r.Removed.Count}");
 
         var what = $"{dlg._title}: конфигурации шкафов — {string.Join(", ", parts)}";
-        host.ShowStatus(what, category: NotificationCategory.FirmwareAndParams);
-        host.PushCatalogChange(what, dlg._record.Id?.ToString() ?? "");
+        host.ShowStatus(what, category: NotificationCategory.FirmwareCatalogChanged);
+        host.PushCatalogChange(what, dlg._record.Id?.ToString() ?? "", NotificationCategory.FirmwareCatalogChanged);
         host.InvalidateSearchResults();
     }
 
@@ -1320,10 +1320,10 @@ public partial class EditFirmwareDialog : Window
 
         // Куда именно — человекопонятным именем прошивки (см. _title), а не номером версии.
         var what = $"{dlg._title}: {string.Join("; ", parts)}";
-        host.ShowStatus(what, category: NotificationCategory.FirmwareAndParams);
+        host.ShowStatus(what, category: NotificationCategory.FirmwareCatalogChanged);
         // subjectKey = FwVersionId — чтобы карточка именно этой прошивки в выдаче показала «правки ещё
         // не на диске», пока «Отправить всё» не унесёт накопитель (см. FirmwareCardFlags.TagsPending).
-        host.PushCatalogChange(what, o.Id?.ToString() ?? "");
+        host.PushCatalogChange(what, o.Id?.ToString() ?? "", NotificationCategory.FirmwareCatalogChanged);
         // Правка тегов/описания могла поменять и порядок/состав поисковой выдачи.
         host.InvalidateSearchResults();
     }
@@ -1348,8 +1348,8 @@ public partial class EditFirmwareDialog : Window
         if (result.Applied.Count > 0)
         {
             var what = $"{dlg._title}: доп. материалы — {string.Join(", ", result.Applied)}";
-            host.ShowStatus(what, category: NotificationCategory.FirmwareAndParams);
-            host.PushCatalogChange(what, dlg._record.Id?.ToString() ?? "");
+            host.ShowStatus(what, category: NotificationCategory.FirmwareCatalogChanged);
+            host.PushCatalogChange(what, dlg._record.Id?.ToString() ?? "", NotificationCategory.FirmwareCatalogChanged);
             host.InvalidateSearchResults();
         }
         if (result.Warnings.Count > 0)
@@ -1366,7 +1366,7 @@ public partial class EditFirmwareDialog : Window
         if (parts.Count > 0)
         {
             host.ShowStatus("Подтипы прошивки — " + string.Join("; ", parts),
-                category: NotificationCategory.FirmwareAndParams);
+                category: NotificationCategory.FirmwareCatalogChanged);
             // Записей прошивок стало больше/меньше — показанная выдача поиска больше не актуальна
             // (см. IAppHost.InvalidateSearchResults: сама она не перезапускается).
             host.InvalidateSearchResults();
@@ -1389,7 +1389,7 @@ public partial class EditFirmwareDialog : Window
         {
             var replaced = result.Replaced.Count > 0 ? $" (с заменой прежней: {result.Replaced.Count})" : "";
             host.ShowStatus($"Инструкция положена ещё версиям: {string.Join(", ", result.Applied)}{replaced}",
-                category: NotificationCategory.FirmwareAndParams);
+                category: NotificationCategory.FirmwareCatalogChanged);
         }
         if (result.Warnings.Count > 0)
             AppMessageBox.Show("Не всем версиям получилось положить инструкцию:\n" +
@@ -1402,7 +1402,7 @@ public partial class EditFirmwareDialog : Window
         if (result is null) return;
         if (result.Applied.Count > 0)
             host.ShowStatus("Доп. файлы обновлены: " + string.Join(", ", result.Applied),
-                category: NotificationCategory.FirmwareAndParams);
+                category: NotificationCategory.FirmwareCatalogChanged);
         if (result.Warnings.Count > 0)
             AppMessageBox.Show("Не удалось приложить:\n" + string.Join("\n", result.Warnings),
                 "Доп. файлы", MessageBoxButton.OK, MessageBoxImage.Warning);

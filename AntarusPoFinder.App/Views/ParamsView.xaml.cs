@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System;
 using System.Diagnostics;
 using System.Linq;
@@ -224,7 +224,7 @@ public partial class ParamsView : UserControl
         var kept = ParamTableBinding.Detach(_services.Db, row.Source, _services.Hierarchy, _services.Cfg.RootPath());
         _host.PushCatalogChange(kept > 0
             ? $"Таблица параметров «{row.Name}» отвязана от файла, подтипов сохранено: {kept}"
-            : $"Таблица параметров «{row.Name}» отвязана от файла");
+            : $"Таблица параметров «{row.Name}» отвязана от файла", category: NotificationCategory.FirmwareCatalogChanged);
         ReloadTables();
     }
 
@@ -258,7 +258,7 @@ public partial class ParamsView : UserControl
         foreach (var row in attached)
             ParamTableBinding.Detach(_services.Db, row.Source, _services.Hierarchy, root);
 
-        _host.PushCatalogChange($"Таблицы параметров отвязаны от файлов: {attached.Count}");
+        _host.PushCatalogChange($"Таблицы параметров отвязаны от файлов: {attached.Count}", category: NotificationCategory.FirmwareCatalogChanged);
         ReloadTables();
     }
 
@@ -304,16 +304,16 @@ public partial class ParamsView : UserControl
         if (result.Removed.Count > 0)
         {
             _host.ShowStatus($"Убраны дубликаты файлов параметров: {result.Removed.Count}",
-                category: NotificationCategory.FirmwareAndParams);
+                category: NotificationCategory.FirmwareCatalogChanged);
             // Записи снятых двойников архивированы — это те же надгробия, что и при удалении вручную,
             // и им нужен тот же толчок к отправке (см. DeleteRow_Click).
-            _host.PushCatalogChange($"Убраны дубликаты файлов параметров: {result.Removed.Count}");
+            _host.PushCatalogChange($"Убраны дубликаты файлов параметров: {result.Removed.Count}", category: NotificationCategory.FirmwareCatalogChanged);
             ReloadTable();
         }
         // Всё сомнительное — не удалено, а показано человеку: решать ему.
         if (result.Skipped.Count > 0)
             _host.ShowStatus($"Похожие на дубликаты файлы параметров оставлены как есть ({result.Skipped.Count}): "
-                + string.Join("; ", result.Skipped.Take(3)), category: NotificationCategory.FirmwareAndParams);
+                + string.Join("; ", result.Skipped.Take(3)), category: NotificationCategory.FirmwareCatalogChanged);
     }
 
     private bool _duplicateCleanupStarted;
@@ -367,7 +367,7 @@ public partial class ParamsView : UserControl
 
         ParamFileDuplicateCleanup.ArchiveRemovedRows(_services.Db, result.Removed);
         if (result.Removed.Count > 0)
-            _host.PushCatalogChange($"Убраны дубликаты файлов параметров: {result.Removed.Count}");
+            _host.PushCatalogChange($"Убраны дубликаты файлов параметров: {result.Removed.Count}", category: NotificationCategory.FirmwareCatalogChanged);
         ReloadTable();
 
         var report = new List<string>();
@@ -590,7 +590,7 @@ public partial class ParamsView : UserControl
             subtype.Id!.Value, record, _subtypeTargets.Where(t => extraIds.Contains(t.Id)),
             new Services.ShortcutCreator());
 
-        _host.ShowStatus($"Параметры загружены: {Path.GetFileName(srcPath)}", category: NotificationCategory.FirmwareAndParams);
+        _host.ShowStatus($"Параметры загружены: {Path.GetFileName(srcPath)}", category: NotificationCategory.FirmwarePublished);
         var notes = new List<string>();
         if (outcome.Updated)
             notes.Add(archivedPrevious is null
@@ -613,7 +613,7 @@ public partial class ParamsView : UserControl
         // См. DeleteRow_Click: без этого загруженный файл параметров лежал в базе, но плашка
         // «готово к отправке» о нём не знала, и до коллег он доезжал только попутно — с ближайшей
         // отправкой, вызванной чем-нибудь другим.
-        _host.PushCatalogChange($"Файл параметров загружен: {Path.GetFileName(srcPath)}");
+        _host.PushCatalogChange($"Файл параметров загружен: {Path.GetFileName(srcPath)}", category: NotificationCategory.FirmwarePublished);
 
         ReloadTable();
     }
@@ -795,7 +795,7 @@ public partial class ParamsView : UserControl
         // Окно пишет СРАЗУ, а закрывают его и крестиком — смотрим на Changed, а не на DialogResult.
         if (!dialog.Changed) return;
 
-        _host.PushCatalogChange("Задания на настройку ПЧ/УПП перенесены в таблицы параметров");
+        _host.PushCatalogChange("Задания на настройку ПЧ/УПП перенесены в таблицы параметров", category: NotificationCategory.FirmwareCatalogChanged);
         ReloadTable();
     }
 
@@ -820,9 +820,9 @@ public partial class ParamsView : UserControl
             ? $"«{row.Filename}»: теги без изменений"
             : $"«{row.Filename}»: {change}";
 
-        _host.ShowStatus(what, category: NotificationCategory.FirmwareAndParams);
+        _host.ShowStatus(what, category: NotificationCategory.FirmwareCatalogChanged);
         // См. DeleteRow_Click: правки параметров тоже обязаны поднимать плашку «готово к отправке».
-        _host.PushCatalogChange($"Файл параметров {what}", $"param:{row.Id}");
+        _host.PushCatalogChange($"Файл параметров {what}", $"param:{row.Id}", NotificationCategory.FirmwareCatalogChanged);
         ReloadTable();
     }
 
@@ -853,14 +853,14 @@ public partial class ParamsView : UserControl
             if (result.Removed.Count > 0) parts.Add("убрано: " + string.Join(", ", result.Removed));
             if (parts.Count > 0)
                 _host.ShowStatus($"Подтипы файла {row.Filename} — {string.Join("; ", parts)}",
-                    category: NotificationCategory.FirmwareAndParams);
+                    category: NotificationCategory.FirmwareCatalogChanged);
             if (result.Warnings.Count > 0)
                 AppMessageBox.Show(string.Join("\n", result.Warnings), "Предупреждения",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
             // См. DeleteRow_Click: набор подтипов у файла — это записи параметров, они уезжают
             // синхронизацией и обязаны поднимать плашку «готово к отправке».
             if (result.Added.Count > 0 || result.Removed.Count > 0)
-                _host.PushCatalogChange($"Подтипы файла параметров «{row.Filename}» изменены", $"param:{row.Id}");
+                _host.PushCatalogChange($"Подтипы файла параметров «{row.Filename}» изменены", $"param:{row.Id}", NotificationCategory.FirmwareCatalogChanged);
         }
         ReloadTable();
     }
@@ -884,7 +884,7 @@ public partial class ParamsView : UserControl
         // плашка не поднималась, автоотправка (config_push_interval_min = 0 по умолчанию) не
         // срабатывала, и на диск ничего не уезжало — «у себя почистил, у коллеги всё осталось, как
         // будто синхрон не идёт». Само надгробие работало исправно, не хватало ровно толчка.
-        _host.PushCatalogChange($"Запись параметров удалена: {row.Filename}", $"param:{row.Id}");
+        _host.PushCatalogChange($"Запись параметров удалена: {row.Filename}", $"param:{row.Id}", NotificationCategory.FirmwareCatalogChanged);
         ReloadTable();
     }
 }

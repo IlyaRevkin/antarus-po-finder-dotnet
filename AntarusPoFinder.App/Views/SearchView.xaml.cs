@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -2141,7 +2141,7 @@ public partial class SearchView : UserControl
         if (dlg.ShowDialog() != true) return;
 
         _services.Db.UpdateParamFileTags(file.Id!.Value, dlg.ResultTags);
-        _host.ShowStatus($"Теги обновлены: {file.Filename}", category: NotificationCategory.FirmwareAndParams);
+        _host.ShowStatus($"Теги обновлены: {file.Filename}", category: NotificationCategory.FirmwareCatalogChanged);
         PerformSearch();
     }
 
@@ -2576,7 +2576,8 @@ public partial class SearchView : UserControl
             return;
         }
 
-        _host.ShowStatus($"Конфигурация «{execution}» положена в {result.VersionRaw}: файлов {outcome.Copied.Count}");
+        _host.ShowStatus($"Конфигурация «{execution}» положена в {result.VersionRaw}: файлов {outcome.Copied.Count}",
+            category: NotificationCategory.FirmwareCatalogChanged);
         // Перестроить выдачу: пока карточка не узнала, что конфигурация появилась, она продолжает
         // честно писать, что её нет, — а это уже неправда.
         _host.InvalidateSearchResults();
@@ -2661,7 +2662,8 @@ public partial class SearchView : UserControl
         FirmwareFileReplace.Result outcome;
         try
         {
-            _host.ShowStatus($"Заменяю файл прошивки в {result.VersionRaw}…");
+            _host.ShowStatus($"Заменяю файл прошивки в {result.VersionRaw}…",
+                category: NotificationCategory.FirmwareCatalogChanged, record: false);
             var source = dlg.FileName;
             outcome = await Task.Run(() => FirmwareFileReplace.Replace(versionDir, source, who, now));
         }
@@ -2686,7 +2688,8 @@ public partial class SearchView : UserControl
                 + "Скажите об этом администратору: без записи замена выглядит как правка файлов руками.",
                 ReplaceDialogTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
 
-        _host.ShowStatus($"Файл прошивки {result.VersionRaw} заменён; прежний — в «{VersionLayout.ReplacedFolderName}»");
+        _host.ShowStatus($"Файл прошивки {result.VersionRaw} заменён; прежний — в «{VersionLayout.ReplacedFolderName}»",
+            category: NotificationCategory.FirmwareCatalogChanged);
 
         // ⚠️ ЛОКАЛЬНЫЕ КОПИИ КОЛЛЕГ ЭТИМ НЕ ОБНОВЛЯЮТСЯ, и сделать это отсюда нечем: проверка
         // «нужно ли обновить локальную копию» сравнивает НОМЕРА версий (FirmwareUpdateService,
@@ -2735,7 +2738,7 @@ public partial class SearchView : UserControl
         // или нет, — отсюда и тикет «переключатель выполняет декоративную функцию» (19.11.2026).
         // Теперь ответ приходит сразу и той же строкой, что потом увидят журнал и окно подготовки.
         var state = LoaderDialog.ApplyConnectionChoice(_services.Cfg);
-        _host.ShowStatus(state.Summary);
+        _host.ShowStatus(state.Summary, category: NotificationCategory.SettingsChanged);
     }
 
     /// <summary>Строка для подсказки списка на карточке: адрес и адаптер видны, не заходя в Настройки —

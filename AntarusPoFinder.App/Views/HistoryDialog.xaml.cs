@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
@@ -196,7 +196,7 @@ public partial class HistoryDialog : Window
         // Версия удалена — показываем ту же историю без неё, выбор сбросится на первую оставшуюся.
         Reload(selectVersionId: null);
         _host.ShowStatus($"Версия {r.VersionRaw} удалена из каталога",
-            category: NotificationCategory.FirmwareAndParams);
+            category: NotificationCategory.FirmwareCatalogChanged);
     }
 
     private void ChangeController_Click(object sender, RoutedEventArgs e)
@@ -266,7 +266,8 @@ public partial class HistoryDialog : Window
         _host.InvalidateSearchResults();
         // Версия уехала на другой контроллер — в истории этой пары её больше нет.
         Reload(selectVersionId: null);
-        _host.PushCatalogChange($"Версия {r.VersionRaw} перенесена на контроллер {newCtrlName}");
+        _host.PushCatalogChange($"Версия {r.VersionRaw} перенесена на контроллер {newCtrlName}",
+            category: NotificationCategory.FirmwareCatalogChanged);
         if (res.Errors.Count > 0)
             AppMessageBox.Show("Версия перенесена, но не всё удалось перенести на диске:\n" + string.Join("\n", res.Errors),
                 "Сменить контроллер", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -309,7 +310,7 @@ public partial class HistoryDialog : Window
             Changed = true;
             _host.InvalidateSearchResults();
             Reload(selectVersionId: id);
-            _host.ShowStatus($"Версия {r.VersionRaw} включена", category: NotificationCategory.FirmwareAndParams);
+            _host.ShowStatus($"Версия {r.VersionRaw} включена", category: NotificationCategory.FirmwareCatalogChanged);
             return;
         }
 
@@ -326,7 +327,7 @@ public partial class HistoryDialog : Window
         Changed = true;
         _host.InvalidateSearchResults();
         Reload(selectVersionId: id);
-        _host.ShowStatus($"Версия {r.VersionRaw} выключена", category: NotificationCategory.FirmwareAndParams);
+        _host.ShowStatus($"Версия {r.VersionRaw} выключена", category: NotificationCategory.FirmwareCatalogChanged);
     }
 
     private void RollbackToggle_Click(object sender, RoutedEventArgs e)
@@ -348,7 +349,7 @@ public partial class HistoryDialog : Window
                 _host.InvalidateSearchResults();
                 Reload(selectVersionId: id);
                 _host.ShowStatus($"Версия {r.VersionRaw} возвращена в активные",
-                    category: NotificationCategory.FirmwareAndParams);
+                    category: NotificationCategory.FirmwareCatalogChanged);
             }
             return;
         }
@@ -375,7 +376,7 @@ public partial class HistoryDialog : Window
             _host.InvalidateSearchResults();
             Reload(selectVersionId: id);
             _host.ShowStatus($"Версия {r.VersionRaw} откатана",
-                category: NotificationCategory.FirmwareAndParams);
+                category: NotificationCategory.FirmwareCatalogChanged);
         }
     }
 
@@ -485,7 +486,7 @@ public partial class HistoryDialog : Window
         {
             // И сообщением, и уведомлением: окно немодальное, за ним могли уже не следить.
             _host.ShowStatus($"\u26a0 Не удалось скачать версию {r.VersionRaw}: {ex.Message}",
-                12000, NotificationCategory.FirmwareAndParams);
+                12000, NotificationCategory.FirmwareCatalogChanged);
             AppMessageBox.Show($"Не удалось скачать версию на этот компьютер:{Environment.NewLine}{ex.Message}",
                 "История", MessageBoxButton.OK, MessageBoxImage.Warning);
         }

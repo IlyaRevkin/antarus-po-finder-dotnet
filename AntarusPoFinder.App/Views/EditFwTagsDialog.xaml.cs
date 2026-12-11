@@ -155,10 +155,10 @@ public partial class EditFwTagsDialog : Window
         services.Db.UpdateFwVersion(versionId, tags: dlg.ResultTags);
 
         var message = $"{dlg._title}: {what}";
-        host.ShowStatus(message, category: NotificationCategory.FirmwareAndParams);
+        host.ShowStatus(message, category: NotificationCategory.FirmwareCatalogChanged);
         // subjectKey = FwVersionId — чтобы карточка именно этой прошивки показала «правки ещё не на
         // диске» (FirmwareCardFlags.TagsPending).
-        host.PushCatalogChange(message, versionId.ToString());
+        host.PushCatalogChange(message, versionId.ToString(), NotificationCategory.FirmwareCatalogChanged);
         // Теги участвуют в поиске — показанная выдача больше не актуальна.
         host.InvalidateSearchResults();
     }

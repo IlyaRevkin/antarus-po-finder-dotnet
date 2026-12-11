@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Linq;
 using System.Windows;
 using AntarusPoFinder.App.Services;
@@ -183,7 +183,7 @@ public partial class StubLayoutWindow : Window
         Remember();
         _services.Cfg.SetStubLayouts(_edited);
         _host.ShowStatus("Макеты заглушек сохранены. Они общие: страницы на всех машинах будут такими.",
-            category: Core.Domain.NotificationCategory.General);
+            category: Core.Domain.NotificationCategory.UserActions);
 
         // Раньше здесь стояло «уже созданные заглушки не перерисовываются» — и это было правдой,
         // из-за которой правка макета никуда не доезжала. Теперь у каждой заглушки в метке стоит

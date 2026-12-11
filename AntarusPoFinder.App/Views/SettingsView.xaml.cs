@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -374,7 +374,7 @@ public partial class SettingsView : UserControl
             ? (policy.Enabled ? "Убирать нечего — все копии под правила не попадают."
                               : "Выбрано «Не чистить» — локальные копии не трогаем.")
             : $"Убрано копий: {removed}, освобождено {freed / 1024.0 / 1024.0 / 1024.0:0.0} ГБ.",
-            category: NotificationCategory.General);
+            category: NotificationCategory.SettingsChanged);
     }
 
     // ── Tab switching ─────────────────────────────────────────────────────────
@@ -997,13 +997,13 @@ public partial class SettingsView : UserControl
         if (edit.Invalid)
         {
             ReservationTtlInput.Text = edit.Value.ToString();
-            _host.ShowStatus(edit.Message, category: NotificationCategory.FirmwareAndParams);
+            _host.ShowStatus(edit.Message, category: NotificationCategory.FirmwareReservations);
             return;
         }
         if (!edit.Save) return;
 
         _services.Cfg.SetReservationTtlHours(edit.Value);
-        _host.ShowStatus(edit.Value == 0 ? "Резервация номеров больше не истекает по умолчанию" : $"Срок резерва по умолчанию: {edit.Value} ч", category: NotificationCategory.FirmwareAndParams);
+        _host.ShowStatus(edit.Value == 0 ? "Резервация номеров больше не истекает по умолчанию" : $"Срок резерва по умолчанию: {edit.Value} ч", category: NotificationCategory.FirmwareReservations);
     }
 
     private void CancelReservation_Click(object sender, RoutedEventArgs e)
@@ -1019,7 +1019,7 @@ public partial class SettingsView : UserControl
         if (reply != MessageBoxResult.Yes) return;
 
         _services.Db.CancelReservation(row.Record.Id!.Value);
-        _host.ShowStatus($"Резерв отменён: {row.Record.VersionRaw}", category: NotificationCategory.FirmwareAndParams);
+        _host.ShowStatus($"Резерв отменён: {row.Record.VersionRaw}", category: NotificationCategory.FirmwareReservations);
         LoadReservationsTab();
     }
 
@@ -1201,7 +1201,7 @@ public partial class SettingsView : UserControl
 
         RenderExecutions();
         _host.ShowStatus($"Исполнение переименовано: {row.Name} → {next.Trim()}",
-            category: NotificationCategory.Hierarchy);
+            category: NotificationCategory.HierarchyChanged);
     }
 
     /// <summary>Выключить — не то же самое, что удалить: пометка у загруженных прошивок остаётся,
@@ -1215,7 +1215,7 @@ public partial class SettingsView : UserControl
         _host.ShowStatus(row.Active
             ? $"Исполнение «{row.Name}» выключено — при загрузке больше не предлагается"
             : $"Исполнение «{row.Name}» включено",
-            category: NotificationCategory.Hierarchy);
+            category: NotificationCategory.HierarchyChanged);
     }
 
     private void DeleteExecution_Click(object sender, RoutedEventArgs e)
@@ -1464,7 +1464,7 @@ public partial class SettingsView : UserControl
             _ => null,
         };
         if (message is not null)
-            _host.ShowStatus(message, category: NotificationCategory.FirmwareAndParams);
+            _host.ShowStatus(message, category: NotificationCategory.FirmwareCatalogChanged);
     }
 
     private Border MakeTagAddButtonBubble()
@@ -1574,7 +1574,7 @@ public partial class SettingsView : UserControl
         _services.Cfg.SetSearchAutoSync(on);
         _host.ShowStatus(on
             ? "Найденные прошивки будут подтягиваться в локальную копию автоматически"
-            : "Автоподтягивание найденных прошивок выключено");
+            : "Автоподтягивание найденных прошивок выключено", category: NotificationCategory.SettingsChanged);
     }
 
     private void BrowseLoaderExe_Click(object sender, RoutedEventArgs e)
@@ -1606,7 +1606,7 @@ public partial class SettingsView : UserControl
         if (!SettingsAutoSave.PathChanged(path, _services.Cfg.LoaderExePath())) return;
 
         _services.Cfg.SetLoaderExePath(path);
-        _host.ShowStatus(path.Length == 0 ? "Будет использован встроенный Segnetics Loader" : "Путь к лоадеру сохранён");
+        _host.ShowStatus(path.Length == 0 ? "Будет использован встроенный Segnetics Loader" : "Путь к лоадеру сохранён", category: NotificationCategory.SettingsChanged);
         RefreshLoaderStatus();
     }
 
@@ -1725,7 +1725,7 @@ public partial class SettingsView : UserControl
         // настоящего переноса дело доходило только при заливке, а если знакомого поля в чужом
         // settings.json не находилось, не доходило никогда (тикет от 19.11.2026).
         var state = LoaderDialog.ApplyConnectionChoice(_services.Cfg);
-        _host.ShowStatus(state.Summary);
+        _host.ShowStatus(state.Summary, category: NotificationCategory.SettingsChanged);
         RefreshLoaderConnectionHint(state);
     }
 
@@ -1740,7 +1740,7 @@ public partial class SettingsView : UserControl
         RefreshAdapterHint();
         var state = LoaderDialog.ApplyConnectionChoice(_services.Cfg);
         RefreshLoaderConnectionHint(state);
-        _host.ShowStatus(state.Trouble ?? "Сетевой адаптер для ПЛК сохранён");
+        _host.ShowStatus(state.Trouble ?? "Сетевой адаптер для ПЛК сохранён", category: NotificationCategory.SettingsChanged);
     }
 
     private void LoaderIp_LostFocus(object sender, RoutedEventArgs e) => SaveLoaderIp();
@@ -1755,7 +1755,7 @@ public partial class SettingsView : UserControl
         var ip = LoaderIpInput.Text.Trim();
         if (ip == _services.Cfg.LoaderPlcIp()) return;
         _services.Cfg.SetLoaderPlcIp(ip);
-        _host.ShowStatus(ip.Length == 0 ? "Адрес ПЛК очищен" : $"Адрес ПЛК сохранён: {ip}");
+        _host.ShowStatus(ip.Length == 0 ? "Адрес ПЛК очищен" : $"Адрес ПЛК сохранён: {ip}", category: NotificationCategory.SettingsChanged);
     }
 
     private void LoaderCheckLink_Click(object sender, RoutedEventArgs e)
@@ -1764,14 +1764,14 @@ public partial class SettingsView : UserControl
         _services.Cfg.SetLoaderCheckLink(LoaderCheckLinkCheck.IsChecked == true);
         _host.ShowStatus(LoaderCheckLinkCheck.IsChecked == true
             ? "Связь с ПЛК будет проверяться перед заливкой"
-            : "Проверка связи перед заливкой выключена");
+            : "Проверка связи перед заливкой выключена", category: NotificationCategory.SettingsChanged);
     }
 
     private void LoaderPrepareDefault_Click(object sender, RoutedEventArgs e)
     {
         if (_loaderTabFilling) return;
         _services.Cfg.SetLoaderFormatAndUpdateDefault(LoaderPrepareDefaultCheck.IsChecked == true);
-        _host.ShowStatus("Значение по умолчанию для окна загрузки сохранено");
+        _host.ShowStatus("Значение по умолчанию для окна загрузки сохранено", category: NotificationCategory.SettingsChanged);
     }
 
     private void LoaderLinkTimeout_LostFocus(object sender, RoutedEventArgs e) => SaveLoaderLinkTimeout();
@@ -1792,7 +1792,7 @@ public partial class SettingsView : UserControl
         }
         if (ms == _services.Cfg.LoaderLinkTimeoutMs()) return;
         _services.Cfg.SetLoaderLinkTimeoutMs(ms);
-        _host.ShowStatus($"Ожидание ответа ПЛК: {ms} мс");
+        _host.ShowStatus($"Ожидание ответа ПЛК: {ms} мс", category: NotificationCategory.SettingsChanged);
     }
 
     private async void CheckPlcLink_Click(object sender, RoutedEventArgs e)
@@ -1830,7 +1830,7 @@ public partial class SettingsView : UserControl
         _services.Cfg.SetUnifiedPlcHmiZoneEnabled(on);
         _host.ShowStatus(on
             ? "Единая зона ПЛК+HMI включена — применится при следующем открытии «Загрузки прошивки»"
-            : "Вернулись к раздельным зонам ПЛК и HMI");
+            : "Вернулись к раздельным зонам ПЛК и HMI", category: NotificationCategory.SettingsChanged);
     }
 
     // ── Раскладка клавиатуры (обучение подсказки поиска) ────────────────────
@@ -1928,7 +1928,7 @@ public partial class SettingsView : UserControl
         _services.Cfg.SetFwUsageResetAt(now);
         _services.Cfg.SetFwUsageResetAppliedAt(now);
         RefreshUsageStats();
-        _host?.PushCatalogChange("сброшена статистика выборов прошивок");
+        _host?.PushCatalogChange("сброшена статистика выборов прошивок", category: NotificationCategory.SettingsChanged);
     }
 
     private void ResetUsageConfirmLearning_Click(object sender, RoutedEventArgs e)
@@ -2278,7 +2278,7 @@ public partial class SettingsView : UserControl
         _host.ShowStatus(path.Length == 0
                 ? "Папка обновлений этой машины очищена — будет использована общая папка или GitHub"
                 : $"Папка обновлений сохранена: {path}",
-            category: NotificationCategory.AppUpdates);
+            category: NotificationCategory.AppUpdateStatus);
     }
 
     private void AppAutoUpdate_Changed(object sender, RoutedEventArgs e)
@@ -2289,7 +2289,7 @@ public partial class SettingsView : UserControl
 
         _services.Cfg.SetAppAutoUpdate(on);
         _host.ShowStatus(on ? "Обновления будут ставиться автоматически при запуске" : "Автоустановка обновлений выключена",
-            category: NotificationCategory.AppUpdates);
+            category: NotificationCategory.AppUpdateStatus);
     }
 
     private void AppUpdatePathSharedInput_LostFocus(object sender, RoutedEventArgs e)
@@ -2301,7 +2301,7 @@ public partial class SettingsView : UserControl
         _host.ShowStatus(path.Length == 0
                 ? "Общая папка обновлений очищена"
                 : $"Общая папка обновлений сохранена: {path} (уедет на другие машины со следующей отправкой конфига)",
-            category: NotificationCategory.AppUpdates);
+            category: NotificationCategory.AppUpdateStatus);
     }
 
     private void ShowConnectionStatus_Click(object sender, RoutedEventArgs e)
@@ -2345,7 +2345,7 @@ public partial class SettingsView : UserControl
         if (_services.Cfg.TrySaveAuthenticationPolicy(_services.Cfg.CurrentRole(), changes, out var message))
             return true;
 
-        _host.ShowStatus(message);
+        _host.ShowStatus(message, category: NotificationCategory.SettingsChanged);
         // Роль могла измениться после открытия вкладки: возвращаем сохранённые значения,
         // чтобы экран не обещал пользователю несуществующую правку.
         LoadConnectionTab();
@@ -2432,7 +2432,7 @@ public partial class SettingsView : UserControl
 
         if (!SaveAuthenticationPolicy(new Dictionary<string, string> { ["ad_auth_mode"] = option.Value })) return;
         UpdateConnectionSections();
-        _host.ShowStatus($"Способ входа сохранён: {option.Caption}. Подействует при следующем запуске программы.");
+        _host.ShowStatus($"Способ входа сохранён: {option.Caption}. Подействует при следующем запуске программы.", category: NotificationCategory.SettingsChanged);
     }
 
     private void OidcAuthority_LostFocus(object sender, RoutedEventArgs e)
@@ -2441,7 +2441,7 @@ public partial class SettingsView : UserControl
         var url = OidcAuthorityInput.Text.Trim().TrimEnd('/');
         if (url == _services.Cfg.OidcAuthority()) return;
         if (!SaveAuthenticationPolicy(new Dictionary<string, string> { ["oidc_authority"] = url })) return;
-        _host.ShowStatus("Адрес сервера входа сохранён");
+        _host.ShowStatus("Адрес сервера входа сохранён", category: NotificationCategory.SettingsChanged);
     }
 
     private void OidcClientId_LostFocus(object sender, RoutedEventArgs e)
@@ -2450,7 +2450,7 @@ public partial class SettingsView : UserControl
         var id = OidcClientIdInput.Text.Trim();
         if (id == _services.Cfg.OidcClientId()) return;
         if (!SaveAuthenticationPolicy(new Dictionary<string, string> { ["oidc_client_id"] = id })) return;
-        _host.ShowStatus("Клиент сервера входа сохранён");
+        _host.ShowStatus("Клиент сервера входа сохранён", category: NotificationCategory.SettingsChanged);
     }
 
     private void OidcGroupsClaim_LostFocus(object sender, RoutedEventArgs e)
@@ -2459,7 +2459,7 @@ public partial class SettingsView : UserControl
         var claim = OidcGroupsClaimInput.Text.Trim();
         if (claim.Length == 0 || claim == _services.Cfg.OidcGroupsClaim()) return;
         if (!SaveAuthenticationPolicy(new Dictionary<string, string> { ["oidc_groups_claim"] = claim })) return;
-        _host.ShowStatus("Поле с ролями сохранено");
+        _host.ShowStatus("Поле с ролями сохранено", category: NotificationCategory.SettingsChanged);
     }
 
     /// <summary>Enter в любом поле SSO = «сохранить», как и уход фокусом: три поля с одинаковым
@@ -2486,7 +2486,7 @@ public partial class SettingsView : UserControl
         if (url == _services.Cfg.ServerUrl()) return;
         _services.Cfg.SetServerUrl(url);
         UpdateConnectionSections();
-        _host.ShowStatus("Адрес службы обмена сохранён");
+        _host.ShowStatus("Адрес службы обмена сохранён", category: NotificationCategory.SettingsChanged);
     }
 
     /// <summary>Ключ сохраняется по мере ввода, а не по потере фокуса: его вставляют из буфера и
@@ -2626,7 +2626,7 @@ public partial class SettingsView : UserControl
         LabelHeadlineInput.Text = LabelLayout.FromConfig(_services.Cfg).HeadlineText;
         _host.ShowStatus(value.Length == 0
             ? "Подпись назначения на этикетке очищена"
-            : $"Подпись назначения на этикетке: {value}");
+            : $"Подпись назначения на этикетке: {value}", category: NotificationCategory.SettingsChanged);
     }
 
     private void LabelShowHeadline_Click(object sender, RoutedEventArgs e)
@@ -2634,7 +2634,7 @@ public partial class SettingsView : UserControl
         if (_printingTabFilling) return;
         var show = LabelShowHeadlineCheck.IsChecked == true;
         (LabelLayout.FromConfig(_services.Cfg) with { ShowHeadline = show }).SaveTo(_services.Cfg);
-        _host.ShowStatus(show ? "Подпись назначения печатается" : "Подпись назначения выключена");
+        _host.ShowStatus(show ? "Подпись назначения печатается" : "Подпись назначения выключена", category: NotificationCategory.SettingsChanged);
     }
 
     private void LabelHoleText_LostFocus(object sender, RoutedEventArgs e)
@@ -2648,7 +2648,7 @@ public partial class SettingsView : UserControl
         LabelHoleTextInput.Text = LabelLayout.FromConfig(_services.Cfg).HoleText;
         _host.ShowStatus(value.Length == 0
             ? "Код печатается без окошка в центре"
-            : $"Подпись в центре кода: {value}");
+            : $"Подпись в центре кода: {value}", category: NotificationCategory.SettingsChanged);
     }
 
     private void InstructionBaseUrl_LostFocus(object sender, RoutedEventArgs e)
@@ -2663,7 +2663,7 @@ public partial class SettingsView : UserControl
         InstructionBaseUrlInput.Text = _services.Cfg.InstructionBaseUrl();
         _host.ShowStatus(url.Length == 0
             ? $"Поле очищено — вернулся предустановленный адрес: {_services.Cfg.InstructionBaseUrl()}"
-            : $"Веб-адрес диска инструкций сохранён: {url}");
+            : $"Веб-адрес диска инструкций сохранён: {url}", category: NotificationCategory.SettingsChanged);
     }
 
     /// <summary>Макет страницы-заглушки — отдельным окном с живым предпросмотром, а не полями здесь:
@@ -2699,7 +2699,7 @@ public partial class SettingsView : UserControl
         var height = ParseMm(LabelHeightInput);
         if (width is null || height is null)
         {
-            _host.ShowStatus("Размер этикетки: нужны миллиметры больше нуля (например 97,5 × 72)");
+            _host.ShowStatus("Размер этикетки: нужны миллиметры больше нуля (например 97,5 × 72)", category: NotificationCategory.SettingsChanged);
             LoadPrintingTab();
             return;
         }
@@ -2716,7 +2716,7 @@ public partial class SettingsView : UserControl
             changed = true;
         }
         if (changed)
-            _host.ShowStatus($"Размер этикетки: {width.Value:0.##} × {height.Value:0.##} мм");
+            _host.ShowStatus($"Размер этикетки: {width.Value:0.##} × {height.Value:0.##} мм", category: NotificationCategory.SettingsChanged);
     }
 
     /// <summary>Размер вводят и «97,5», и «97.5» — принимаем оба независимо от локали машины
@@ -2742,7 +2742,7 @@ public partial class SettingsView : UserControl
         if (value == _services.Cfg.LabelPrinter()) return;
 
         _services.Cfg.SetLabelPrinter(value);
-        _host.ShowStatus(value.Length == 0 ? "Этикетки печатаются на принтер Windows по умолчанию" : $"Принтер этикеток: {value}");
+        _host.ShowStatus(value.Length == 0 ? "Этикетки печатаются на принтер Windows по умолчанию" : $"Принтер этикеток: {value}", category: NotificationCategory.SettingsChanged);
     }
 
     /// <summary>Образец этикетки того же размера и тем же кодом, что и настоящая (LabelPrinter.
@@ -2757,7 +2757,7 @@ public partial class SettingsView : UserControl
             // этикетку, которая пойдёт на шкаф, вместе с подписью назначения над кодом.
             layout.EffectiveHoleText());
         var outcome = LabelPrinter.Print(label, _services.Cfg.LabelPrinter(), "Пробная этикетка", layout);
-        _host.ShowStatus(outcome.Message);
+        _host.ShowStatus(outcome.Message, category: NotificationCategory.SettingsChanged);
         if (!outcome.Ok)
             AppMessageBox.Show(outcome.Message, "Пробная печать", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
@@ -2770,7 +2770,7 @@ public partial class SettingsView : UserControl
 
         _services.Cfg.SetStickersFolder(path);
         ShowStickersFolderStatus();
-        _host.ShowStatus(path.Length == 0 ? "Наклейки берутся из Конфиг\\Наклейки на общем диске" : $"Папка наклеек: {path}");
+        _host.ShowStatus(path.Length == 0 ? "Наклейки берутся из Конфиг\\Наклейки на общем диске" : $"Папка наклеек: {path}", category: NotificationCategory.SettingsChanged);
     }
 
     private void BrowseStickersFolder_Click(object sender, RoutedEventArgs e)
@@ -2887,7 +2887,7 @@ public partial class SettingsView : UserControl
         if (copied > 0)
             _host.ShowStatus(copied == 1
                 ? "Шаблон паспорта загружен — он уже виден коллегам"
-                : $"Загружено шаблонов: {copied} — они уже видны коллегам");
+                : $"Загружено шаблонов: {copied} — они уже видны коллегам", category: NotificationCategory.SettingsChanged);
     }
 
     private void PassportTemplatesFolder_LostFocus(object sender, RoutedEventArgs e)
@@ -2900,7 +2900,7 @@ public partial class SettingsView : UserControl
         ShowPassportTemplatesStatus();
         _host.ShowStatus(path.Length == 0
             ? "Шаблоны паспортов берутся из Конфиг\\Паспорта на общем диске"
-            : $"Папка шаблонов паспортов: {path}");
+            : $"Папка шаблонов паспортов: {path}", category: NotificationCategory.SettingsChanged);
     }
 
     private void BrowsePassportTemplatesFolder_Click(object sender, RoutedEventArgs e)
@@ -2924,7 +2924,7 @@ public partial class SettingsView : UserControl
 
         _services.Cfg.SetPassportNamePlaceholder(value);
         PassportPlaceholderInput.Text = _services.Cfg.PassportNamePlaceholder();
-        _host.ShowStatus($"Метка названия в шаблоне: {_services.Cfg.PassportNamePlaceholder()}");
+        _host.ShowStatus($"Метка названия в шаблоне: {_services.Cfg.PassportNamePlaceholder()}", category: NotificationCategory.SettingsChanged);
     }
 
     /// <summary>Двусторонняя печать паспорта. Переворот всегда по короткой стороне — по длинной
@@ -2936,7 +2936,7 @@ public partial class SettingsView : UserControl
         _services.Cfg.SetPassportDuplexShortEdge(PassportDuplexCheck.IsChecked == true);
         _host.ShowStatus(PassportDuplexCheck.IsChecked == true
             ? "Паспорт печатается с двух сторон, переворот по короткой стороне"
-            : "Паспорт печатается односторонним");
+            : "Паспорт печатается односторонним", category: NotificationCategory.SettingsChanged);
     }
 
     private void OpenPassportPrint_Click(object sender, RoutedEventArgs e) =>
@@ -3175,7 +3175,7 @@ public partial class SettingsView : UserControl
             if (!Core.Services.AppSessions.IsSuperAdmin(_services.Cfg.CurrentRole())) return;
             _services.Cfg.SetSuperAdminPassword(box.Password);
             UpdateSuperAdminPasswordWarning();
-            _host.ShowStatus("Пароль супер-администратора сохранён");
+            _host.ShowStatus("Пароль супер-администратора сохранён", category: NotificationCategory.SettingsChanged);
             box.Clear();
             return;
         }
@@ -3183,12 +3183,12 @@ public partial class SettingsView : UserControl
         if (ReferenceEquals(box, AdminPwdInput))
         {
             _services.Cfg.SetAdminPassword(box.Password);
-            _host.ShowStatus("Пароль администратора сохранён");
+            _host.ShowStatus("Пароль администратора сохранён", category: NotificationCategory.SettingsChanged);
         }
         else
         {
             _services.Cfg.SetProgrammerPassword(box.Password);
-            _host.ShowStatus("Пароль программиста сохранён");
+            _host.ShowStatus("Пароль программиста сохранён", category: NotificationCategory.SettingsChanged);
         }
         box.Password = "";
     }
@@ -3202,7 +3202,7 @@ public partial class SettingsView : UserControl
 
         _services.Cfg.SetProgrammerPassword("");
         ProgPwdInput.Password = "";
-        _host.ShowStatus("Пароль программиста убран — роль больше его не спрашивает");
+        _host.ShowStatus("Пароль программиста убран — роль больше его не спрашивает", category: NotificationCategory.SettingsChanged);
     }
 
     /// <summary>Показать, В КАКОМ ДОМЕНЕ ЭТОТ КОМПЬЮТЕР, и назвать расхождение с полем «Домен»
@@ -3309,7 +3309,7 @@ public partial class SettingsView : UserControl
 
         if (changed.Count == 0) return;
         if (!SaveAuthenticationPolicy(changes)) return;
-        _host.ShowStatus("Настройки AD сохранены: " + string.Join(", ", changed));
+        _host.ShowStatus("Настройки AD сохранены: " + string.Join(", ", changed), category: NotificationCategory.SettingsChanged);
     }
 
     private void AdRequireLoginDays_LostFocus(object sender, RoutedEventArgs e) => SaveAdRequireLoginDays();
@@ -3331,13 +3331,13 @@ public partial class SettingsView : UserControl
         if (edit.Invalid)
         {
             AdRequireLoginDaysInput.Text = edit.Value.ToString();
-            _host.ShowStatus(edit.Message);
+            _host.ShowStatus(edit.Message, category: NotificationCategory.SettingsChanged);
             return;
         }
         if (!edit.Save) return;
 
         _services.Cfg.SetAdRequireLoginDefaultDays(edit.Value);
-        _host.ShowStatus($"Срок повторного входа по AD: {edit.Value} дн.");
+        _host.ShowStatus($"Срок повторного входа по AD: {edit.Value} дн.", category: NotificationCategory.SettingsChanged);
     }
 
     // ── Пользователи (собственный AD-ростер, Часть 2/3) ────────────────────────
@@ -3435,7 +3435,7 @@ public partial class SettingsView : UserControl
         var password = dlg.Password;
 
         RefreshFromDomainButton.IsEnabled = false;
-        _host.ShowStatus("Спрашиваем домен о составе групп…");
+        _host.ShowStatus("Спрашиваем домен о составе групп…", category: NotificationCategory.SettingsChanged);
         try
         {
             // Обход групп — сеть, и на большой группе он не мгновенный: держать на нём поток
@@ -3446,7 +3446,7 @@ public partial class SettingsView : UserControl
             if (scan.FatalError is not null)
             {
                 AppMessageBox.Show(scan.FatalError, "Обновить из домена", MessageBoxButton.OK, MessageBoxImage.Warning);
-                _host.ShowStatus("Домен не ответил — список не изменён");
+                _host.ShowStatus("Домен не ответил — список не изменён", category: NotificationCategory.SettingsChanged);
                 return;
             }
             if (!scan.AnyConfigured)
@@ -3472,7 +3472,7 @@ public partial class SettingsView : UserControl
             AppMessageBox.Show(DescribeScan(scan, result, domain) + pushNote, "Обновить из домена",
                 MessageBoxButton.OK, scan.Complete ? MessageBoxImage.Information : MessageBoxImage.Warning);
             _host.ShowStatus($"Сверка с доменом: добавлено {result.Added}, ролей изменено {result.RoleChanged}" +
-                             (result.OtherDomain > 0 ? $", из другого домена {result.OtherDomain}" : ""));
+                             (result.OtherDomain > 0 ? $", из другого домена {result.OtherDomain}" : ""), category: NotificationCategory.SettingsChanged);
         }
         finally
         {
@@ -3554,13 +3554,13 @@ public partial class SettingsView : UserControl
 
         if (!RolesConfig.CanAssignUserRole(_services.Cfg.CurrentRole(), row.Record.Role, selected.RoleId))
         {
-            _host.ShowStatus("Назначать или изменять роль супер-администратора может только супер-администратор.");
+            _host.ShowStatus("Назначать или изменять роль супер-администратора может только супер-администратор.", category: NotificationCategory.SettingsChanged);
             return;
         }
 
         _services.Db.SetAppUserRole(row.Record.Id!.Value, selected.RoleId);
         LoadUsersTab();
-        _host.ShowStatus($"Роль «{row.AdLogin}» изменена на «{selected.Label}»");
+        _host.ShowStatus($"Роль «{row.AdLogin}» изменена на «{selected.Label}»", category: NotificationCategory.SettingsChanged);
     }
 
     private void DeleteUser_Click(object sender, RoutedEventArgs e)
@@ -3573,7 +3573,7 @@ public partial class SettingsView : UserControl
 
         if (!RolesConfig.CanManageUser(_services.Cfg.CurrentRole(), row.Record.Role))
         {
-            _host.ShowStatus("Удалять супер-администратора может только супер-администратор.");
+            _host.ShowStatus("Удалять супер-администратора может только супер-администратор.", category: NotificationCategory.SettingsChanged);
             return;
         }
 
@@ -3584,7 +3584,7 @@ public partial class SettingsView : UserControl
 
         _services.Db.DeleteAppUser(row.Record.Id!.Value);
         LoadUsersTab();
-        _host.ShowStatus($"Пользователь «{row.AdLogin}» удалён");
+        _host.ShowStatus($"Пользователь «{row.AdLogin}» удалён", category: NotificationCategory.SettingsChanged);
     }
 
     private void KeepArchives_Changed(object sender, RoutedEventArgs e)
@@ -3594,7 +3594,7 @@ public partial class SettingsView : UserControl
         if (on == _services.Cfg.KeepArchives()) return;
 
         _services.Cfg.Set("keep_archives", on ? "true" : "false");
-        _host.ShowStatus(on ? "Архивы будут храниться после извлечения" : "Архивы будут удаляться после извлечения");
+        _host.ShowStatus(on ? "Архивы будут храниться после извлечения" : "Архивы будут удаляться после извлечения", category: NotificationCategory.SettingsChanged);
     }
 
     // ── Иерархия ──────────────────────────────────────────────────────────────
@@ -3804,7 +3804,7 @@ public partial class SettingsView : UserControl
             {
                 message = $"Страницу «Инструкции не будет» подготовить не удалось: {ex.Message}";
             }
-            Dispatcher.BeginInvoke(new Action(() => _host.ShowStatus(message)));
+            Dispatcher.BeginInvoke(new Action(() => _host.ShowStatus(message, category: NotificationCategory.SettingsChanged)));
         });
     }
 
@@ -4080,7 +4080,7 @@ public partial class SettingsView : UserControl
         _services.Db.AddControllerModification(row.ControllerId, dlg.ModName, dlg.HwVersion, dlg.Description);
         LoadHierarchy();
         _host.PushCatalogChange($"Модификация добавлена: {dlg.ModName}");
-        _host.ShowStatus($"Модификация добавлена: {dlg.ModName} (hw{dlg.HwVersion})", category: NotificationCategory.Hierarchy);
+        _host.ShowStatus($"Модификация добавлена: {dlg.ModName} (hw{dlg.HwVersion})", category: NotificationCategory.HierarchyChanged);
     }
 
     private void ControllersGrid_MouseDoubleClick(object sender, MouseButtonEventArgs e)
@@ -4111,7 +4111,7 @@ public partial class SettingsView : UserControl
             LoadHierarchy();
             AutoRebuild();
             _host.PushCatalogChange($"Контроллер переименован: «{row.ControllerName}» → «{upperName}»");
-            _host.ShowStatus($"Контроллер переименован: {upperName}", category: NotificationCategory.Hierarchy);
+            _host.ShowStatus($"Контроллер переименован: {upperName}", category: NotificationCategory.HierarchyChanged);
             return;
         }
 
@@ -4150,7 +4150,7 @@ public partial class SettingsView : UserControl
                         $"Переписано версий: {res.UpdatedRows}.\nНе удалось: {res.Errors.Count}.\n\n" + string.Join("\n", res.Errors),
                         "Переписать hw", MessageBoxButton.OK, MessageBoxImage.Warning);
                 _host.ShowStatus($"hw прошивок переписан: {res.UpdatedRows} версий (hw{row.HwVersion} → hw{dlg.HwVersion})",
-                    category: NotificationCategory.Hierarchy);
+                    category: NotificationCategory.HierarchyChanged);
 
                 // Рассылаем переписывание hw как ЯВНУЮ операцию-переименование: без этого смена hw
                 // едет как обычный дифф строк fw_versions (hw зашит в version_raw = натуральный ключ),
@@ -4164,14 +4164,15 @@ public partial class SettingsView : UserControl
                     var ts = Database.NowIsoPreciseTs();
                     _services.Db.RecordHwRewrite(ctrlSyncId, row.ControllerName, row.HwVersion, dlg.HwVersion, ts, _services.CurrentUserName);
                     _services.Cfg.SetHwRewriteAppliedAt(ts);
-                    _host.PushCatalogChange($"Переписан hw прошивок: {row.ControllerName} hw{row.HwVersion} → hw{dlg.HwVersion} ({res.UpdatedRows} версий)");
+                    _host.PushCatalogChange($"Переписан hw прошивок: {row.ControllerName} hw{row.HwVersion} → hw{dlg.HwVersion} ({res.UpdatedRows} версий)",
+                        category: NotificationCategory.FirmwareCatalogChanged);
                 }
             }
         }
 
         LoadHierarchy();
         _host.PushCatalogChange($"Модификация изменена: {dlg.ModName} (hw{dlg.HwVersion})");
-        _host.ShowStatus($"Модификация обновлена: {dlg.ModName} (hw{dlg.HwVersion})", category: NotificationCategory.Hierarchy);
+        _host.ShowStatus($"Модификация обновлена: {dlg.ModName} (hw{dlg.HwVersion})", category: NotificationCategory.HierarchyChanged);
     }
 
     private void DeleteControllerRow_Click(object sender, RoutedEventArgs e)
@@ -4450,7 +4451,7 @@ public partial class SettingsView : UserControl
             AppMessageBox.Show(string.Join("\n", result.Errors.Take(10)), "Ошибки", MessageBoxButton.OK, MessageBoxImage.Warning);
         else
             AppMessageBox.Show($"Создано папок: {result.CreatedCount}", "Структура диска", MessageBoxButton.OK, MessageBoxImage.Information);
-        _host.ShowStatus($"Структура обновлена: {result.CreatedCount} папок", category: NotificationCategory.Sync);
+        _host.ShowStatus($"Структура обновлена: {result.CreatedCount} папок", category: NotificationCategory.DiskMaintenance);
     }
 
     /// <summary>Разовая перестройка уже накопленного диска (DiskMigrationDialog). Отдельно от
@@ -4591,7 +4592,7 @@ public partial class SettingsView : UserControl
               (result.Unresolved > 0 ? $"\nНе нашлось новое место у {result.Unresolved} — они показаны ниже." : "") +
               (result.Details.Count > 0 ? "\n\n" + string.Join("\n", result.Details.Take(20)) : "");
         AppMessageBox.Show(text, "ОПЦ", MessageBoxButton.OK, MessageBoxImage.Information);
-        _host.ShowStatus($"ОПЦ: путь исправлен у {result.Repaired}", category: NotificationCategory.Sync);
+        _host.ShowStatus($"ОПЦ: путь исправлен у {result.Repaired}", category: NotificationCategory.DiskMaintenance);
         LoadFirmwareTab();
     }
 
@@ -4625,7 +4626,7 @@ public partial class SettingsView : UserControl
             AppMessageBox.Show(summary + details, "Синхронизация", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         LoadFirmwareTab();
-        _host.ShowStatus($"Синхронизация завершена: +{result.Added} версий" + (result.AddedItems.Count > 0 ? " (" + string.Join(", ", result.AddedItems.Take(3)) + (result.AddedItems.Count > 3 ? "…" : "") + ")" : ""), category: NotificationCategory.Sync);
+        _host.ShowStatus($"Синхронизация завершена: +{result.Added} версий" + (result.AddedItems.Count > 0 ? " (" + string.Join(", ", result.AddedItems.Take(3)) + (result.AddedItems.Count > 3 ? "…" : "") + ")" : ""), category: NotificationCategory.ConfigExchange);
     }
 
     private async void ScanUnknown_Click(object sender, RoutedEventArgs e)
@@ -4647,7 +4648,7 @@ public partial class SettingsView : UserControl
         }
         var dlg = new UnknownFilesDialog(_services, root, unknown) { Owner = Window.GetWindow(this) };
         dlg.ShowDialog();
-        _host.ShowStatus($"Перенесено: {dlg.Moved}, перемещено в раздел: {dlg.Reassigned}, удалено: {dlg.Deleted}", category: NotificationCategory.Sync);
+        _host.ShowStatus($"Перенесено: {dlg.Moved}, перемещено в раздел: {dlg.Reassigned}, удалено: {dlg.Deleted}", category: NotificationCategory.DiskMaintenance);
     }
 
     private void MoveDeletedFolder(string folderName)
@@ -4655,17 +4656,17 @@ public partial class SettingsView : UserControl
         var root = _services.Cfg.RootPath();
         if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
         {
-            _host.ShowStatus("Папка не перенесена — нажмите «Пересоздать структуру диска» позже", category: NotificationCategory.Sync);
+            _host.ShowStatus("Папка не перенесена — нажмите «Пересоздать структуру диска» позже", category: NotificationCategory.DiskMaintenance);
             return;
         }
         _services.Hierarchy.EnsureStructure(root);
         var result = _services.Hierarchy.MoveNamedFolders(root, folderName);
         if (result.Moved > 0)
-            _host.ShowStatus($"Папки «{folderName}» перенесены в Неизвестное ({result.Moved} шт.)", category: NotificationCategory.Sync);
+            _host.ShowStatus($"Папки «{folderName}» перенесены в Неизвестное ({result.Moved} шт.)", category: NotificationCategory.DiskMaintenance);
         else if (result.Errors.Count > 0)
-            _host.ShowStatus(result.Errors[0], category: NotificationCategory.Sync);
+            _host.ShowStatus(result.Errors[0], category: NotificationCategory.NetworkSettings);
         else
-            _host.ShowStatus($"Папка «{folderName}» не найдена на диске или уже удалена", category: NotificationCategory.Sync);
+            _host.ShowStatus($"Папка «{folderName}» не найдена на диске или уже удалена", category: NotificationCategory.DiskMaintenance);
     }
 
     private void AutoRebuild()
@@ -4680,7 +4681,7 @@ public partial class SettingsView : UserControl
         // обе операции идут в фоне. См. InstructionStub.
         var result = _services.Hierarchy.EnsureStructure(root);
         if (result.CreatedCount > 0)
-            _host.ShowStatus($"Папки на диске обновлены: +{result.CreatedCount}", category: NotificationCategory.Sync);
+            _host.ShowStatus($"Папки на диске обновлены: +{result.CreatedCount}", category: NotificationCategory.DiskMaintenance);
     }
 
     // ── Прошивки ──────────────────────────────────────────────────────────────
@@ -4806,7 +4807,7 @@ public partial class SettingsView : UserControl
             // Названием прошивки, а не голым номером версии: по «2.0.0042.0003» невозможно понять,
             // к чему относится сообщение (тикет коллеги — «не номер прошивки, а название её»).
             ? $"Версия выведена из модерации: {title}" + (delivered ? " (отправлено коллегам)" : "")
-            : $"Теги обновлены: {title}", category: NotificationCategory.FirmwareAndParams);
+            : $"Теги обновлены: {title}", category: release ? NotificationCategory.FirmwarePublished : NotificationCategory.FirmwareCatalogChanged);
         LoadModerationTab();
     }
 
@@ -4927,11 +4928,11 @@ public partial class SettingsView : UserControl
 
         _services.Cfg.SetMinAppVersion(text);
         _host.PushCatalogChange(text.Length > 0 ? $"Минимальная версия для обмена: {text}" : "Ограничение по версии снято",
-            "min_app_version", NotificationCategory.Sync);
+            "min_app_version", NotificationCategory.NetworkSettings);
         _host.ShowStatus(text.Length > 0
                 ? $"Минимальная версия: {text}. Машины ниже неё в обмене не участвуют."
                 : "Ограничение по версии снято.",
-            category: NotificationCategory.Sync);
+            category: NotificationCategory.NetworkSettings);
         LoadConnectionsTab();
     }
 
@@ -5121,7 +5122,7 @@ public partial class SettingsView : UserControl
         if (edit.Invalid)
         {
             SessionKeepDaysInput.Text = edit.Value.ToString();
-            _host.ShowStatus(edit.Message);
+            _host.ShowStatus(edit.Message, category: NotificationCategory.SettingsChanged);
             return;
         }
         if (!edit.Save) return;
@@ -5131,7 +5132,7 @@ public partial class SettingsView : UserControl
         ReloadSessionsTab();
         _host.ShowStatus(edit.Value == 0
             ? $"Срок хранения сеансов: как срок логина ({_services.Cfg.SessionKeepDays()} дн.)"
-            : $"Срок хранения сеансов: {edit.Value} дн.");
+            : $"Срок хранения сеансов: {edit.Value} дн.", category: NotificationCategory.SettingsChanged);
     }
 
     /// <summary>«Завершить сеанс» — ЗАПИСЬ ПРОСЬБЫ, а не убийство процесса. Программа на той машине
@@ -5183,13 +5184,13 @@ public partial class SettingsView : UserControl
         // Диалог качает Dispatcher: за время подтверждения роль и запись могли измениться.
         refusal = Core.Services.AppSessions.TerminationRefusal(_services.Cfg.CurrentRole(),
             _services.Db.FindSession(row.Record.SessionId) ?? row.Record, _services.SessionId, DateTime.Now, immediately);
-        if (refusal is not null) { _host.ShowStatus(refusal); return; }
+        if (refusal is not null) { _host.ShowStatus(refusal, category: NotificationCategory.SettingsChanged); return; }
         _services.Db.RequestEndSession(row.Record.SessionId, _services.CurrentUserName, immediately);
         var snapshot = _services.Db.GetSessions();
         var root = _services.Cfg.RootPath();
         var keepDays = _services.Cfg.SessionKeepDays();
         var originId = _services.Db.UsageOriginId();
-        _host.ShowStatus("Отправляем команду завершения в общую папку…", category: NotificationCategory.Sync);
+        _host.ShowStatus("Отправляем команду завершения в общую папку…", category: NotificationCategory.NetworkSettings);
         ReloadSessionsTab();
         try
         {
@@ -5209,12 +5210,12 @@ public partial class SettingsView : UserControl
                 }
             });
             _host.ShowStatus($"Команда завершения для {row.UserLogin} на {row.MachineName} отправлена. " +
-                "Целевая программа проверяет её каждые 10 секунд.", category: NotificationCategory.Sync);
+                "Целевая программа проверяет её каждые 10 секунд.", category: NotificationCategory.NetworkSettings);
         }
         catch (Exception ex)
         {
             _host.ShowStatus($"Команда пока не отправлена: {ex.Message} Повторим при очередном обмене сеансами.",
-                category: NotificationCategory.Sync);
+                category: NotificationCategory.NetworkSettings);
         }
     }
 
@@ -5273,7 +5274,7 @@ public partial class SettingsView : UserControl
 
         PrintableDocActions.Open(target);
         _host.ShowStatus($"Открыто: {Path.GetFileName(target.TrimEnd(Path.DirectorySeparatorChar))}",
-            category: NotificationCategory.FirmwareAndParams);
+            category: NotificationCategory.FirmwareCatalogChanged);
     }
 
     private void FwGrid_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateFirmwareActionState();
@@ -5339,7 +5340,7 @@ public partial class SettingsView : UserControl
 
         EditFirmwareDialog.ApplyResult(dlg, _services, _host, v.Id!.Value);
         if (!tagsChanged && !otherChanged)
-            _host.ShowStatus($"Без изменений: {title}", category: NotificationCategory.FirmwareAndParams);
+            _host.ShowStatus($"Без изменений: {title}", category: NotificationCategory.FirmwareCatalogChanged);
         LoadFirmwareTab();
     }
 
@@ -5355,7 +5356,7 @@ public partial class SettingsView : UserControl
         var newId = _services.Db.DuplicateFwVersion(v.Id!.Value);
         if (newId > 0)
         {
-            _host.ShowStatus($"Дублировано: {v.VersionRaw}", category: NotificationCategory.FirmwareAndParams);
+            _host.ShowStatus($"Дублировано: {v.VersionRaw}", category: NotificationCategory.FirmwareCatalogChanged);
             LoadFirmwareTab();
         }
     }
@@ -5384,7 +5385,7 @@ public partial class SettingsView : UserControl
         // регистрации в накопителе плашка «изменений не отправлено» молчит, и у коллег версия
         // остаётся прежней (см. UploadView, случай Success).
         _host.PushCatalogChange($"Откатана версия {v.VersionRaw}",
-            v.Id?.ToString() ?? "", NotificationCategory.FirmwareAndParams);
+            v.Id?.ToString() ?? "", NotificationCategory.FirmwareCatalogChanged);
         LoadFirmwareTab();
     }
 
@@ -5419,7 +5420,7 @@ public partial class SettingsView : UserControl
 
         _services.Db.SetFwVersionManualCurrent(v.Id!.Value);
         _host.PushCatalogChange($"Отмечена текущей версия {v.VersionRaw}",
-            v.Id?.ToString() ?? "", NotificationCategory.FirmwareAndParams);
+            v.Id?.ToString() ?? "", NotificationCategory.FirmwareCatalogChanged);
         LoadFirmwareTab();
     }
 
@@ -5442,9 +5443,9 @@ public partial class SettingsView : UserControl
         {
             if (!_services.Db.EnableFwVersion(v.Id!.Value)) return;
             _host.PushCatalogChange($"Включена версия {v.VersionRaw}",
-                v.Id?.ToString() ?? "", NotificationCategory.FirmwareAndParams);
+                v.Id?.ToString() ?? "", NotificationCategory.FirmwareCatalogChanged);
             _host.InvalidateSearchResults();
-            _host.ShowStatus($"Версия включена: {v.VersionRaw}", category: NotificationCategory.FirmwareAndParams);
+            _host.ShowStatus($"Версия включена: {v.VersionRaw}", category: NotificationCategory.FirmwareCatalogChanged);
             LoadFirmwareTab();
             return;
         }
@@ -5459,9 +5460,9 @@ public partial class SettingsView : UserControl
 
         if (!_services.Db.DisableFwVersion(v.Id!.Value)) return;
         _host.PushCatalogChange($"Выключена версия {v.VersionRaw}",
-            v.Id?.ToString() ?? "", NotificationCategory.FirmwareAndParams);
+            v.Id?.ToString() ?? "", NotificationCategory.FirmwareCatalogChanged);
         _host.InvalidateSearchResults();
-        _host.ShowStatus($"Версия выключена: {v.VersionRaw}", category: NotificationCategory.FirmwareAndParams);
+        _host.ShowStatus($"Версия выключена: {v.VersionRaw}", category: NotificationCategory.FirmwareCatalogChanged);
         LoadFirmwareTab();
     }
 
@@ -5491,12 +5492,12 @@ public partial class SettingsView : UserControl
         var disabled = _services.Db.KeepOnlyFwVersionActive(v.Id!.Value);
         if (disabled < 0) return;
         _host.PushCatalogChange($"Оставлена в работе версия {v.VersionRaw}",
-            v.Id?.ToString() ?? "", NotificationCategory.FirmwareAndParams);
+            v.Id?.ToString() ?? "", NotificationCategory.FirmwareCatalogChanged);
         _host.InvalidateSearchResults();
         _host.ShowStatus(disabled == 0
                 ? $"Версия {v.VersionRaw} и так была единственной выдаваемой"
                 : $"Оставлена только {v.VersionRaw}, выключено версий: {disabled}",
-            category: NotificationCategory.FirmwareAndParams);
+            category: NotificationCategory.FirmwareCatalogChanged);
         LoadFirmwareTab();
     }
 
@@ -5522,7 +5523,7 @@ public partial class SettingsView : UserControl
 
         _services.Db.UnrollbackFwVersion(v.Id!.Value);
         _host.PushCatalogChange($"Возвращена в активные версия {v.VersionRaw}",
-            v.Id?.ToString() ?? "", NotificationCategory.FirmwareAndParams);
+            v.Id?.ToString() ?? "", NotificationCategory.FirmwareCatalogChanged);
         LoadFirmwareTab();
     }
 
@@ -5593,7 +5594,7 @@ public partial class SettingsView : UserControl
         // коллег с любой машины: узкий канал (ConfigSyncService.PushFirmwareAndModerationOnly) дописывает
         // tombstone в общий конфиг, не дожидаясь полного экспорта администратора.
         ConfigSyncService.RecordAndPushModeration(_services, v.Id!.Value, _services.CurrentUserName);
-        _host.ShowStatus($"Удалено: {v.VersionRaw}", category: NotificationCategory.FirmwareAndParams);
+        _host.ShowStatus($"Удалено: {v.VersionRaw}", category: NotificationCategory.FirmwareCatalogChanged);
         if (warnings.Count > 0)
             AppMessageBox.Show("Запись удалена из базы, но не все файлы удалось убрать с диска:\n" + string.Join("\n", warnings),
                 "Удаление прошивки", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -5642,7 +5643,7 @@ public partial class SettingsView : UserControl
         try
         {
             FwVersionTableExportService.Generate(dlg.FileName, _services.Db);
-            _host.ShowStatus($"Таблица версий сохранена: {Path.GetFileName(dlg.FileName)}", category: NotificationCategory.Hierarchy);
+            _host.ShowStatus($"Таблица версий сохранена: {Path.GetFileName(dlg.FileName)}", category: NotificationCategory.HierarchyChanged);
             Process.Start(new ProcessStartInfo(dlg.FileName) { UseShellExecute = true });
         }
         catch (Exception ex)
@@ -5837,7 +5838,7 @@ public partial class SettingsView : UserControl
             .ToList();
         _services.Cfg.SetQuickApps(list);
         _host.ReloadSidebarApps();
-        _host.ShowStatus(statusMessage);
+        _host.ShowStatus(statusMessage, category: NotificationCategory.SettingsChanged);
     }
 
     // ═════════════════════════ ПОЧТА (БЕТА) ════════════════════════
@@ -5853,41 +5854,6 @@ public partial class SettingsView : UserControl
     {
         MyEmailInput.Text = _services.Cfg.MyEmail();
 
-        var mine = _services.Cfg.MyEmailCategories();
-        MyEmailCategoriesPanel.Children.Clear();
-        foreach (var (category, label) in NotificationCategoryInfo.All)
-        {
-            var id = category.ToString();
-            var box = new CheckBox
-            {
-                Content = label,
-                Margin = new Thickness(0, 0, 0, 4),
-                // Пусто — «всё подряд»: при первом заходе отмечено всё, иначе человек увидел бы
-                // пустой список и решил, что ему ничего не приходит.
-                IsChecked = mine.Count == 0 || mine.Any(c => string.Equals(c, id, StringComparison.OrdinalIgnoreCase)),
-            };
-            box.Checked += (_, _) => SaveMyEmailCategories();
-            box.Unchecked += (_, _) => SaveMyEmailCategories();
-            box.Tag = id;
-            MyEmailCategoriesPanel.Children.Add(box);
-        }
-
-        RefreshMyEmailHint();
-    }
-
-    private void SaveMyEmailCategories()
-    {
-        if (_loadingGeneral) return;
-
-        var picked = MyEmailCategoriesPanel.Children.OfType<CheckBox>()
-            .Where(b => b.IsChecked == true)
-            .Select(b => (string)b.Tag!)
-            .ToList();
-
-        // Отмечено всё — значит ограничений нет: храним пусто, чтобы новая категория в будущей
-        // версии приходила сама, а не молча оказалась «не отмеченной».
-        var all = NotificationCategoryInfo.All.Length;
-        _services.Cfg.SetMyEmailCategories(picked.Count == all ? Array.Empty<string>() : picked);
         RefreshMyEmailHint();
     }
 
@@ -5913,51 +5879,58 @@ public partial class SettingsView : UserControl
         // Честно говорим, если адреса нет в общем списке: личная настройка рассылку не РАСШИРЯЕТ,
         // и человек иначе ждал бы писем, которых никто ему не назначал.
         MyEmailHint.Text = inRules
-            ? "Адрес есть в общем списке — отмеченное выше и будет приходить."
+            ? "Адрес есть в общем списке. Личные флажки ограничивают события, разрешённые общими правилами и почтовой отправкой."
             : "Этого адреса нет в общем списке рассылки, поэтому письма на него не идут. "
               + "Попросите администратора добавить адрес — ограничения отсюда применятся сразу.";
     }
 
-    /// <summary>Категории уведомлений — те же, что были в окне истории. Настройка машинная и к почте
-    /// отношения не имеет, но стоит рядом намеренно: человек приходит сюда с вопросом «что мне
-    /// приходит», а не «где хранится эта галка».</summary>
+    /// <summary>One catalog supplies every channel; no navigation or experiment dependencies.</summary>
     private void LoadNotificationCategories()
     {
+        var cfg = _services.Cfg;
+        cfg.MigrateNotificationEventPreferences();
+        var isAdmin = Core.Services.AppSessions.IsAdmin(cfg.CurrentRole());
         NotificationCategoriesPanel.Children.Clear();
-        foreach (var (category, label) in NotificationCategoryInfo.All)
+        foreach (var group in NotificationCategoryInfo.Events.GroupBy(e => e.Group))
         {
-            var row = new Grid { Margin = new Thickness(0, 0, 0, 4) };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(130) });
-
-            var name = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center };
-            Grid.SetColumn(name, 0);
-
-            var shown = new CheckBox
+            var rows = new StackPanel();
+            foreach (var item in group)
             {
-                Content = "Показывать",
-                IsChecked = _services.Cfg.IsNotificationCategoryEnabled(category),
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            var counted = new CheckBox
+                var category = item.Category;
+                var row = new StackPanel { Margin = new Thickness(0, 6, 0, 10), Tag = category };
+                var name = new TextBlock { Text = item.Label, TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold };
+                name.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+                row.Children.Add(name);
+                var channels = new WrapPanel { Margin = new Thickness(0, 5, 0, 0) };
+                void AddChannel(string title, string channel, bool enabled, Action<bool> save)
+                {
+                    var box = new CheckBox
+                    {
+                        Content = title, Tag = channel, IsChecked = enabled,
+                        Margin = new Thickness(0, 0, 16, 5),
+                    };
+                    System.Windows.Automation.AutomationProperties.SetName(box, item.Label + ": " + title);
+                    box.Checked += (_, _) => { save(true); if (_host is MainWindowViewModel vm) vm.Notifications.Refresh(); };
+                    box.Unchecked += (_, _) => { save(false); if (_host is MainWindowViewModel vm) vm.Notifications.Refresh(); };
+                    channels.Children.Add(box);
+                }
+                AddChannel("В программе", "show", cfg.IsNotificationCategoryEnabled(category), v => cfg.SetNotificationCategoryEnabled(category, v));
+                AddChannel("В счётчике", "unread", cfg.IsNotificationCategoryCountedUnread(category), v => cfg.SetNotificationCategoryCountedUnread(category, v));
+                AddChannel("Мне на почту", "personal", cfg.IsPersonalEmailEventEnabled(category), v => cfg.SetPersonalEmailEventEnabled(category, v));
+                if (isAdmin)
+                    AddChannel("Отправлять почтой", "email", cfg.IsEmailEventEnabled(category), v =>
+                    {
+                        cfg.SetEmailEventEnabled(category, v);
+                        DescribeEmailSchedule();
+                        RefreshEmailReadiness();
+                    });
+                row.Children.Add(channels);
+                rows.Children.Add(row);
+            }
+            NotificationCategoriesPanel.Children.Add(new Expander
             {
-                Content = "Непрочитанным",
-                IsChecked = _services.Cfg.IsNotificationCategoryCountedUnread(category),
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            var captured = category;
-            shown.Checked += (_, _) => _services.Cfg.SetNotificationCategoryEnabled(captured, true);
-            shown.Unchecked += (_, _) => _services.Cfg.SetNotificationCategoryEnabled(captured, false);
-            counted.Checked += (_, _) => _services.Cfg.SetNotificationCategoryCountedUnread(captured, true);
-            counted.Unchecked += (_, _) => _services.Cfg.SetNotificationCategoryCountedUnread(captured, false);
-            Grid.SetColumn(shown, 1);
-            Grid.SetColumn(counted, 2);
-
-            row.Children.Add(name);
-            row.Children.Add(shown);
-            row.Children.Add(counted);
-            NotificationCategoriesPanel.Children.Add(row);
+                Header = group.Key, IsExpanded = true, Content = rows, Margin = new Thickness(0, 0, 0, 8),
+            });
         }
     }
 
@@ -6008,9 +5981,7 @@ public partial class SettingsView : UserControl
         DescribeEmailSchedule();
     }
 
-    /// <summary>Флажки категорий строятся кодом по тому же списку, что и выпадашка правил
-    /// (NotificationCategoryInfo.All): два списка в XAML разъехались бы при первой же новой
-    /// категории, и разъехались бы молча.</summary>
+    /// <summary>Расписание заполняется отдельно от немедленно сохраняемых подписок.</summary>
     private void FillEmailScheduleFields()
     {
         var s = _services.Cfg.EmailDelivery();
@@ -6024,25 +5995,6 @@ public partial class SettingsView : UserControl
         EmailQuietFromInput.Text = EmailSchedule.FormatTime(s.QuietFrom);
         EmailQuietToInput.Text = EmailSchedule.FormatTime(s.QuietTo);
 
-        if (EmailCategoriesPanel.Children.Count == 0)
-            foreach (var (category, label) in NotificationCategoryInfo.All)
-            {
-                var box = new CheckBox
-                {
-                    Content = label,
-                    Tag = category.ToString(),
-                    Margin = new Thickness(0, 0, 0, 4),
-                };
-                // Галочка сохраняется сразу, как и остальные переключатели: ждать кнопки от флажка
-                // человек не станет — он уже «сделал выбор» и ушёл со страницы.
-                box.Checked += EmailSchedule_Changed;
-                box.Unchecked += EmailSchedule_Changed;
-                EmailCategoriesPanel.Children.Add(box);
-            }
-
-        var chosen = s.AllowedCategories;
-        foreach (var box in EmailCategoriesPanel.Children.OfType<CheckBox>())
-            box.IsChecked = chosen.Contains((string)box.Tag!, StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>Переключили режим или тихие часы — сохраняем сразу, как и галочка «дублировать».
@@ -6080,9 +6032,6 @@ public partial class SettingsView : UserControl
         if (EmailSchedule.ParseTime(EmailQuietToInput.Text) is { } to) _services.Cfg.SetEmailQuietTo(to);
         else complaints.Add("конец тихих часов — в виде 08:00");
 
-        _services.Cfg.SetEmailCategories(EmailCategoriesPanel.Children.OfType<CheckBox>()
-            .Where(b => b.IsChecked == true).Select(b => (string)b.Tag!));
-
         DescribeEmailSchedule(complaints);
     }
 
@@ -6102,9 +6051,9 @@ public partial class SettingsView : UserControl
         };
         if (s.QuietHoursEnabled)
             parts.Add($"тихо с {EmailSchedule.FormatTime(s.QuietFrom)} по {EmailSchedule.FormatTime(s.QuietTo)}");
-        parts.Add(s.AllowedCategories.Count == 0
-            ? "уходят уведомления всех видов"
-            : $"уходят только выбранные виды ({s.AllowedCategories.Count})");
+        var enabledEvents = NotificationCategoryInfo.All.Count(e => s.CategoryAllowed(e.Category.ToString()));
+        parts.Add(enabledEvents == 0 ? "почтовая отправка всех событий отключена"
+            : $"разрешена отправка событий: {enabledEvents} из {NotificationCategoryInfo.All.Length}");
 
         if (s.Mode != EmailDeliveryMode.Immediate)
             parts.Add($"ближайшая отправка — не раньше {EmailSchedule.NextDue(s, DateTime.Now, DateTime.Now):dd.MM HH:mm}");
@@ -6363,9 +6312,11 @@ public partial class SettingsView : UserControl
     {
         var rules = _services.Db.GetEmailRules();
         var smtp = _services.Cfg.Smtp();
-        EmailReadyText.Text = EmailReadiness.Describe(smtp, rules);
+        var anyEvents = NotificationCategoryInfo.All.Any(e => _services.Cfg.IsEmailEventEnabled(e.Category));
+        EmailReadyText.Text = anyEvents ? EmailReadiness.Describe(smtp, rules)
+            : "Почтовая отправка событий отключена: ни одно событие не выбрано в подписках.";
         EmailReadyText.Foreground = (System.Windows.Media.Brush)FindResource(
-            EmailReadiness.Ready(smtp, rules) ? "SuccessBrush" : "WarningBrush");
+            anyEvents && EmailReadiness.Ready(smtp, rules) ? "SuccessBrush" : "WarningBrush");
     }
 
     /// <summary>Опрос почтового сервера — то же, что делают руками через консоль: открыть соединение,
@@ -6645,7 +6596,7 @@ public partial class SettingsView : UserControl
         RefreshEmailReadiness();
         _host.ShowStatus(next is null
             ? $"Адрес убран из рассылки: {oldRecipient}"
-            : $"Рассылка сохранена: {next.Recipient}", category: NotificationCategory.General);
+            : $"Рассылка сохранена: {next.Recipient}", category: NotificationCategory.SettingsChanged);
     }
 
     private static string LabelForCategoryId(string id) =>

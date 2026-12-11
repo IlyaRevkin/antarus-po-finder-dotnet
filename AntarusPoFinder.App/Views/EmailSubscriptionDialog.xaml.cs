@@ -40,7 +40,7 @@ public partial class EmailSubscriptionDialog : Window
         EverythingCheck.IsChecked = existing is null || existing.Everything;
         if (existing is not null && !existing.Everything)
             foreach (var (id, box) in _boxes)
-                box.IsChecked = existing.Categories.Contains(id, System.StringComparer.OrdinalIgnoreCase);
+                box.IsChecked = existing.Categories.Any(c => NotificationCategoryInfo.Matches(c, id));
 
         ApplyEverything();
         Loaded += (_, _) => RecipientInput.Focus();

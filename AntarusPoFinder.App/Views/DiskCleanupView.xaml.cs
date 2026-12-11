@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
@@ -332,14 +332,14 @@ public partial class DiskCleanupView : UserControl
             WriteJournal(_plan, "result", journalPath);
             Show(_plan);
             _host.ShowStatus($"Чистка диска: выполнено операций {_plan.Findings.Count(f => f.Status == "ok")}",
-                category: NotificationCategory.Sync);
+                category: NotificationCategory.DiskMaintenance);
             if (renames.Count > 0) _host.InvalidateSearchResults();
         }
         catch (Exception ex)
         {
             // Страница немодальна — оператор давно мог уйти на «Поиск». Ошибку нельзя оставить только
             // в футере: уведомление с категорией попадает и в историю колокольчика.
-            _host.ShowStatus($"\u26a0 Чистка диска не завершена: {ex.Message}", 12000, NotificationCategory.Sync);
+            _host.ShowStatus($"\u26a0 Чистка диска не завершена: {ex.Message}", 12000, NotificationCategory.DiskMaintenance);
             AppMessageBox.Show($"Чистка не завершена:{Environment.NewLine}{ex.Message}", "Чистка диска",
                 MessageBoxButton.OK, MessageBoxImage.Error);
         }
@@ -393,7 +393,7 @@ public partial class DiskCleanupView : UserControl
         }
         catch (Exception ex)
         {
-            _host.ShowStatus($"Журнал чистки не сохранён: {ex.Message}");
+            _host.ShowStatus($"Журнал чистки не сохранён: {ex.Message}", category: NotificationCategory.DiskMaintenance);
             return path;
         }
     }

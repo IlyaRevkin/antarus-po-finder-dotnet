@@ -46,7 +46,7 @@ public static class EmailRouting
             var to = (r.Recipient ?? "").Trim();
             if (to.Length == 0) continue;
             // Пустая категория в правиле — «всё подряд».
-            if (r.Category.Length > 0 && !string.Equals(r.Category, category, StringComparison.OrdinalIgnoreCase)) continue;
+            if (r.Category.Length > 0 && !NotificationCategoryInfo.Matches(r.Category, category)) continue;
             // Один адрес, попавший под два правила, получает ОДНО письмо. Дубль тут не безобиден:
             // человек, которому всё приходит по два раза, перестаёт читать и первое.
             if (!seen.Add(to)) continue;

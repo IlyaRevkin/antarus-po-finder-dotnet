@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -125,6 +125,7 @@ public static class ConfigSyncService
     /// миграции, а забытое имя — это молча пропущенная миграция на чужой машине, то есть ровно та
     /// поломка, которую заметят в последнюю очередь.</summary>
     private static bool IsPerMachineSetting(string key) =>
+        ConfigService.IsLocalNotificationSetting(key) ||
         SkipSettingsKeys.Contains(key) || key.StartsWith(MigrationFlagPrefix, StringComparison.Ordinal)
         || key.StartsWith(DesignExperiments.KeyPrefix, StringComparison.Ordinal);
 
@@ -934,6 +935,7 @@ public static class ConfigSyncService
         if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
             throw new DirectoryNotFoundException("Сетевой диск недоступен.");
 
+        services.Cfg.MigrateNotificationEventPreferences();
         var exportedAt = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss");
         var payload = new JsonObject
         {
@@ -1025,7 +1027,7 @@ public static class ConfigSyncService
     {
         var sb = new StringBuilder();
         foreach (var kv in services.Db.GetAllSettings()
-                     .Where(k => !SkipSettingsKeys.Contains(k.Key))
+                     .Where(k => !IsPerMachineSetting(k.Key))
                      .OrderBy(k => k.Key, StringComparer.Ordinal))
             sb.Append(kv.Key).Append('=').Append(kv.Value).Append('\n');
         // ExportHierarchyData читает БД детерминированным порядком (ORDER BY), поэтому сериализация

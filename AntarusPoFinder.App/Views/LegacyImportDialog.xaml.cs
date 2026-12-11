@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
@@ -380,7 +380,7 @@ public partial class LegacyImportDialog : Window
             // Окно немодальное — на него могли и не смотреть. Уведомление с категорией попадает в
             // историю колокольчика, а сообщение поднимает окно обратно.
             _host.ShowStatus($"\u26a0 Перенос со старого диска прерван ошибкой: {ex.Message}",
-                12000, NotificationCategory.FirmwareAndParams);
+                12000, NotificationCategory.FirmwareCatalogChanged);
             AppMessageBox.Show($"Перенос прерван:{Environment.NewLine}{ex.Message}", "Разобрать старый диск",
                 MessageBoxButton.OK, MessageBoxImage.Error);
         }
@@ -398,7 +398,7 @@ public partial class LegacyImportDialog : Window
                 ? $"\u26a0 Перенос со старого диска остановлен: перенесено {done} из {todo.Count}. " +
                   "Непереснесённые строки остались отмеченными — можно продолжить."
                 : $"Перенос со старого диска: перенесено версий {done} из {todo.Count}",
-            stopped ? 12000 : 6000, NotificationCategory.FirmwareAndParams);
+            stopped ? 12000 : 6000, NotificationCategory.FirmwareCatalogChanged);
     }
 
     /// <summary>Кнопки на время работы. Окно немодальное, поэтому «идёт» и «не идёт» должно читаться

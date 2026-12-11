@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Collections.Generic;
@@ -53,7 +53,7 @@ public class NotificationCenter : ObservableObject
     public ObservableCollection<NotificationEntry> History { get; } = new();
 
     /// <summary>Число на колокольчике. Считается, а не хранится.</summary>
-    public int UnreadCount => History.Count(e => !e.IsRead && _cfg.IsNotificationCategoryCountedUnread(e.Category));
+    public int UnreadCount => History.Count(e => !e.IsRead && _cfg.IsNotificationCategoryEnabled(e.Category) && _cfg.IsNotificationCategoryCountedUnread(e.Category));
 
     /// <summary>Пересчитать счётчик — после того как снаружи поменяли настройку категорий.</summary>
     public void Refresh() => OnPropertyChanged(nameof(UnreadCount));
@@ -61,8 +61,10 @@ public class NotificationCenter : ObservableObject
     /// <summary>Записать уведомление. Повтор того же текста поднимает существующую строку наверх и
     /// увеличивает её счётчик повторов (правило живёт в Database.SaveNotification — там же, где сама
     /// история, иначе после перезапуска повтор заводил бы вторую строку).</summary>
-    public NotificationEntry Add(string text, NotificationCategory category, Action? reopen = null, bool reopenIsModal = false)
+    public NotificationEntry? Add(string text, NotificationCategory category, Action? reopen = null, bool reopenIsModal = false)
     {
+        MirrorToEmail(text, category);
+        if (!_cfg.IsNotificationCategoryEnabled(category)) return null;
         var saved = _db.SaveNotification(text, category, DateTime.Now, HistoryLimit);
         var existing = History.FirstOrDefault(e => e.Id == saved.Id);
 
@@ -93,7 +95,6 @@ public class NotificationCenter : ObservableObject
         }
 
         Refresh();
-        MirrorToEmail(text, category);
         return entry;
     }
 
@@ -109,8 +110,7 @@ public class NotificationCenter : ObservableObject
     ///    но ровно один раз, на переходе в «не работает», как у автоотправки конфига и проверки
     ///    обновлений. Зацикливания нет: уведомление о неудаче помечается флагом и само почтой
     ///    не дублируется (см. <see cref="_reportingMailFailure"/>).
-    /// 3. ЭТО ДУБЛЬ. Уведомление всегда остаётся в программе. Поэтому и накопление в сводку
-    ///    безопасно: ничто не пропадает, откладывается только письмо.</summary>
+    /// 3. Подписка на показ и подписка на почту проверяются независимо.</summary>
     /// <summary>Пропускает ли ЛИЧНАЯ настройка этого адреса такую категорию.
     ///
     /// Касается ровно одного адреса — того, что человек указал своим (ConfigService.MyEmail). Все
@@ -121,12 +121,7 @@ public class NotificationCenter : ObservableObject
     /// «как было».</summary>
     private bool PersonalFilterAllows(string recipient, string category)
     {
-        var mine = _cfg.MyEmail();
-        if (mine.Length == 0 || !string.Equals(mine, recipient, StringComparison.OrdinalIgnoreCase)) return true;
-
-        var allowed = _cfg.MyEmailCategories();
-        return allowed.Count == 0
-            || allowed.Any(c => string.Equals(c, category, StringComparison.OrdinalIgnoreCase));
+        return _cfg.PersonalEmailAllows(recipient, category);
     }
 
     private void MirrorToEmail(string text, NotificationCategory category)
@@ -204,7 +199,13 @@ public class NotificationCenter : ObservableObject
             rules = _db.GetEmailRules();
 
             PendingEmail[] snapshot;
-            lock (_pendingLock) snapshot = _pending.ToArray();
+            lock (_pendingLock)
+            {
+                // Opted-out queued events must not reappear after a later resubscription.
+                var schedule = _cfg.EmailDelivery();
+                _pending.RemoveAll(p => !schedule.CategoryAllowed(p.Category));
+                snapshot = _pending.ToArray();
+            }
             decision = Core.Domain.EmailSchedule.Decide(_cfg.EmailDelivery(), DateTime.Now, snapshot, _lastEmailSentAt);
         }
         catch
@@ -275,13 +276,13 @@ public class NotificationCenter : ObservableObject
         {
             if (!_mailLastFailed) return;
             _mailLastFailed = false;
-            PostNotification("Почта снова работает — дублирование уведомлений восстановилось.", NotificationCategory.General);
+            PostNotification("Почта снова работает — дублирование уведомлений восстановилось.", NotificationCategory.MailDeliveryStatus);
             return;
         }
 
         if (_mailLastFailed) return;
         _mailLastFailed = true;
-        PostNotification($"Уведомления не уходят на почту: {error} Настройки → Почта.", NotificationCategory.General);
+        PostNotification($"Уведомления не уходят на почту: {error} Настройки → Почта.", NotificationCategory.MailDeliveryStatus);
     }
 
     /// <summary>Уведомление из фонового потока. Add трогает ObservableCollection, а значит обязан

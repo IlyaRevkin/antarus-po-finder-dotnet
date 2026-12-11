@@ -33,7 +33,7 @@ public partial class Database
 
     /// <summary>Записывает уведомление и отдаёт строку, какой она стала.
     ///
-    /// Повтор ровно того же текста НЕ заводит новую строку: поднимает существующую наверх, увеличивает
+    /// Повтор ровно того же текста того же события НЕ заводит новую строку: поднимает существующую наверх, увеличивает
     /// счётчик повторов и снимает признак «прочитано» — случилось снова, значит это снова новость.
     /// Правило то же, что было в памяти (NotificationHistoryOps), просто теперь оно живёт там же, где
     /// сама история: иначе после перезапуска та же залипшая ошибка заводила бы вторую строку.
@@ -47,8 +47,12 @@ public partial class Database
     {
         var stamp = when.ToString(NotificationTimeFormat);
 
-        var existingId = ExecuteScalar("SELECT id FROM notifications WHERE text=@t ORDER BY id DESC LIMIT 1",
-            cmd => cmd.Parameters.AddWithValue("@t", text)) as long?;
+        var existingId = ExecuteScalar("SELECT id FROM notifications WHERE text=@t AND category=@g ORDER BY id DESC LIMIT 1",
+            cmd =>
+            {
+                cmd.Parameters.AddWithValue("@t", text);
+                cmd.Parameters.AddWithValue("@g", category.ToString());
+            }) as long?;
 
         if (existingId is long id)
         {
@@ -103,7 +107,7 @@ public partial class Database
     /// <summary>Неизвестное имя категории (запись от более новой версии приложения, где категорий
     /// больше) читается как «Общие», а не роняет чтение всей истории.</summary>
     private static NotificationCategory ParseCategory(string raw) =>
-        Enum.TryParse<NotificationCategory>(raw, out var parsed) ? parsed : NotificationCategory.General;
+        Enum.TryParse<NotificationCategory>(raw, true, out var parsed) && Enum.IsDefined(parsed) ? parsed : NotificationCategory.General;
 
     private static DateTime ParseNotificationTime(string raw) =>
         DateTime.TryParse(raw, out var parsed) ? parsed : DateTime.Now;

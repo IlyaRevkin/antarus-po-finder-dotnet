@@ -419,7 +419,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             RecomputeSectionBadges();
 
             if (Core.Services.AppSessions.IsAdmin(CurrentRole) && _lastModerationCount.HasValue && count > _lastModerationCount.Value)
-                ShowStatus($"Новая прошивка ожидает модерации (всего в очереди: {count})", 8000, NotificationCategory.FirmwareAndParams);
+                ShowStatus($"Новая прошивка ожидает модерации (всего в очереди: {count})", 8000, NotificationCategory.FirmwareModeration);
             _lastModerationCount = count;
         }
         catch { /* best effort — badge just won't update this time */ }
@@ -541,7 +541,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
                     // тикет» и читалась как «отправить не удалось» — хотя тикет к этому моменту уже
                     // записан и уехал на сетевой диск конторы, а не уехала только копия на хостинг.
                     ShowStatus($"Тикеты сохранены и ушли на сетевой диск. До хранилища на хостинге " +
-                               $"копия пока не доехала: {result.Error}", 12000, NotificationCategory.Sync);
+                               $"копия пока не доехала: {result.Error}", 12000, NotificationCategory.TicketExchange);
                 }
                 return;
             }
@@ -549,7 +549,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             if (_ticketStorageLastFailed)
             {
                 _ticketStorageLastFailed = false;
-                ShowStatus("Синхронизация тикетов с хранилищем восстановлена", 6000, NotificationCategory.Sync);
+                ShowStatus("Синхронизация тикетов с хранилищем восстановлена", 6000, NotificationCategory.TicketExchange);
             }
 
             if (result.Failed > 0)
@@ -599,7 +599,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
 
             if (notify && _lastUnseenTickets.HasValue && unseen > _lastUnseenTickets.Value && unseen > 0)
                 ShowStatus(unseen == 1 ? "Новый тикет — нажмите «Показать»" : $"Новые тикеты/изменения: {unseen} — нажмите «Показать»",
-                    8000, NotificationCategory.General, reopen: () => Navigate("tickets"));
+                    8000, NotificationCategory.TicketsChanged, reopen: () => Navigate("tickets"));
             _lastUnseenTickets = unseen;
         }
         catch { /* best effort — бейдж просто не обновится в этот раз */ }
@@ -715,7 +715,8 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         if (isError && !string.IsNullOrEmpty(message)) AppLog.Warn(AppLog.AreaSync, message!);
 
         if (_services.Cfg.SyncVerbose() && !string.IsNullOrEmpty(message))
-            ShowStatus((isError ? "⚠ " : "⟳ ") + message, isError ? 8000 : 4000, NotificationCategory.Sync);
+            ShowStatus((isError ? "⚠ " : "⟳ ") + message, isError ? 8000 : 4000,
+                NotificationCategory.ConfigExchange, record: false);
 
         RefreshSyncStatus();
     }
@@ -861,18 +862,16 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
 
     // ── Status bar ────────────────────────────────────────────────────────────
 
-    /// <summary>If the category is disabled in Настройки → Уведомления, the message is fully
-    /// suppressed — no status-bar flash, no history entry — per the user's explicit request that a
-    /// muted category shouldn't show up anywhere, not just skip the history.</summary>
-    public void ShowStatus(string message, int ms = 4000, NotificationCategory category = NotificationCategory.General,
+    /// <summary>Показ строки состояния и история подчиняются подписке «В программе».
+    /// Событие сначала передаётся в центр: подписка на почту проверяется независимо.
+    /// record=false оставляет только строку состояния для диагностических логов.</summary>
+    public void ShowStatus(string message, int ms = 4000, NotificationCategory category = NotificationCategory.UserActions,
         Action? reopen = null, bool record = true)
     {
-        if (!_services.Cfg.IsNotificationCategoryEnabled(category)) return;
-
-        StatusMessage = message;
-        // record = false — сообщение НЕ попадает ни в колокольчик, ни письмом: так показывается то,
-        // что является логом работы, а не новостью (см. SyncReportNoise).
+        // Mail and application display have independent subscriptions.
         if (record && !string.IsNullOrEmpty(message)) AddNotification(message, category, reopen);
+        if (!_services.Cfg.IsNotificationCategoryEnabled(category)) return;
+        StatusMessage = message;
         _statusClearTimer?.Stop();
         _statusClearTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) };
         _statusClearTimer.Tick += (_, _) =>
@@ -888,9 +887,8 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
     // flashed for 4-8 seconds, or a banner that auto-hides after BannerAutoHideMs, is still visible
     // afterwards via the "Уведомления" sidebar button, not gone the moment nobody was looking.
 
-    /// <summary>Callers that raise a banner directly (app/firmware update) rather than going through
-    /// ShowStatus must check IsNotificationCategoryEnabled themselves before calling this AND before
-    /// setting their *BannerVisible flag — this only guards the history entry, not the banner.</summary>
+    /// <summary>Передать событие независимо от показа баннера. Центр проверяет почту и историю
+    /// отдельно; вызывающий код проверяет IsNotificationCategoryEnabled только для *BannerVisible.</summary>
     private void AddNotification(string text, NotificationCategory category, Action? reopen = null, bool reopenIsModal = false) =>
         Notifications.Add(text, category, reopen, reopenIsModal);
 
@@ -958,7 +956,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         var lastUpdateError = AppUpdateService.TakeLastUpdateError();
         if (lastUpdateError is not null)
         {
-            AddNotification($"Автообновление не удалось: {lastUpdateError}", NotificationCategory.AppUpdates);
+            AddNotification($"Автообновление не удалось: {lastUpdateError}", NotificationCategory.AppUpdateStatus);
             // И в durable-журнал: уведомление показывается один раз и стирается, а «Проверка
             // компьютера» читает именно update-check.log. Без этой строки провал переноса .exe
             // (недоступная на запись папка программы, AV заблокировал staged-файл) не всплывал в
@@ -1172,7 +1170,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
                 if (_sessionEndDeferredAnnounced) return;
                 _sessionEndDeferredAnnounced = true;
                 ShowStatus(Core.Services.AppSessions.TerminationDeferredNotice(mine, wait),
-                    ms: 15000, category: NotificationCategory.General);
+                    ms: 15000, category: NotificationCategory.UserActions);
                 return;
             }
 
@@ -1307,7 +1305,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             {
                 _appUpdateCheckLastFailed = true;
                 AddNotification($"Проверка обновлений приложения не удалась: {AppUpdateService.DescribeError(ex)}",
-                    NotificationCategory.AppUpdates);
+                    NotificationCategory.AppUpdateStatus);
             }
             return;
         }
@@ -1323,7 +1321,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             {
                 _appUpdateFolderLastFailed = true;
                 AddNotification($"Папка обновлений недоступна — {result.FolderProblem}. Обновления пока берутся из запасного источника: {result.SourceLabel}.",
-                    NotificationCategory.AppUpdates);
+                    NotificationCategory.AppUpdateStatus);
             }
         }
         else
@@ -1336,7 +1334,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         if (latest.Version <= AppUpdateService.CurrentVersion) return;
 
         _pendingUpdate = latest;
-        var notifyEnabled = _services.Cfg.IsNotificationCategoryEnabled(NotificationCategory.AppUpdates);
+        var notifyEnabled = _services.Cfg.IsNotificationCategoryEnabled(NotificationCategory.AppUpdateAvailable);
         if (AppUpdateService.ShouldInstallAutomatically(latest, _services.Cfg.AppAutoUpdate()))
         {
             // Критическое ставится, даже когда автообновление выключено и даже когда выключены
@@ -1351,7 +1349,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
                 // успехе заранее, особенно когда наладчик продолжает заливку на старой версии.
                 AddNotification($"Найдено критическое обновление {latest.Version}; оно будет установлено автоматически "
                               + "после завершения критических операций "
-                              + $"(источник: {result.SourceLabel}).", NotificationCategory.AppUpdates);
+                              + $"(источник: {result.SourceLabel}).", NotificationCategory.AppUpdateAvailable);
             }
             else if (notifyEnabled)
             {
@@ -1362,22 +1360,18 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         }
         else
         {
-            // Запись в историю уведомлений — БЕЗУСЛОВНО, в т.ч. при выключенной категории
-            // «Обновления приложения». Раньше выключенная категория вместе с выключенным
-            // автообновлением означала, что найденная новая версия молча выбрасывалась: ветка
-            // `else if (notifyEnabled)` не делала вообще ничего, и приложение оставалось на старой
-            // версии без единого следа где бы то ни было. Галочка категории глушит всплывающую
-            // плашку — это её работа, — но не должна делать существование новой версии
-            // ненаблюдаемым: историю пользователь открывает сам, когда идёт разбираться.
+            // Событие передаётся всегда: почтовая подписка не зависит от показа в программе.
             var text = $"Доступна новая версия {latest.Version} (текущая {AppUpdateService.CurrentVersion}). Источник: {result.SourceLabel}.";
             // Дедупликация по версии: проверка повторяется каждые 30 минут, и без этого одна и та же
             // версия сыпала бы в историю по записи за полчаса, пока её не поставят.
             if (_lastNotifiedUpdateVersion != latest.Version)
             {
                 _lastNotifiedUpdateVersion = latest.Version;
-                AddNotification(text, NotificationCategory.AppUpdates, reopen: () => UpdateBannerVisible = true);
+                AddNotification(text, NotificationCategory.AppUpdateAvailable, reopen: () =>
+                    UpdateBannerVisible = _services.Cfg.IsNotificationCategoryEnabled(NotificationCategory.AppUpdateAvailable));
             }
 
+            UpdateBannerVisible = notifyEnabled;
             if (notifyEnabled)
             {
                 UpdateBannerText = text;
@@ -1405,13 +1399,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         await InstallUpdate();
     }
 
-    // Same class of bug as the config-push one fixed earlier: when AppAutoUpdate is on but the
-    // AppUpdates notification category is off, CheckForAppUpdatesAsync below never turns
-    // UpdateBannerVisible on before calling this — so a failure here (download dropped mid-stream,
-    // staged .exe briefly locked by AV, network share denied) used to update only UpdateBannerText,
-    // which nothing was displaying, and never touched the notification history either. Always
-    // forcing the banner visible and always logging to history here means an install failure is
-    // never quieter than the "new version available" notice was, regardless of that toggle.
+    // Ошибка установки всегда передаётся в центр как AppUpdateStatus, даже если баннер скрыт.
     /// <summary>Обновление найдено, но ставить его сейчас нельзя — идёт операция, обрыв которой
     /// что-то испортит. Ждём её конца и ставим само (см. TryInstallDeferredUpdate).</summary>
     private bool _updateDeferred;
@@ -1422,7 +1410,8 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         _updateDeferred = true;
         UpdateBannerText = $"Обновление {_pendingUpdate!.Version} отложено — {busy}. "
                          + "Программа обновится сама, как только операция закончится.";
-        UpdateBannerVisible = true;
+        UpdateBannerVisible = _pendingUpdate.Critical ||
+            _services.Cfg.IsNotificationCategoryEnabled(NotificationCategory.AppUpdateStatus);
         UpdateActionEnabled = true;
     }
 
@@ -1450,7 +1439,8 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         _updateDeferred = false;
         UpdateActionEnabled = false;
         UpdateBannerText = $"Установка версии {_pendingUpdate.Version}…";
-        UpdateBannerVisible = true;
+        UpdateBannerVisible = _pendingUpdate.Critical ||
+            _services.Cfg.IsNotificationCategoryEnabled(NotificationCategory.AppUpdateStatus);
         try
         {
             _installingUpdate = true;
@@ -1464,9 +1454,10 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         catch (Exception ex)
         {
             UpdateBannerText = $"Не удалось установить обновление: {AppUpdateService.DescribeError(ex)}";
-            UpdateBannerVisible = true;
+            UpdateBannerVisible = _services.Cfg.IsNotificationCategoryEnabled(NotificationCategory.AppUpdateStatus);
             UpdateActionEnabled = true;
-            AddNotification(UpdateBannerText, NotificationCategory.AppUpdates, reopen: () => UpdateBannerVisible = true);
+            AddNotification(UpdateBannerText, NotificationCategory.AppUpdateStatus, reopen: () =>
+                UpdateBannerVisible = _services.Cfg.IsNotificationCategoryEnabled(NotificationCategory.AppUpdateStatus));
             // В durable-журнал тоже: провал установки (нет прав на запись в папку программы, файл
             // повреждён, staged-.exe заблокирован) должен всплыть в «Проверке компьютера» и позже,
             // а не только сейчас плашкой, которую человек закроет.
@@ -1524,7 +1515,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             var body = notes!;
             _services.Cfg.AddAppChangelogEntry(current, body, DateTime.Now);
             AddNotification($"Обновление до версии {current}. Нажмите «Показать», чтобы посмотреть, что нового.",
-                NotificationCategory.AppUpdates,
+                NotificationCategory.AppUpdateStatus,
                 reopen: () => Views.TextViewDialog.Show(Application.Current?.MainWindow, $"Что нового в v{current}", body),
                 reopenIsModal: true);
         }
@@ -1554,7 +1545,12 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             // an error dialog on startup — the user can still see everything via Search/История.
             return;
         }
-        if (updates.Count == 0) return;
+        if (updates.Count == 0)
+        {
+            _pendingFwUpdates.Clear();
+            FwUpdateBannerVisible = false;
+            return;
+        }
 
         var autoOnes = updates.Where(u => _services.Cfg.IsFwAutoUpdate(u.LocalDir)).ToList();
         var manualOnes = updates.Except(autoOnes).ToList();
@@ -1592,13 +1588,13 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             }
         }
         if (autoUpdated > 0)
-            ShowStatus($"Автоматически обновлено прошивок: {autoUpdated}", 6000, NotificationCategory.FirmwareAndParams);
+            ShowStatus($"Автоматически обновлено прошивок: {autoUpdated}", 6000, NotificationCategory.FirmwareCacheUpdated);
         if (autoFailed.Count > 0)
         {
             if (!_fwAutoUpdateLastFailed)
             {
                 _fwAutoUpdateLastFailed = true;
-                AddNotification($"Автообновление прошивок не удалось ({autoFailed.Count}): {string.Join("; ", autoFailed.Take(3))}", NotificationCategory.FirmwareAndParams);
+                AddNotification($"Автообновление прошивок не удалось ({autoFailed.Count}): {string.Join("; ", autoFailed.Take(3))}", NotificationCategory.FirmwareCacheUpdated);
             }
         }
         else if (_fwAutoUpdateLastFailed)
@@ -1607,17 +1603,19 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         }
 
         _pendingFwUpdates = manualOnes;
-        if (manualOnes.Count == 0) return;
-        if (!_services.Cfg.IsNotificationCategoryEnabled(NotificationCategory.FirmwareAndParams)) return;
-
+        if (manualOnes.Count == 0)
+        {
+            FwUpdateBannerVisible = false;
+            return;
+        }
         FwUpdateBannerText = $"Доступно обновление прошивок: {manualOnes.Count}";
-        FwUpdateBannerVisible = true;
+        FwUpdateBannerVisible = _services.Cfg.IsNotificationCategoryEnabled(NotificationCategory.FirmwarePublished);
         // Плашка, поднятая из истории уведомлений, обязана уметь гаснуть сама так же, как при первом
         // появлении. Без таймера она висела до ручного «Скрыть» — часть той же жалобы «нажал
         // показать, закрыл окно, а плашка не исчезла».
-        AddNotification(FwUpdateBannerText, NotificationCategory.FirmwareAndParams, reopen: () =>
+        AddNotification(FwUpdateBannerText, NotificationCategory.FirmwarePublished, reopen: () =>
         {
-            FwUpdateBannerVisible = true;
+            FwUpdateBannerVisible = _services.Cfg.IsNotificationCategoryEnabled(NotificationCategory.FirmwarePublished);
             ScheduleBannerAutoHide(() => FwUpdateBannerVisible = false);
         });
         ScheduleBannerAutoHide(() => FwUpdateBannerVisible = false);
@@ -1663,10 +1661,11 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         }
         _pendingFwUpdates = stillPending;
         FwUpdateBannerText = stillPending.Count > 0 ? $"Доступно обновление прошивок: {stillPending.Count}" : FwUpdateBannerText;
-        FwUpdateBannerVisible = stillPending.Count > 0;
-        ShowStatus($"Обновлено прошивок: {count}", 6000, NotificationCategory.FirmwareAndParams);
+        FwUpdateBannerVisible = stillPending.Count > 0 &&
+            _services.Cfg.IsNotificationCategoryEnabled(NotificationCategory.FirmwarePublished);
+        ShowStatus($"Обновлено прошивок: {count}", 6000, NotificationCategory.FirmwareCacheUpdated);
         if (failedMessages.Count > 0)
-            AddNotification($"Не удалось обновить ({failedMessages.Count}): {string.Join("; ", failedMessages.Take(3))}", NotificationCategory.FirmwareAndParams);
+            AddNotification($"Не удалось обновить ({failedMessages.Count}): {string.Join("; ", failedMessages.Take(3))}", NotificationCategory.FirmwareCacheUpdated);
         RefreshSearchIfActive();
     }
 
@@ -1751,10 +1750,8 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             UnknownItemsBannerVisible = false;
             return;
         }
-        if (!_services.Cfg.IsNotificationCategoryEnabled(NotificationCategory.Hierarchy)) return;
-
         UnknownItemsBannerText = $"Обнаружены неизвестные файлы/папки на диске: {unknown.Count}";
-        UnknownItemsBannerVisible = true;
+        UnknownItemsBannerVisible = _services.Cfg.IsNotificationCategoryEnabled(NotificationCategory.UnknownEquipment);
         // Same text as last time (nothing changed since) — AddNotification's own dedup just bumps
         // the timestamp instead of piling up identical history rows.
         // reopen из истории уведомлений открывает подробности (ShowUnknownItemsDetails) МОДАЛЬНО поверх
@@ -1762,7 +1759,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         // оператор остаётся в списке уведомлений. ShowUnknownItemsDetails сам ПЕРЕ-СКАНИРУЕТ диск перед
         // показом и молча выходит, если неизвестных уже нет (пользователь мог их разрешить), поэтому
         // «Показать» не воскрешает устаревшую плашку — как и прежде.
-        AddNotification(UnknownItemsBannerText, NotificationCategory.Hierarchy, reopen: () => _ = ShowUnknownItemsDetails(), reopenIsModal: true);
+        AddNotification(UnknownItemsBannerText, NotificationCategory.UnknownEquipment, reopen: () => _ = ShowUnknownItemsDetails(), reopenIsModal: true);
     }
 
     [RelayCommand]
@@ -1845,7 +1842,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
                 // the user, unlike an unreachable share (already covered by DiskStatusText) or "no
                 // update yet", which stay silent. The app keeps running on the local copy regardless.
                 NoteSyncOutcome($"Не удалось проверить обновление конфига: {error}", isError: true);
-                ShowStatus($"Не удалось проверить обновление конфига: {error}", 8000, NotificationCategory.Sync);
+                ShowStatus($"Не удалось проверить обновление конфига: {error}", 8000, NotificationCategory.ConfigExchange);
                 return;
             }
             if (info is null || snapshot is null) { NoteSyncOutcome(null, isError: false); return; }
@@ -1886,7 +1883,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
     /// неблокирующее, п.5: "применяется принудительно с уведомлением").</summary>
     private void ShowIncomingChangesBanner(ConfigUpdateInfo info)
     {
-        if (info.Changes is { Count: > 0 } changes && _services.Cfg.IsNotificationCategoryEnabled(NotificationCategory.Sync))
+        if (info.Changes is { Count: > 0 } changes)
         {
             // Повторы схлопываются: одна и та же правка справочника попадает в журнал столько раз,
             // сколько экспортов её унесло, и перечислять её пять раз подряд бессмысленно.
@@ -1900,12 +1897,12 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             // Полный список — по кнопке «Показать»: раньше в плашку влезало пять описаний, а остальные
             // существовали только числом «и ещё 45», посмотреть их было негде вообще.
             _incomingChangesDetails = string.Join(Environment.NewLine, changes.Select(FormatChangeEntry));
-            IncomingChangesBannerVisible = true;
+            IncomingChangesBannerVisible = _services.Cfg.IsNotificationCategoryEnabled(NotificationCategory.ConfigExchange);
             // reopen из истории открывает полный список изменений МОДАЛЬНО поверх окна уведомлений
             // (ShowIncomingChangesDetails → TextViewDialog), а не показывает плашку на главном окне за
             // модальным окном истории: окно уведомлений при этом НЕ закрывается, после закрытия
             // подробностей оператор остаётся в списке и может открыть следующее уведомление.
-            AddNotification(IncomingChangesBannerText, NotificationCategory.Sync, reopen: ShowIncomingChangesDetails, reopenIsModal: true);
+            AddNotification(IncomingChangesBannerText, NotificationCategory.ConfigExchange, reopen: ShowIncomingChangesDetails, reopenIsModal: true);
             // НЕ автоскрывать: пользователь жаловался, что плашка исчезала раньше, чем он успевал
             // посмотреть, ЧТО именно поменялось. Теперь висит, пока он сам не нажмёт «Показать»
             // (полный список, ShowIncomingChangesDetails) и/или не закроет её (DismissIncomingChangesBanner).
@@ -1913,7 +1910,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
 
         if (info.CriticalSchemaMismatch)
             ShowStatus("Критическое расхождение версии схемы общего конфига — применено принудительно. Проверьте, что у всех коллег установлена одна версия приложения.",
-                15000, NotificationCategory.Sync);
+                15000, NotificationCategory.ConfigExchange);
     }
 
     /// <summary>Полный список поступивших изменений — то, что показывает кнопка «Показать» на плашке.
@@ -2019,14 +2016,14 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
                     : left == 0
                         ? $"Прошивки отправлены коллегам (правок: {sentFirmware})"
                         : $"Прошивки отправлены коллегам (правок: {sentFirmware}). Осталось в очереди: {left} — правки справочника отправляет администратор",
-                8000, NotificationCategory.Sync);
+                8000, NotificationCategory.ConfigExchange);
             return;
         }
 
         var root = _services.Cfg.RootPath();
         if (string.IsNullOrEmpty(root) || !System.IO.Directory.Exists(root))
         {
-            ShowStatus("Сетевой диск недоступен — изменения останутся в очереди", 8000, NotificationCategory.Sync);
+            ShowStatus("Сетевой диск недоступен — изменения останутся в очереди", 8000, NotificationCategory.ConfigExchange);
             return;
         }
 
@@ -2040,12 +2037,12 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             var descriptions = _services.Db.GetSyncPendingChanges().Select(c => c.Description).ToList();
             await ConfigSyncService.ExportAsync(_services, root, $"{_services.CurrentUserName} ({RoleLabel})", descriptions);
             RefreshPendingChangesBanner();
-            ShowStatus("Изменения отправлены на диск", category: NotificationCategory.Sync);
+            ShowStatus("Изменения отправлены на диск", category: NotificationCategory.ConfigExchange);
         }
         catch (Exception ex)
         {
             AppLog.Error(AppLog.AreaSync, "отправка изменений на диск не удалась", ex);
-            ShowStatus($"Не удалось отправить изменения: {ex.Message}", 12000, NotificationCategory.Sync);
+            ShowStatus($"Не удалось отправить изменения: {ex.Message}", 12000, NotificationCategory.ConfigExchange);
         }
     }
 
@@ -2063,14 +2060,12 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             HierarchyConflictBannerVisible = false;
             return;
         }
-        if (!_services.Cfg.IsNotificationCategoryEnabled(NotificationCategory.Sync)) return;
-
         HierarchyConflictBannerText = $"Конфликты синхронизации, требуют решения: {count}";
-        HierarchyConflictBannerVisible = true;
+        HierarchyConflictBannerVisible = _services.Cfg.IsNotificationCategoryEnabled(NotificationCategory.SyncConflicts);
         // reopen из истории открывает диалог разрешения конфликтов МОДАЛЬНО поверх окна уведомлений
         // (ShowHierarchyConflictsDetails → ConflictResolutionDialog), а не показывает плашку за модальным
         // окном истории: окно уведомлений НЕ закрывается, после закрытия диалога оператор остаётся в списке.
-        AddNotification(HierarchyConflictBannerText, NotificationCategory.Sync, reopen: ShowHierarchyConflictsDetails, reopenIsModal: true);
+        AddNotification(HierarchyConflictBannerText, NotificationCategory.SyncConflicts, reopen: ShowHierarchyConflictsDetails, reopenIsModal: true);
     }
 
     [RelayCommand]
@@ -2088,7 +2083,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
 
         if (dlg.ResolvedCount > 0)
         {
-            ShowStatus($"Разрешено конфликтов синхронизации: {dlg.ResolvedCount}", 6000, NotificationCategory.Sync);
+            ShowStatus($"Разрешено конфликтов синхронизации: {dlg.ResolvedCount}", 6000, NotificationCategory.SyncConflicts);
             ReloadSidebarApps();
             RefreshSearchIfActive();
         }
@@ -2110,7 +2105,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             try
             {
                 var expired = _services.Db.ExpireStaleReservations();
-                if (expired > 0) ShowStatus($"Просрочено резервов номеров: {expired} (номера пропущены навсегда)", 8000, NotificationCategory.FirmwareAndParams);
+                if (expired > 0) ShowStatus($"Просрочено резервов номеров: {expired} (номера пропущены навсегда)", 8000, NotificationCategory.FirmwareReservations);
             }
             catch { /* best effort — next tick will retry */ }
 
@@ -2439,7 +2434,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
                 _services.Db, $"{_services.CurrentUserName} ({RoleLabel})", root));
             if (published > 0)
                 ShowStatus($"Решения модерации выложены на диск: {published}", 6000,
-                    NotificationCategory.FirmwareAndParams);
+                    NotificationCategory.FirmwareModeration);
 
             var absorbed = await Task.Run(() => ModerationOnDisk.Absorb(_services.Db, root));
             if (absorbed.Released + absorbed.Archived > 0)
@@ -2447,7 +2442,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
                 var what = string.Join(", ", absorbed.Items.Take(3));
                 var rest = absorbed.Items.Count > 3 ? $" и ещё {absorbed.Items.Count - 3}" : "";
                 ShowStatus($"С диска приехали решения модерации: {absorbed.Items.Count} ({what}{rest})",
-                    10000, NotificationCategory.FirmwareAndParams);
+                    10000, NotificationCategory.FirmwareModeration);
                 RefreshModerationBadge();
                 RefreshSearchIfActive();
             }
@@ -2468,7 +2463,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             var preview = string.Join(", ", result.AddedItems.Take(3));
             var more = result.AddedItems.Count > 3 ? $" и ещё {result.AddedItems.Count - 3}" : "";
             ShowStatus($"Найдено новых прошивок на диске: {result.Added} ({preview}{more})",
-                10000, NotificationCategory.FirmwareAndParams);
+                10000, NotificationCategory.FirmwarePublished);
             RefreshSearchIfActive();
         }
         catch (Exception ex)
@@ -2510,7 +2505,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             var preview = string.Join(", ", result.DeletedNames.Take(3));
             var more = result.DeletedNames.Count > 3 ? $" и ещё {result.DeletedNames.Count - 3}" : "";
             ShowStatus($"Автоочистка папки осмотра: удалено файлов старше {InspectionCleanupService.FormatAge(minutes)} — {result.DeletedCount} ({preview}{more})",
-                8000, NotificationCategory.Inspection);
+                8000, NotificationCategory.InspectionFilesRemoved);
         }
         catch { /* best effort — next tick will retry */ }
     }
@@ -2533,7 +2528,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             result = await Task.Run(() => HierarchyService.ApplyStructurePlan(plan, stubs));
 
         if (result.CreatedCount > 0)
-            ShowStatus($"Структура диска создана: {result.CreatedCount} папок", 6000, NotificationCategory.Sync);
+            ShowStatus($"Структура диска создана: {result.CreatedCount} папок", 6000, NotificationCategory.DiskMaintenance);
         // EnsureStructure also auto-moves top-level unrecognised names into «Неизвестное» — this used
         // to happen completely silently (MovedCount was computed but never surfaced anywhere), which
         // meant a folder could vanish from where the operator expected it with zero explanation. The
@@ -2541,7 +2536,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         // live in «Неизвестное», which ScanUnknownFiles treats as a known/skip name — but this status
         // line is the only place their *disappearance* from the original spot gets explained at all).
         if (result.MovedCount > 0)
-            ShowStatus($"Перенесено в «Неизвестное» при проверке структуры диска: {result.MovedCount}", 8000, NotificationCategory.Hierarchy);
+            ShowStatus($"Перенесено в «Неизвестное» при проверке структуры диска: {result.MovedCount}", 8000, NotificationCategory.UnknownEquipment);
     }
 
     // ── IAppHost ──────────────────────────────────────────────────────────────
@@ -2667,7 +2662,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
     /// умолчанию не бывает вовсе. Узнаём такую правку по subjectKey: у прошивки это её id числом
     /// (у файла параметров — «param:12», у правки справочника пусто).</summary>
     public void PushCatalogChange(string what, string subjectKey = "",
-        NotificationCategory category = NotificationCategory.Hierarchy) =>
+        NotificationCategory category = NotificationCategory.HierarchyChanged) =>
         _ = PushCatalogChangeAsync(what, subjectKey, category);
 
     private async Task PushCatalogChangeAsync(string what, string subjectKey, NotificationCategory category)
@@ -2724,7 +2719,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             if (_configPushLastFailed)
             {
                 _configPushLastFailed = false;
-                ShowStatus("Автоотправка конфига на диск восстановлена", 8000, NotificationCategory.Sync);
+                ShowStatus("Автоотправка конфига на диск восстановлена", 8000, NotificationCategory.ConfigExchange);
             }
         }
         catch (Exception ex)
@@ -2733,7 +2728,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             if (!_configPushLastFailed)
             {
                 _configPushLastFailed = true;
-                AddNotification($"Автоотправка конфига на диск не удалась: {ex.Message}", NotificationCategory.Sync);
+                AddNotification($"Автоотправка конфига на диск не удалась: {ex.Message}", NotificationCategory.ConfigExchange);
             }
         }
     }

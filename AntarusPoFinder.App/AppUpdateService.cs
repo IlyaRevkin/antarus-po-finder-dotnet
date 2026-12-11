@@ -370,7 +370,7 @@ public static class AppUpdateService
     private static List<UpdateRelease> ListFolderReleases(string updatePath)
     {
         var releases = new List<UpdateRelease>();
-        foreach (var file in Directory.GetFiles(updatePath, "AntarusPoFinder-*.exe"))
+        foreach (var file in Directory.GetFiles(updatePath, "AntarusPoFinder*.exe"))
         {
             var name = Path.GetFileName(file);
             var m = ReleaseFileRegex.Match(name);

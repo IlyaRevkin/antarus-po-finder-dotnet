@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json;
@@ -658,8 +658,13 @@ public partial class ConfigService
     public List<string> EmailCategories() =>
         Get("email_categories").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
-    public void SetEmailCategories(IEnumerable<string> categories) =>
-        Set("email_categories", string.Join(",", categories.Select(c => c.Trim()).Where(c => c.Length > 0)));
+    public void SetEmailCategories(IEnumerable<string> categories)
+    {
+        var values = categories.Select(c => c.Trim()).Where(c => c.Length > 0).ToArray();
+        Set("email_categories", string.Join(",", values));
+        foreach (var (category, _) in NotificationCategoryInfo.All)
+            SetEventPreference(EmailEventPrefix, category, LegacyEmailAllows(values, category));
+    }
 
     /// <summary>ЛИЧНАЯ РАССЫЛКА ЭТОГО ЧЕЛОВЕКА: свой адрес и свой набор категорий.
     ///
@@ -684,13 +689,19 @@ public partial class ConfigService
     public IReadOnlyList<string> MyEmailCategories() =>
         Get("my_email_categories").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-    public void SetMyEmailCategories(IEnumerable<string> categories) =>
-        Set("my_email_categories", string.Join(",", categories.Select(c => c.Trim()).Where(c => c.Length > 0)));
+    public void SetMyEmailCategories(IEnumerable<string> categories)
+    {
+        var values = categories.Select(c => c.Trim()).Where(c => c.Length > 0).ToArray();
+        Set("my_email_categories", string.Join(",", values));
+        foreach (var (category, _) in NotificationCategoryInfo.All)
+            SetEventPreference(PersonalEmailEventPrefix, category, LegacyEmailAllows(values, category));
+    }
 
     public EmailScheduleSettings EmailDelivery() => new(
         Mode: EmailMode(), DigestHours: EmailDigestHours(), DailyAt: EmailDailyAt(),
         QuietHoursEnabled: EmailQuietEnabled(), QuietFrom: EmailQuietFrom(), QuietTo: EmailQuietTo(),
-        Categories: EmailCategories());
+        Categories: EmailCategories(),
+        EventSubscriptions: NotificationCategoryInfo.All.ToDictionary(e => e.Category.ToString(), e => IsEmailEventEnabled(e.Category), StringComparer.OrdinalIgnoreCase));
 
     /// <summary>Метка «дальше зашифрованное значение» — по ней же отличается ключ, вписанный в базу
     /// руками до появления шифрования.</summary>
@@ -1595,61 +1606,27 @@ public partial class ConfigService
     /// onboarding_shown: what one operator wants muted on their PC has nothing to do with another
     /// machine's preferences. All categories are enabled by default (empty disabled-set) so adding
     /// this feature doesn't silently mute anything for existing installs.</summary>
-    public HashSet<NotificationCategory> DisabledNotificationCategories()
-    {
-        try
-        {
-            var names = JsonSerializer.Deserialize<List<string>>(Get("notification_categories_disabled")) ?? new();
-            return new HashSet<NotificationCategory>(names
-                .Select(n => Enum.TryParse<NotificationCategory>(n, out var c) ? (NotificationCategory?)c : null)
-                .Where(c => c.HasValue)
-                .Select(c => c!.Value));
-        }
-        // Corrupted value falls back to "nothing disabled" — the safe default per the doc above
-        // (every category enabled), not a startup failure over one bad setting.
-        catch { return new HashSet<NotificationCategory>(); }
-    }
+    public HashSet<NotificationCategory> DisabledNotificationCategories() =>
+        NotificationCategoryInfo.All.Where(e => !IsNotificationCategoryEnabled(e.Category))
+            .Select(e => e.Category).ToHashSet();
 
     public bool IsNotificationCategoryEnabled(NotificationCategory category) =>
-        !DisabledNotificationCategories().Contains(category);
+        EventPreference(NotificationShowPrefix, category, () =>
+            !LegacyNotificationSet("notification_categories_disabled").Contains(NotificationCategoryInfo.LegacyCategory(category)));
 
-    public void SetNotificationCategoryEnabled(NotificationCategory category, bool enabled)
-    {
-        var set = DisabledNotificationCategories();
-        if (enabled) set.Remove(category); else set.Add(category);
-        Set("notification_categories_disabled", JsonSerializer.Serialize(set.Select(c => c.ToString()).ToList()));
-    }
+    public void SetNotificationCategoryEnabled(NotificationCategory category, bool enabled) =>
+        SetEventPreference(NotificationShowPrefix, category, enabled);
 
-    /// <summary>Separate from DisabledNotificationCategories above — a category can stay fully
-    /// enabled (still shows in the status bar / still lands in history) while being excluded from the
-    /// unread badge count on the "Уведомления" sidebar button, for chatty-but-low-priority categories
-    /// the operator doesn't want bumping the badge every time (e.g. Sync's routine "Путь сохранён"
-    /// toasts). Per-machine, same as notification_categories_disabled — see ConfigSyncService.
-    /// SkipSettingsKeys. All categories count toward the badge by default.</summary>
-    public HashSet<NotificationCategory> MutedFromUnreadNotificationCategories()
-    {
-        try
-        {
-            var names = JsonSerializer.Deserialize<List<string>>(Get("notification_categories_muted_unread")) ?? new();
-            return new HashSet<NotificationCategory>(names
-                .Select(n => Enum.TryParse<NotificationCategory>(n, out var c) ? (NotificationCategory?)c : null)
-                .Where(c => c.HasValue)
-                .Select(c => c!.Value));
-        }
-        // Same self-healing fallback as DisabledNotificationCategories above: corrupted value ->
-        // "nothing muted" (every category still counts toward the badge, the safe default).
-        catch { return new HashSet<NotificationCategory>(); }
-    }
+    public HashSet<NotificationCategory> MutedFromUnreadNotificationCategories() =>
+        NotificationCategoryInfo.All.Where(e => !IsNotificationCategoryCountedUnread(e.Category))
+            .Select(e => e.Category).ToHashSet();
 
     public bool IsNotificationCategoryCountedUnread(NotificationCategory category) =>
-        !MutedFromUnreadNotificationCategories().Contains(category);
+        EventPreference(NotificationUnreadPrefix, category, () =>
+            !LegacyNotificationSet("notification_categories_muted_unread").Contains(NotificationCategoryInfo.LegacyCategory(category)));
 
-    public void SetNotificationCategoryCountedUnread(NotificationCategory category, bool counted)
-    {
-        var set = MutedFromUnreadNotificationCategories();
-        if (counted) set.Remove(category); else set.Add(category);
-        Set("notification_categories_muted_unread", JsonSerializer.Serialize(set.Select(c => c.ToString()).ToList()));
-    }
+    public void SetNotificationCategoryCountedUnread(NotificationCategory category, bool counted) =>
+        SetEventPreference(NotificationUnreadPrefix, category, counted);
 
     /// <summary>"close" = закрытие окна завершает процесс как раньше (default — не менять поведение
     /// для существующих установок без явного выбора пользователя); "tray" = сворачивать в системный

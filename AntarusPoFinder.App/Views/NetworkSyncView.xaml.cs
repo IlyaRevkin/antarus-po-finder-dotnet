@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -69,7 +69,7 @@ public partial class NetworkSyncView : UserControl
         _services.Cfg.SetSyncVerbose(on);
         _host.ShowStatus(on
             ? "Подробный режим синхронизации включён — тики синхры будут писать в статус-строку"
-            : "Подробный режим синхронизации выключен", category: NotificationCategory.Sync);
+            : "Подробный режим синхронизации выключен", category: NotificationCategory.NetworkSettings);
     }
 
     private void ShowConflicts_Click(object sender, RoutedEventArgs e)
@@ -84,7 +84,7 @@ public partial class NetworkSyncView : UserControl
         var dlg = new ConflictResolutionDialog(_services, pending) { Owner = Application.Current.MainWindow };
         dlg.ShowDialog();
         if (dlg.ResolvedCount > 0)
-            _host.ShowStatus($"Разрешено конфликтов синхронизации: {dlg.ResolvedCount}", category: NotificationCategory.Sync);
+            _host.ShowStatus($"Разрешено конфликтов синхронизации: {dlg.ResolvedCount}", category: NotificationCategory.SyncConflicts);
         RefreshIfActive();
     }
 
@@ -126,7 +126,7 @@ public partial class NetworkSyncView : UserControl
         if (!SettingsAutoSave.PathChanged(path, _services.Cfg.RootPath())) return;
 
         _services.Cfg.SetRootPath(path);
-        _host.ShowStatus("Путь к диску сохранён", category: NotificationCategory.Sync);
+        _host.ShowStatus("Путь к диску сохранён", category: NotificationCategory.NetworkSettings);
         // Create the folder tree on the new path and refresh the footer "Диск: …" indicator right
         // away — otherwise the footer stays stale (contradicting the toast above) until the next
         // periodic sync tick, and on sync_interval_min=0 it never updates until the app restarts.
@@ -154,7 +154,7 @@ public partial class NetworkSyncView : UserControl
         if (!SettingsAutoSave.PathChanged(path, _services.Cfg.SecondDiskPath())) return;
 
         _services.Cfg.SetSecondDiskPath(path);
-        _host.ShowStatus("Путь второго диска сохранён", category: NotificationCategory.Sync);
+        _host.ShowStatus("Путь второго диска сохранён", category: NotificationCategory.NetworkSettings);
     }
 
     // ── Указатель на «Хранилище» ──────────────────────────────────────────────
@@ -201,7 +201,7 @@ public partial class NetworkSyncView : UserControl
         if (!SettingsAutoSave.PathChanged(path, _services.Cfg.Get("inspection_folder"))) return;
 
         _services.Cfg.SetInspectionFolder(path);
-        _host.ShowStatus("Папка осмотра сохранена", category: NotificationCategory.Sync);
+        _host.ShowStatus("Папка осмотра сохранена", category: NotificationCategory.NetworkSettings);
     }
 
 
@@ -239,7 +239,7 @@ public partial class NetworkSyncView : UserControl
             {
                 LastSyncText.Text = $"Изменений нет. Последняя синхронизация: {_services.Cfg.ConfigLastSyncedAt()}";
                 _host.NoteSyncResult(null, isError: false);
-                _host.ShowStatus("Изменений на диске нет — конфиг уже актуален", category: NotificationCategory.Sync);
+                _host.ShowStatus("Изменений на диске нет — конфиг уже актуален", category: NotificationCategory.ConfigExchange);
                 return;
             }
 
@@ -303,7 +303,7 @@ public partial class NetworkSyncView : UserControl
         var worthLogging = SyncReportNoise.Worth(result.Counts.TotalChanges, result.SettingsApplied,
             result.Counts.ConflictsFound, result.Counts.FwVersionsSkippedNoParent);
         _host.ShowStatus(SyncReportNoise.Describe(result.Counts.TotalChanges, result.SettingsApplied),
-            category: NotificationCategory.Sync, record: worthLogging);
+            category: NotificationCategory.ConfigExchange, record: worthLogging);
 
         // A manual sync is already a deliberate, blocking action — open the resolution dialog right
         // here instead of just raising the passive banner the periodic auto-pull uses (see
@@ -315,7 +315,7 @@ public partial class NetworkSyncView : UserControl
             var dlg = new ConflictResolutionDialog(_services, pending) { Owner = Application.Current.MainWindow };
             dlg.ShowDialog();
             if (dlg.ResolvedCount > 0)
-                _host.ShowStatus($"Разрешено конфликтов синхронизации: {dlg.ResolvedCount}", category: NotificationCategory.Sync);
+                _host.ShowStatus($"Разрешено конфликтов синхронизации: {dlg.ResolvedCount}", category: NotificationCategory.SyncConflicts);
         }
     }
 
@@ -342,14 +342,14 @@ public partial class NetworkSyncView : UserControl
         if (edit.Invalid)
         {
             PushIntervalInput.Text = edit.Value.ToString();
-            _host.ShowStatus(edit.Message, category: NotificationCategory.Sync);
+            _host.ShowStatus(edit.Message, category: NotificationCategory.NetworkSettings);
             return;
         }
         if (!edit.Save) return;
 
         _services.Cfg.SetConfigPushIntervalMin(edit.Value);
         _host.RefreshConfigSync();
-        _host.ShowStatus(edit.Value == 0 ? "Автоотправка на диск отключена" : $"Интервал отправки: {edit.Value} мин", category: NotificationCategory.Sync);
+        _host.ShowStatus(edit.Value == 0 ? "Автоотправка на диск отключена" : $"Интервал отправки: {edit.Value} мин", category: NotificationCategory.NetworkSettings);
     }
 
     private async void PushNow_Click(object sender, RoutedEventArgs e)
@@ -377,7 +377,7 @@ public partial class NetworkSyncView : UserControl
                 $"Групп: {result.Hierarchy.EquipmentGroups.Count}, Модификаций: {result.Hierarchy.ControllerModifications.Count}\n" +
                 $"Тегов: {result.Hierarchy.Tags?.Count ?? 0}, Резервов номеров: {result.Hierarchy.Reservations.Count}",
                 "Конфиг отправлен на диск", MessageBoxButton.OK, MessageBoxImage.Information);
-            _host.ShowStatus("Конфиг отправлен на диск", category: NotificationCategory.Sync);
+            _host.ShowStatus("Конфиг отправлен на диск", category: NotificationCategory.ConfigExchange);
         }
         catch (Exception ex)
         {
@@ -445,7 +445,7 @@ public partial class NetworkSyncView : UserControl
                 $"Производителей: {result.Hierarchy.ParamManufacturers?.Count ?? 0}, Тегов: {result.Hierarchy.Tags?.Count ?? 0}\n\n" +
                 "На остальных компьютерах записи справочника, которых нет в этом списке, удалятся при их следующей синхронизации с диском.",
                 "Эталонная синхронизация отправлена", MessageBoxButton.OK, MessageBoxImage.Information);
-            _host.ShowStatus("Эталонный справочник отправлен на диск", category: NotificationCategory.Sync);
+            _host.ShowStatus("Эталонный справочник отправлен на диск", category: NotificationCategory.ConfigExchange);
         }
         catch (Exception ex)
         {
@@ -501,7 +501,7 @@ public partial class NetworkSyncView : UserControl
         var on = BackupEnabledCheck.IsChecked == true;
         _services.Cfg.SetBackupEnabled(on);
         _host.ShowStatus(on ? "Резервное копирование включено" : "Резервное копирование выключено",
-            category: NotificationCategory.Sync);
+            category: NotificationCategory.NetworkSettings);
     }
 
     private void BrowseBackupFolder_Click(object sender, RoutedEventArgs e)
@@ -528,7 +528,7 @@ public partial class NetworkSyncView : UserControl
         // Очищенное поле — это возврат к папке по умолчанию (профиль), а не «никуда не класть»:
         // показываем сразу, чем оно обернулось, иначе выглядит как «настройка не сохранилась».
         BackupFolderInput.Text = _services.Cfg.BackupFolder();
-        _host.ShowStatus("Папка резервных копий сохранена", category: NotificationCategory.Sync);
+        _host.ShowStatus("Папка резервных копий сохранена", category: NotificationCategory.NetworkSettings);
     }
 
     private void BackupKeepDays_LostFocus(object sender, RoutedEventArgs e) => SaveBackupKeepDays();
@@ -545,7 +545,7 @@ public partial class NetworkSyncView : UserControl
         if (edit.Invalid)
         {
             BackupKeepDaysInput.Text = _services.Cfg.BackupKeepDays().ToString();
-            _host.ShowStatus(edit.Message, category: NotificationCategory.Sync);
+            _host.ShowStatus(edit.Message, category: NotificationCategory.NetworkSettings);
             return;
         }
         if (!edit.Save) return;
@@ -553,7 +553,7 @@ public partial class NetworkSyncView : UserControl
         _services.Cfg.SetBackupKeepDays(edit.Value);
         _host.ShowStatus(edit.Value == 0
             ? "Старые копии больше не удаляются"
-            : $"Копии хранятся {edit.Value} суток", category: NotificationCategory.Sync);
+            : $"Копии хранятся {edit.Value} суток", category: NotificationCategory.NetworkSettings);
     }
 
     /// <summary>Выкладка в бакет. Без пароля включить нельзя — и это не придирка интерфейса, а то
@@ -576,7 +576,7 @@ public partial class NetworkSyncView : UserControl
         _services.Cfg.SetBackupToS3(on);
         _host.ShowStatus(on
             ? "Копия будет выкладываться в хранилище — зашифрованной"
-            : "Выкладка копий в хранилище выключена", category: NotificationCategory.Sync);
+            : "Выкладка копий в хранилище выключена", category: NotificationCategory.NetworkSettings);
     }
 
     private void BackupPassword_LostFocus(object sender, RoutedEventArgs e) => SaveBackupPassword();
@@ -603,7 +603,7 @@ public partial class NetworkSyncView : UserControl
             "и восстановить копии из хранилища без него будет нечем. Копии в папке паролем не закрыты " +
             "и открываются обычным архиватором.",
             "Пароль резервных копий", MessageBoxButton.OK, MessageBoxImage.Information);
-        _host.ShowStatus("Пароль резервных копий сохранён", category: NotificationCategory.Sync);
+        _host.ShowStatus("Пароль резервных копий сохранён", category: NotificationCategory.NetworkSettings);
     }
 
     /// <summary>«Сделать копию сейчас» — та же копия, что снимается сама, просто не дожидаясь суток.

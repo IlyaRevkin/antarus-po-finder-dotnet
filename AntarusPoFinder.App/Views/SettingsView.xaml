@@ -1,4 +1,4 @@
-﻿<UserControl x:Class="AntarusPoFinder.App.Views.SettingsView"
+<UserControl x:Class="AntarusPoFinder.App.Views.SettingsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:views="clr-namespace:AntarusPoFinder.App.Views">
@@ -1099,7 +1099,7 @@
 
                 <StackPanel x:Name="EmailTab" Visibility="Collapsed">
                     <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,12"
-                               Text="Здесь всё про уведомления сразу: что показывать в программе и что из этого дублировать письмом. Письмо — именно дубль: всё, что ушло почтой, остаётся и в колокольчике."/>
+                               Text="Выберите события отдельно для программы и почты. Например, получайте новые прошивки, отключив сообщения об успешной загрузке в ПЛК. Настройки сохраняются сразу."/>
 
                     <!-- МОЯ ПОЧТА — первым делом и доступно КАЖДОМУ. Жалоба: «наладчик который
                          заведен не может настроить себе рассылку и опять весь спам получает».
@@ -1111,12 +1111,10 @@
                         <StackPanel>
                             <TextBlock Text="МОЯ ПОЧТА" Style="{StaticResource MutedText}" FontWeight="SemiBold" Margin="0,0,0,6"/>
                             <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,8"
-                                       Text="Если ваш адрес заведён в общем списке ниже, здесь можно оставить себе только нужное. Пусто — приходит всё, что положено по общему списку."/>
+                                       Text="Укажите адрес из общего списка рассылки. События для него выбираются ниже флажками «Мне на почту»; общие правила и расписание также должны разрешать отправку."/>
                             <TextBox x:Name="MyEmailInput" Height="34" Margin="0,0,0,8"
                                      LostFocus="MyEmail_LostFocus"
                                      ToolTip="Ваш почтовый ящик — тот же, что в общем списке рассылки"/>
-                            <TextBlock Text="Присылать мне:" Margin="0,0,0,4"/>
-                            <StackPanel x:Name="MyEmailCategoriesPanel"/>
                             <TextBlock x:Name="MyEmailHint" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,8,0,0"/>
                         </StackPanel>
                     </Border>
@@ -1127,9 +1125,9 @@
                          в другое место. -->
                     <Border Style="{StaticResource CardBorder}" Margin="0,0,0,16">
                         <StackPanel>
-                            <TextBlock Text="ЧТО ПОКАЗЫВАТЬ В ПРОГРАММЕ" Style="{StaticResource MutedText}" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                            <TextBlock Text="ПОДПИСКА ПО СОБЫТИЯМ" Style="{StaticResource MutedText}" FontWeight="SemiBold" Margin="0,0,0,6"/>
                             <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,8"
-                                       Text="Снятая галка «Показывать» отключает категорию на этом компьютере целиком: уведомление не появится нигде, включая историю. «Непрочитанным» — категория появляется, но не копит счётчик на колокольчике."/>
+                                       Text="«В программе» — новые сообщения и история на этом компьютере. «В счётчике» — учитывать непрочитанные. «Мне на почту» — личный фильтр вашего адреса. Эти каналы независимы. Администратор также выбирает «Отправлять почтой» для всех адресатов. Снятие всех почтовых флажков отключает отправку."/>
                             <StackPanel x:Name="NotificationCategoriesPanel"/>
                         </StackPanel>
                     </Border>
@@ -1275,12 +1273,10 @@
                                 <TextBox Grid.Column="3" x:Name="EmailQuietToInput" Height="30" Margin="0,0,8,0" ToolTip="Например 08:00"/>
                             </Grid>
                             <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,10"
-                                       Text="В тихие часы письма не уходят, а копятся и уезжают одной сводкой сразу после их окончания. Ничего не теряется: уведомление в любом случае остаётся в колокольчике."/>
+                                       Text="В тихие часы письма не уходят, а копятся и уезжают одной сводкой сразу после их окончания. В истории сохраняются события с включённым показом в программе."/>
 
-                            <TextBlock Text="КАКИЕ УВЕДОМЛЕНИЯ УХОДЯТ ПОЧТОЙ" Style="{StaticResource MutedText}" FontWeight="SemiBold" Margin="0,4,0,6"/>
-                            <StackPanel x:Name="EmailCategoriesPanel"/>
-                            <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,6,0,0"
-                                       Text="Ни одной галочки — уходят все: так было до появления этой настройки, и так остаётся по умолчанию. Эти флажки решают, О ЧЁМ письма; кому они уходят — в списке ниже."/>
+                            <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,6"
+                                       Text="События выбираются выше в блоке подписок. Расписание управляет только временем отправки, получатели — в общем списке ниже."/>
 
                             <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                                 <Button Content="Сохранить" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="SaveEmailSchedule_Click"/>

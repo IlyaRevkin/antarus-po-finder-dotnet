@@ -129,7 +129,7 @@ public partial class OrphanInstructionsDialog : Window
             ? " Прежняя инструкция этой версии убрана в «Прежние редакции»."
             : "";
         _host?.ShowStatus($"Инструкция привязана к версии {candidate.Version.VersionRaw}.{replaced}",
-            category: NotificationCategory.FirmwareAndParams);
+            category: NotificationCategory.FirmwareCatalogChanged);
         StatusLabel.Text = $"Привязано: {candidate.Version.VersionRaw}.{replaced}";
     }
 

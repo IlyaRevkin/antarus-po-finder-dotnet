@@ -54,14 +54,16 @@ public sealed record EmailScheduleSettings(
     bool QuietHoursEnabled = false,
     TimeSpan QuietFrom = default,
     TimeSpan QuietTo = default,
-    IReadOnlyList<string>? Categories = null)
+    IReadOnlyList<string>? Categories = null,
+    IReadOnlyDictionary<string, bool>? EventSubscriptions = null)
 {
     public IReadOnlyList<string> AllowedCategories => Categories ?? Array.Empty<string>();
 
     /// <summary>Уходит ли почтой эта категория. Пустой список — все; см. <see cref="Categories"/>.</summary>
     public bool CategoryAllowed(string category) =>
-        AllowedCategories.Count == 0 ||
-        AllowedCategories.Any(c => string.Equals(c, category, StringComparison.OrdinalIgnoreCase));
+        EventSubscriptions is not null && EventSubscriptions.TryGetValue(category, out var enabled)
+            ? enabled
+            : AllowedCategories.Count == 0 || AllowedCategories.Any(c => NotificationCategoryInfo.Matches(c, category));
 }
 
 /// <summary>Решение «слать сейчас или ждать» — чистой функцией, без таймеров, без сети и без базы.

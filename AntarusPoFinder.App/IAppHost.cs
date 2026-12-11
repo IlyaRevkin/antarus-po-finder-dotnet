@@ -1,4 +1,4 @@
-﻿using AntarusPoFinder.App.ViewModels;
+using AntarusPoFinder.App.ViewModels;
 using AntarusPoFinder.Core.Domain;
 
 namespace AntarusPoFinder.App;
@@ -7,10 +7,9 @@ namespace AntarusPoFinder.App;
 /// operations a page needs to trigger on the main window/shell without owning the shell itself.</summary>
 public interface IAppHost
 {
-    /// <summary>category defaults to General so existing call sites keep working unchanged — pass
-    /// an explicit category where it's known (see NotificationCategory) so the user's Настройки →
-    /// Уведомления filter can actually apply to it. If the category is disabled, the message is
-    /// fully suppressed: no status-bar flash, no history entry (see MainWindowViewModel.ShowStatus).</summary>
+    /// <summary>По умолчанию событие относится к UserActions. Для известных источников передаётся
+    /// точная категория. Подписка «В программе» управляет строкой состояния и историей;
+    /// событие передаётся в центр и проверяется для почты независимо от этой подписки.</summary>
     /// <summary>reopen (необязателен) — действие кнопки «Показать» у записи в истории уведомлений:
     /// напр. перейти на страницу «Тикеты». Без него запись без кнопки, как и раньше.</summary>
     /// <param name="record">Записывать ли сообщение в журнал уведомлений (а значит — слать его
@@ -18,7 +17,7 @@ public interface IAppHost
     /// показывается то, что является ЛОГОМ, а не событием. Жалоба, из-за которой это появилось:
     /// «получать уведомление что синхра была и получено 0 изменений не нужно, это лог а не
     /// уведомление». См. Core/Domain/SyncReportNoise.</param>
-    void ShowStatus(string message, int ms = 4000, NotificationCategory category = NotificationCategory.General,
+    void ShowStatus(string message, int ms = 4000, NotificationCategory category = NotificationCategory.UserActions,
         Action? reopen = null, bool record = true);
 
     /// <summary>Открывает индикатор фоновой работы внизу окна (рядом с «Диск: …») до Dispose.
@@ -71,7 +70,7 @@ public interface IAppHost
     /// строки), чтобы карточка выдачи точечно показала «правки этой прошивки ещё не на диске»; пусто —
     /// правка без привязки к конкретной прошивке (тип/подтип/контроллер и т.п.).</summary>
     void PushCatalogChange(string what, string subjectKey = "",
-        NotificationCategory category = NotificationCategory.Hierarchy);
+        NotificationCategory category = NotificationCategory.HierarchyChanged);
 
     /// <summary>Пометить показанную выдачу поиска устаревшей — вызывается после локальных изменений
     /// данных прошивок (загрузка, откат), чтобы при следующем заходе на «Поиск» выдача обновилась.

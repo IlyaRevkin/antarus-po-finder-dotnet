@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
@@ -659,7 +659,7 @@ public partial class UploadView : UserControl
         dlg.ShowDialog();
 
         RefreshReservationPicker();
-        _host.ShowStatus($"Зарезервирован номер: {fwv.Raw}", category: NotificationCategory.FirmwareAndParams);
+        _host.ShowStatus($"Зарезервирован номер: {fwv.Raw}", category: NotificationCategory.FirmwareReservations);
     }
 
     /// <summary>Одна галочка «ОПЦ» вместо прежних двух («ОПЦ заявка» и «ОПЦ SN»): включили — открылись
@@ -905,7 +905,7 @@ public partial class UploadView : UserControl
             var staged = DropStagingService.Stage(paths);
             _stagedPaths.Add(staged);
             _host.ShowStatus($"Выбрано файлов для {contextLabel}: {paths.Length} — будут загружены вместе, одной папкой.",
-                category: NotificationCategory.FirmwareAndParams);
+                category: NotificationCategory.FirmwareCatalogChanged);
             return staged;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -1027,7 +1027,7 @@ public partial class UploadView : UserControl
 
         if (result.Modification is null)
         {
-            _host.ShowStatus($"Обнаружен контроллер «{result.DeviceKey}» — такой модификации нет в справочнике. Выберите вручную или добавьте её в Настройки → Иерархия.", category: NotificationCategory.Hierarchy);
+            _host.ShowStatus($"Обнаружен контроллер «{result.DeviceKey}» — такой модификации нет в справочнике. Выберите вручную или добавьте её в Настройки → Иерархия.", category: NotificationCategory.UnknownEquipment);
             return;
         }
 
@@ -1435,7 +1435,7 @@ public partial class UploadView : UserControl
                         result.Record.Execution,
                         result.Record.Description,
                         result.Record.IsOpc, result.Record.RequestNum, result.Record.CabinetSn),
-                    result.Record.Id?.ToString() ?? "", NotificationCategory.FirmwareAndParams);
+                    result.Record.Id?.ToString() ?? "", result.Record.Released ? NotificationCategory.FirmwarePublished : NotificationCategory.FirmwareModeration);
                 // We just wrote files to the disk — refresh the footer file count now instead of
                 // letting it sit stale until the next periodic RunSync tick.
                 _host.RefreshDiskStatus();
@@ -1497,7 +1497,7 @@ public partial class UploadView : UserControl
             _host.ShowStatus(
                 "У версии есть только исходник .psl. Собрать .lfs на этой машине нечем — " +
                 "Segnetics Loader Automation не найден; сделайте это в «Модерация прошивок».",
-                category: NotificationCategory.FirmwareAndParams);
+                category: NotificationCategory.LoaderBuild);
             return;
         }
 
@@ -1519,7 +1519,7 @@ public partial class UploadView : UserControl
         {
             if (!built) return;
             _host.ShowStatus($"LFS собран и выложен рядом с исходником: {record.VersionRaw}",
-                category: NotificationCategory.FirmwareAndParams);
+                category: NotificationCategory.LoaderBuild);
             _host.InvalidateSearchResults();
         });
     }
@@ -1652,6 +1652,6 @@ public partial class UploadView : UserControl
         // Откат меняет то, что коллеги видят в выдаче, — значит это тоже неотправленная правка, а не
         // просто сообщение в статус-строке (см. случай Success выше).
         _host.PushCatalogChange($"Откатана версия {last.VersionRaw}",
-            last.Id?.ToString() ?? "", NotificationCategory.FirmwareAndParams);
+            last.Id?.ToString() ?? "", NotificationCategory.FirmwareCatalogChanged);
     }
 }

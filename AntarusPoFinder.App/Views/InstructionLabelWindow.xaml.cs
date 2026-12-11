@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Windows.Threading;
 using System.Globalization;
 using System.Windows;
@@ -311,7 +311,8 @@ public partial class InstructionLabelWindow : Window
         // принтер, и обещать, что считанное с него доедет до соседей, было бы неправдой.
         ShowPrinterFit(fit.Text + "\nЭто настройки данной машины: «Сохранить как настройки по умолчанию» " +
                        "запомнит их здесь, коллегам они не уедут.");
-        _host.ShowStatus($"С принтера считано: наклейка {_layout.SizeCaption()} мм, поля {_layout.MarginsCaption()} мм");
+        _host.ShowStatus($"С принтера считано: наклейка {_layout.SizeCaption()} мм, поля {_layout.MarginsCaption()} мм",
+            category: NotificationCategory.SettingsChanged);
     }
 
     private void ShowPrinterFit(string text)
@@ -323,7 +324,8 @@ public partial class InstructionLabelWindow : Window
     private void SaveLayout_Click(object sender, RoutedEventArgs e)
     {
         _layout.SaveTo(_services.Cfg);
-        _host.ShowStatus($"Макет этикетки сохранён: {_layout.SizeCaption()} мм, поля {_layout.MarginsCaption()} мм");
+        _host.ShowStatus($"Макет этикетки сохранён: {_layout.SizeCaption()} мм, поля {_layout.MarginsCaption()} мм",
+            category: NotificationCategory.SettingsChanged);
     }
 
     private void ResetLayout_Click(object sender, RoutedEventArgs e)
@@ -495,7 +497,7 @@ public partial class InstructionLabelWindow : Window
                 var outcome = LabelPrinter.Print(BuildLabel(), _services.Cfg.LabelPrinter(),
                     $"Этикетка — {_title}", _layout);
                 _lastPrintOk = outcome.Ok;
-                _host.ShowStatus(outcome.Message, category: NotificationCategory.General);
+                _host.ShowStatus(outcome.Message, category: NotificationCategory.UserActions);
                 ShowPrintState(outcome);
                 if (!outcome.Ok)
                     AppMessageBox.Show(outcome.Message, "QR и этикетка", MessageBoxButton.OK, MessageBoxImage.Warning);

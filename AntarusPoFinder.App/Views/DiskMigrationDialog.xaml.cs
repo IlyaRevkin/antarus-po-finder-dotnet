@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.CompilerServices;
@@ -286,7 +286,8 @@ public partial class DiskMigrationDialog : Window
                 && !_services.Cfg.DiskLayoutV2())
             {
                 _services.Cfg.SetDiskLayoutV2(true);
-                _host.PushCatalogChange("Диск перестроен: новые версии заводятся с папками «Прошивка», «Инструкция», «Карта ВВ», «Карта Modbus», «HMI»");
+                _host.PushCatalogChange("Диск перестроен: новые версии заводятся с папками «Прошивка», «Инструкция», «Карта ВВ», «Карта Modbus», «HMI»",
+                    category: NotificationCategory.DiskMaintenance);
             }
 
             if (!stopped && FoldersCheck.IsChecked == true)
@@ -303,12 +304,12 @@ public partial class DiskMigrationDialog : Window
                     ? $"\u26a0 Перестройка диска остановлена: сделано {doneCount}, осталось {leftCount}. " +
                       "Повторный запуск предложит недоделанное снова."
                     : $"Структура диска перестроена: {doneCount} операций",
-                stopped ? 12000 : 6000, NotificationCategory.Sync);
+                stopped ? 12000 : 6000, NotificationCategory.DiskMaintenance);
         }
         catch (Exception ex)
         {
             // Немодальное окно могли отодвинуть — об ошибке надо сказать так, чтобы её не потеряли.
-            _host.ShowStatus($"\u26a0 Перестройка диска не удалась: {ex.Message}", 12000, NotificationCategory.Sync);
+            _host.ShowStatus($"\u26a0 Перестройка диска не удалась: {ex.Message}", 12000, NotificationCategory.DiskMaintenance);
             AppMessageBox.Show($"Перестройка не завершена:{Environment.NewLine}{ex.Message}",
                 "Перестроить структуру", MessageBoxButton.OK, MessageBoxImage.Error);
         }
@@ -360,7 +361,7 @@ public partial class DiskMigrationDialog : Window
         using (_host.BeginBusy("Проверка структуры папок…"))
             result = await Task.Run(() => HierarchyService.ApplyStructurePlan(plan, stubs));
         if (result.CreatedCount > 0)
-            _host.ShowStatus($"Создано папок: {result.CreatedCount}", category: NotificationCategory.Sync);
+            _host.ShowStatus($"Создано папок: {result.CreatedCount}", category: NotificationCategory.DiskMaintenance);
     }
 
     // ── Ручной разбор плана ─────────────────────────────────────────────────
@@ -480,7 +481,7 @@ public partial class DiskMigrationDialog : Window
         }
         catch (Exception ex)
         {
-            _host.ShowStatus($"Журнал перестройки не сохранён: {ex.Message}");
+            _host.ShowStatus($"Журнал перестройки не сохранён: {ex.Message}", category: NotificationCategory.DiskMaintenance);
             return path;
         }
     }

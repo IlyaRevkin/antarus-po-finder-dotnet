@@ -211,7 +211,8 @@ public partial class HostingView : UserControl
         }
 
         _host.PushCatalogChange($"Предел размера файла на хостинге: {after.Item1} МБ, " +
-                                (after.Item2 ? "сверх предела не выкладывать" : "сверх предела предупреждать"));
+            (after.Item2 ? "сверх предела не выкладывать" : "сверх предела предупреждать"),
+            category: NotificationCategory.HostingExchange);
         LimitSavedText.Text = "Сохранено";
         ShowStorageState();
         BuildList();
@@ -272,7 +273,7 @@ public partial class HostingView : UserControl
 
         _host.ShowStatus(restored
             ? "Реквизиты хранилища сохранены; пустые поля вернулись к предустановленным"
-            : "Реквизиты хранилища сохранены", category: NotificationCategory.Sync);
+            : "Реквизиты хранилища сохранены", category: NotificationCategory.HostingExchange);
         RefreshS3Status();
         // Ключи объектов считаются от адреса и папки в бакете — список после правки заведомо устарел.
         ShowStorageState();
@@ -377,7 +378,7 @@ public partial class HostingView : UserControl
         RefreshS3Keys();
         RefreshS3Status();
         ShowStorageState();
-        _host.ShowStatus("Ключи доступа к хранилищу сохранены", category: NotificationCategory.Sync);
+        _host.ShowStatus("Ключи доступа к хранилищу сохранены", category: NotificationCategory.HostingExchange);
 
         if (extras.Count > 0)
             S3Status.Text += $" Из файла также взято: {string.Join(", ", extras)}.";
@@ -401,7 +402,7 @@ public partial class HostingView : UserControl
         RefreshS3Keys();
         RefreshS3Status();
         ShowStorageState();
-        _host.ShowStatus("Ключи доступа к хранилищу убраны", category: NotificationCategory.Sync);
+        _host.ShowStatus("Ключи доступа к хранилищу убраны", category: NotificationCategory.HostingExchange);
     }
 
     /// <summary>Что написано в зоне перетаскивания. Access Key ID показывается целиком — он не
@@ -494,7 +495,7 @@ public partial class HostingView : UserControl
         WebUrlInput.Text = _services.Cfg.InstructionBaseUrl();
         _host.ShowStatus(url.Length == 0
             ? $"Поле очищено — вернулся предустановленный адрес: {_services.Cfg.InstructionBaseUrl()}"
-            : $"Веб-адрес диска инструкций сохранён: {url}", category: NotificationCategory.Sync);
+            : $"Веб-адрес диска инструкций сохранён: {url}", category: NotificationCategory.HostingExchange);
 
         RefreshWebUrlHint();
         RefreshS3Status();
@@ -709,12 +710,12 @@ public partial class HostingView : UserControl
         {
             var summary = await work(progress, _cancel.Token);
             AppendLog(summary);
-            _host.ShowStatus($"{title}: {summary}", category: NotificationCategory.Sync);
+            _host.ShowStatus($"{title}: {summary}", category: NotificationCategory.HostingExchange);
         }
         catch (OperationCanceledException)
         {
             AppendLog("Прогон остановлен вручную. Уже выложенное осталось на хостинге.");
-            _host.ShowStatus($"{title}: остановлено", category: NotificationCategory.Sync);
+            _host.ShowStatus($"{title}: остановлено", category: NotificationCategory.HostingExchange);
         }
         catch (Exception ex)
         {
@@ -819,8 +820,8 @@ public partial class HostingView : UserControl
         AppendLog(dialog.ChosenPath.Length == 0
             ? $"Снята ссылка на документ у версий: {string.Join(", ", dialog.ChosenIds)}"
             : $"Документом версий {string.Join(", ", dialog.ChosenIds)} назначен {dialog.ChosenPath}");
-        _host.PushCatalogChange("Изменён документ инструкции у версии");
-        _host.ShowStatus("Документ версии изменён", category: NotificationCategory.Sync);
+        _host.PushCatalogChange("Изменён документ инструкции у версии", category: NotificationCategory.HostingExchange);
+        _host.ShowStatus("Документ версии изменён", category: NotificationCategory.HostingExchange);
 
         BuildList();
     }
@@ -1230,7 +1231,7 @@ public partial class HostingView : UserControl
 
         var summary = $"Удалено {deleted}" + (failed > 0 ? $", не удалось {failed} (подробности в журнале)" : "");
         AppendLog(summary);
-        _host.ShowStatus($"Хранилище: {summary}", category: NotificationCategory.Sync);
+        _host.ShowStatus($"Хранилище: {summary}", category: NotificationCategory.HostingExchange);
         await LoadFilesAsync();
         FilesSummaryText.Text = summary + ". " + FilesSummaryText.Text;
     }
@@ -1344,7 +1345,7 @@ public partial class HostingView : UserControl
 
         var summary = $"Положено {done}" + (failed > 0 ? $", не удалось {failed} (подробности в журнале)" : "");
         AppendLog(summary);
-        _host.ShowStatus($"Хранилище: {summary}", category: NotificationCategory.Sync);
+        _host.ShowStatus($"Хранилище: {summary}", category: NotificationCategory.HostingExchange);
         await LoadFilesAsync();
         FilesSummaryText.Text = summary + ". " + FilesSummaryText.Text;
     }
@@ -1546,7 +1547,7 @@ public partial class HostingView : UserControl
 
         var map = TranslitMap.FromPairs(pairs);
         _services.Cfg.SetTranslit(map);
-        _host.PushCatalogChange("Изменено написание имён в адресах на хостинге");
+        _host.PushCatalogChange("Изменено написание имён в адресах на хостинге", category: NotificationCategory.HostingExchange);
 
         LoadTranslit();
         ShowStorageState();

@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
@@ -402,7 +402,7 @@ public partial class LoaderDialog : Window
         _host?.ShowStatus(
             (_isBuild ? "Запущена сборка LFS: " : "Запущена загрузка в ПЛК: ") + _job.VersionName +
             ". Программой можно пользоваться — ход виден внизу.",
-            6000, NotificationCategory.FirmwareAndParams, Reveal);
+            6000, _isBuild ? NotificationCategory.LoaderBuild : NotificationCategory.PlcTransferStarted, Reveal);
 
         var outcome = LoaderOutcome.Failed;
         var outcomeMessage = "";
@@ -495,18 +495,18 @@ public partial class LoaderDialog : Window
         {
             case LoaderOutcome.Succeeded:
                 _host?.ShowStatus($"✓ {what} завершена: {_job.VersionName}",
-                    8000, NotificationCategory.FirmwareAndParams, Reveal);
+                    8000, _isBuild ? NotificationCategory.LoaderBuild : NotificationCategory.PlcTransferCompleted, Reveal);
                 break;
 
             case LoaderOutcome.Cancelled:
                 _host?.ShowStatus($"{what} остановлена: {_job.VersionName}",
-                    8000, NotificationCategory.FirmwareAndParams, Reveal);
+                    8000, _isBuild ? NotificationCategory.LoaderBuild : NotificationCategory.PlcTransferFailed, Reveal);
                 break;
 
             default:
                 var tail = string.IsNullOrWhiteSpace(message) ? "" : " — " + message;
                 _host?.ShowStatus($"⚠ {what} не удалась: {_job.VersionName}{tail}",
-                    12000, NotificationCategory.FirmwareAndParams, Reveal);
+                    12000, _isBuild ? NotificationCategory.LoaderBuild : NotificationCategory.PlcTransferFailed, Reveal);
                 Reveal();
                 break;
         }
@@ -1067,7 +1067,7 @@ public partial class LoaderDialog : Window
         WindowState = WindowState.Minimized;
         _host?.ShowStatus(
             $"{OperationTitle} продолжается — ход внизу, окно на панели задач.",
-            6000, NotificationCategory.FirmwareAndParams, Reveal);
+            6000, _isBuild ? NotificationCategory.LoaderBuild : NotificationCategory.PlcTransferStarted, Reveal);
     }
 
     private void Restart_Click(object sender, RoutedEventArgs e) => _ = RunAsync();

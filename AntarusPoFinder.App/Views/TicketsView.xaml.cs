@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -297,13 +297,13 @@ ApplyScopeHint();
                     {
                         _syncLastFailed = true;
                         _host.ShowStatus($"Синхронизация тикетов: не удалось обработать файлов: {failedThisPass} — повторится при следующем открытии страницы",
-                            8000, NotificationCategory.Sync);
+                            8000, NotificationCategory.TicketExchange);
                     }
                 }
                 else if (_syncLastFailed)
                 {
                     _syncLastFailed = false;
-                    _host.ShowStatus("Синхронизация тикетов восстановлена", 6000, NotificationCategory.Sync);
+                    _host.ShowStatus("Синхронизация тикетов восстановлена", 6000, NotificationCategory.TicketExchange);
                 }
             }
             catch { /* best effort — local tickets still show, sync retried next time the page opens */ }
@@ -501,7 +501,7 @@ ApplyScopeHint();
         // раз то, ради чего тикет заводили, — список, где только что появилась новая строка.
         _newTicketOpen = false;
         ApplyNewTicketCard();
-        _host.ShowStatus("Тикет создан", category: NotificationCategory.General);
+        _host.ShowStatus("Тикет создан", category: NotificationCategory.TicketsChanged);
         ReloadGrid();
         // И сразу в хранилище — иначе тикет, заведённый вне офисной сети (сетевого диска нет),
         // ждал бы ближайшего фонового тика, а его причина ждала бы вместе с ним.
@@ -664,7 +664,7 @@ ApplyScopeHint();
             }
 
             summary += $"\nФайл: {path} ({TicketExportService.SizeLabel(result.Bytes)})";
-            _host.ShowStatus($"Тикеты выгружены: {path}", category: NotificationCategory.General);
+            _host.ShowStatus($"Тикеты выгружены: {path}", category: NotificationCategory.TicketsChanged);
             if (AppMessageBox.Show(summary + "\n\nПоказать файл в папке?", "Выгрузка тикетов",
                     MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
             {
@@ -709,7 +709,7 @@ ApplyScopeHint();
             return;
         }
 
-        _host.ShowStatus($"Тикеты отправлены в хранилище: {key}", category: NotificationCategory.General);
+        _host.ShowStatus($"Тикеты отправлены в хранилище: {key}", category: NotificationCategory.TicketsChanged);
         AppMessageBox.Show(
             summary + $"\nРазмер: {TicketExportService.SizeLabel(result.Bytes)}" +
             $"\n\nЛежит в хранилище: {key}\n\n" +
@@ -785,7 +785,7 @@ ApplyScopeHint();
         _services.Db.EnqueueTicketOutbox(filename, payload);
         TryFlush();
 
-        _host.ShowStatus($"Статус тикета: {TicketStatus.Label(newStatus)}", category: NotificationCategory.General);
+        _host.ShowStatus($"Статус тикета: {TicketStatus.Label(newStatus)}", category: NotificationCategory.TicketsChanged);
         ReloadGrid();
         // Смена статуса — это ровно то, что должно доехать до остальных быстро: и до коллег в
         // конторе (событие на сетевом диске, TryFlush выше), и до того, кто чинит, — а он видит

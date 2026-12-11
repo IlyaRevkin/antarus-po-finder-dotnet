@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using AntarusPoFinder.App.Services;
 using AntarusPoFinder.Core.Domain;
@@ -146,7 +146,7 @@ public partial class NewVersionsView : UserControl
             var ids = AntarusPoFinder.Core.Services.ModerationRejection.Reject(_services.Db, row.Item.Ids);
             ConfigSyncService.RecordAndPushModeration(_services, ids, _services.CurrentUserName);
             _host.ShowStatus($"Отказано в релизе, номера освобождены: {title}",
-                category: NotificationCategory.FirmwareAndParams);
+                category: NotificationCategory.FirmwareModeration);
             LoadData();
         }
         catch (Exception ex)
@@ -179,14 +179,12 @@ public partial class NewVersionsView : UserControl
             "Модерация прошивок", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.Yes) == MessageBoxResult.Yes;
         // Вместе со всеми записями-копиями этой же прошивки под другими подтипами — иначе подтип,
         // отмеченный только что в этом же диалоге, вернул бы версию в модерацию.
-        var delivered = false;
-        if (release) delivered = Release(row.Item, title);
+        if (release) Release(row.Item, title);
 
         // Названием прошивки, а не голым номером версии: по «2.0.0042.0003» невозможно понять, к
         // чему относится сообщение (тикет коллеги — «не номер прошивки, а название её»).
-        _host.ShowStatus(release
-            ? $"Версия выведена из модерации: {title}" + (delivered ? " (отправлено коллегам)" : "")
-            : $"Теги обновлены: {title}", category: NotificationCategory.FirmwareAndParams);
+        if (!release)
+            _host.ShowStatus($"Теги обновлены: {title}", category: NotificationCategory.FirmwareCatalogChanged);
         LoadData();
     }
 
@@ -210,7 +208,7 @@ public partial class NewVersionsView : UserControl
 
         _host.ShowStatus($"Версия выведена из модерации: {title}"
             + (delivered ? " (отправлено коллегам)" : ""),
-            category: NotificationCategory.FirmwareAndParams);
+            category: NotificationCategory.FirmwarePublished);
         return delivered;
     }
 }

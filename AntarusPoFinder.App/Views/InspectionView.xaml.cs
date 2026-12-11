@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
@@ -124,7 +124,7 @@ public partial class InspectionView : UserControl
         {
             LoadInspectionCleanupInputs();
             _host.ShowStatus("Автоочистка папки осмотра: нужны целые неотрицательные числа (0/0/0 — отключить)",
-                category: NotificationCategory.Inspection);
+                category: NotificationCategory.InspectionSettings);
             return;
         }
 
@@ -132,7 +132,7 @@ public partial class InspectionView : UserControl
         if (totalMinutes == _services.Cfg.InspectionAutoCleanupMinutes()) return;
 
         _services.Cfg.SetInspectionAutoCleanupMinutes(totalMinutes);
-        _host.ShowStatus(totalMinutes == 0 ? "Автоочистка папки осмотра отключена" : $"Автоочистка папки осмотра: файлы старше {InspectionCleanupService.FormatAge(totalMinutes)}", category: NotificationCategory.Inspection);
+        _host.ShowStatus(totalMinutes == 0 ? "Автоочистка папки осмотра отключена" : $"Автоочистка папки осмотра: файлы старше {InspectionCleanupService.FormatAge(totalMinutes)}", category: NotificationCategory.InspectionSettings);
     }
 
     /// <summary>Качество сканирования используется только здесь (WiaScanner.TryScan ниже) — раньше
@@ -226,7 +226,7 @@ public partial class InspectionView : UserControl
         if (!IsInitialized) return;
         if (string.IsNullOrEmpty(_smbPath)) return;
         if (!ClipboardSafe.TrySetTextWithNote(_smbPath, this, _host, "Путь скопирован"))
-            _host.ShowStatus("Буфер обмена занят другой программой — повторите", category: NotificationCategory.Inspection);
+            _host.ShowStatus("Буфер обмена занят другой программой — повторите", category: NotificationCategory.InspectionSettings);
     }
 
     // ── Protocol / inspection folder ────────────────────────────────────────
@@ -289,7 +289,7 @@ public partial class InspectionView : UserControl
             }
             catch { /* best effort per entry, matches Python's swallowed per-file errors */ }
         }
-        _host.ShowStatus("Папка осмотра очищена", category: NotificationCategory.Inspection);
+        _host.ShowStatus("Папка осмотра очищена", category: NotificationCategory.InspectionFilesRemoved);
         RefreshFileList();
     }
 
@@ -314,7 +314,7 @@ public partial class InspectionView : UserControl
         // Deliberately doesn't auto-open the result anymore — the operator scans several pages in
         // a row, and a viewer window popping up (and grabbing focus) after each one just got in
         // the way. It's right there in the list below, one click away.
-        _host.ShowStatus($"Скан сохранён: {destName}", category: NotificationCategory.Inspection);
+        _host.ShowStatus($"Скан сохранён: {destName}", category: NotificationCategory.InspectionFilesAdded);
         RefreshFileList();
     }
 
@@ -351,7 +351,7 @@ public partial class InspectionView : UserControl
             _server = new PhotoUploadServer(proto, _services.Cfg.ImageServerPort());
             _server.FilesUploaded += count => Dispatcher.Invoke(() =>
             {
-                _host.ShowStatus($"Загружено фото: {count}", category: NotificationCategory.Inspection);
+                _host.ShowStatus($"Загружено фото: {count}", category: NotificationCategory.InspectionFilesAdded);
                 RefreshFileList();
             });
 
@@ -483,9 +483,9 @@ public partial class InspectionView : UserControl
 
         RefreshFileList();
         if (ready.Count == 1)
-            _host.ShowStatus($"В папке осмотра новый файл: {Path.GetFileName(ready[0])}", category: NotificationCategory.Inspection);
+            _host.ShowStatus($"В папке осмотра новый файл: {Path.GetFileName(ready[0])}", category: NotificationCategory.InspectionFilesAdded);
         else if (ready.Count > 1)
-            _host.ShowStatus($"В папке осмотра новых файлов: {ready.Count}", category: NotificationCategory.Inspection);
+            _host.ShowStatus($"В папке осмотра новых файлов: {ready.Count}", category: NotificationCategory.InspectionFilesAdded);
     }
 
     private void RefreshFileList()
@@ -823,7 +823,7 @@ public partial class InspectionView : UserControl
             catch (Exception ex) { failed.Add($"{row.Name}: {ex.Message}"); }
         }
 
-        _host.ShowStatus(deletedNames.Count == 1 ? $"Файл удалён: {deletedNames[0]}" : $"Удалено файлов: {deletedNames.Count}", category: NotificationCategory.Inspection);
+        _host.ShowStatus(deletedNames.Count == 1 ? $"Файл удалён: {deletedNames[0]}" : $"Удалено файлов: {deletedNames.Count}", category: NotificationCategory.InspectionFilesRemoved);
         if (failed.Count > 0)
             AppMessageBox.Show($"Не удалось удалить:\n{string.Join("\n", failed)}", "Удаление файла", MessageBoxButton.OK, MessageBoxImage.Warning);
         RefreshFileList();
