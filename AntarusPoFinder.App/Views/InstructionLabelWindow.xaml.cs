@@ -92,10 +92,10 @@ public partial class InstructionLabelWindow : Window
     private string? HostingKey()
     {
         if (string.IsNullOrWhiteSpace(_instructionFile)) return null;
-        var settings = _services.Cfg.S3();
+        var settings = _services.InstructionS3();
         if (!settings.HasAddress) return null;
 
-        var relative = LabelLinkBuilder.RelativeTo(_services.Cfg.RootPath(), _instructionFile);
+        var relative = LabelLinkBuilder.RelativeTo(_services.InstructionRoot(), _instructionFile);
         return relative is null ? null : settings.KeyFor(InstructionPublisher.AsPublishedName(relative));
     }
 
@@ -111,7 +111,7 @@ public partial class InstructionLabelWindow : Window
             return;
         }
 
-        CheckHostingBtn.IsEnabled = _services.Cfg.S3().CanPublish;
+        CheckHostingBtn.IsEnabled = _services.InstructionS3().CanPublish;
         HostingStateText.Text = _services.Db.GetHostingCheck(key) switch
         {
             { Present: true } seen => $"На хостинге есть (проверено {seen.CheckedAt})",
@@ -138,7 +138,7 @@ public partial class InstructionLabelWindow : Window
         HostingStateText.Text = "Спрашиваю хранилище…";
         try
         {
-            var settings = _services.Cfg.S3();
+            var settings = _services.InstructionS3();
             var url = S3Client.PublicUrl(settings, key);
             var presence = await new S3Client().HeadAsync(settings, key);
             if (presence.Ok)
@@ -407,8 +407,8 @@ public partial class InstructionLabelWindow : Window
     private static (string Content, string Explanation) ResolveQrContent(AppServices services, string? file,
         int fwVersionId, string instructionRecordPath)
     {
-        var baseUrl = services.Cfg.InstructionBaseUrl();
-        var root = services.Cfg.RootPath();
+        var baseUrl = services.InstructionBaseUrl();
+        var root = services.InstructionRoot();
         var translit = services.Cfg.Translit();
 
         // Ссылка обязана совпасть с тем, что реально ляжет на хостинг, причём в двух местах сразу:
@@ -416,7 +416,8 @@ public partial class InstructionLabelWindow : Window
         // формате Word уезжает туда собранным PDF (см. InstructionPublisher), и наклейка, ведущая на
         // .docx, вела бы в пустоту — при том что напечатана и наклеена она обычно раньше, чем кто-то
         // это заметит. Обе тонкости живут внутри FirmwareQrCodes.Build.
-        var useLedger = fwVersionId > 0;
+        // Test IDs do not identify rows in the ordinary database. Never reuse or write its QR ledger.
+        var useLedger = fwVersionId > 0 && !services.IsInstructionTestProfile();
         var payload = useLedger
             ? FirmwareQrSweep.Ensure(services.Db, fwVersionId, syncId: "", sourcePath: file ?? "",
                 instructionPath: instructionRecordPath, options: QrOptions(services), toUnc: ToUnc)
@@ -447,8 +448,10 @@ public partial class InstructionLabelWindow : Window
     /// <summary>Настройки, от которых зависит ссылка, одной записью — чтобы окно и фоновый проход
     /// собирали её из ОДНИХ И ТЕХ ЖЕ значений (см. FirmwareQrSweep.Options).</summary>
     internal static FirmwareQrSweep.Options QrOptions(AppServices services) => new(
-        services.Cfg.InstructionBaseUrl(),
-        services.Cfg.RootPath(),
+        string.Equals(Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX"), "1", StringComparison.Ordinal)
+            ? services.InstructionBaseUrl() : services.Cfg.InstructionBaseUrl(),
+        string.Equals(Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX"), "1", StringComparison.Ordinal)
+            ? services.InstructionRoot() : services.Cfg.RootPath(),
         services.Cfg.Translit(),
         LabelLayout.FromConfig(services.Cfg).EffectiveHoleText());
 

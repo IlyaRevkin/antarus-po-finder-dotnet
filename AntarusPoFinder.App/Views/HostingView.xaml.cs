@@ -143,7 +143,7 @@ public partial class HostingView : UserControl
 
     private void ShowStorageState()
     {
-        var s = _services.Cfg.S3();
+        var s = _services.InstructionS3();
 
         StorageStateText.Text = !s.HasAddress
             ? "Адрес хранилища не задан — выкладывать некуда. Вкладка «Реквизиты» рядом."
@@ -396,7 +396,7 @@ public partial class HostingView : UserControl
 
     private void S3SecretsClear_Click(object sender, RoutedEventArgs e)
     {
-        if (!_services.Cfg.S3().HasCredentials) return;
+        if (!_services.InstructionS3().HasCredentials) return;
         _services.Cfg.SetS3AccessKey("");
         _services.Cfg.SetS3SecretKey("");
         RefreshS3Keys();
@@ -410,7 +410,7 @@ public partial class HostingView : UserControl
     /// «первые символы»: по ним ключ не опознать, а утечь через плечо они вполне могут.</summary>
     private void RefreshS3Keys()
     {
-        var s3 = _services.Cfg.S3();
+        var s3 = _services.InstructionS3();
         S3SecretsClearButton.IsEnabled = s3.HasCredentials;
 
         S3SecretsLabel.Text = s3.HasCredentials
@@ -431,7 +431,7 @@ public partial class HostingView : UserControl
     /// человек должен видеть именно это, а не «ничего не настроено».</summary>
     private void RefreshS3Status()
     {
-        var s3 = _services.Cfg.S3();
+        var s3 = _services.InstructionS3();
         S3CheckButton.IsEnabled = s3.HasAddress && s3.HasCredentials;
 
         if (!s3.HasAddress)
@@ -458,7 +458,7 @@ public partial class HostingView : UserControl
     {
         SaveS3Fields();
 
-        var s3 = _services.Cfg.S3();
+        var s3 = _services.InstructionS3();
         S3CheckButton.IsEnabled = false;
         S3Status.Text = "Проверяем…";
         try
@@ -522,8 +522,8 @@ public partial class HostingView : UserControl
 
     private void BuildList()
     {
-        var settings = _services.Cfg.S3();
-        var root = _services.Cfg.RootPath();
+        var settings = _services.InstructionS3();
+        var root = _services.InstructionRoot();
 
         // Построение списка в сеть не ходит — только база и диск (см. HostingSyncService.Plan).
         _items = new HostingSyncService(_services.Db).Plan(settings, root).ToList();
@@ -604,7 +604,7 @@ public partial class HostingView : UserControl
         await RunAsync("Проверка на хостинге", async (progress, ct) =>
         {
             var service = new HostingSyncService(_services.Db);
-            var checkedItems = await service.CheckAsync(_services.Cfg.S3(), _items, progress, ct);
+            var checkedItems = await service.CheckAsync(_services.InstructionS3(), _items, progress, ct);
             _items = checkedItems.ToList();
             RememberChecks();
 
@@ -644,8 +644,8 @@ public partial class HostingView : UserControl
 
     private async Task PublishAsync(IReadOnlyList<HostingItem> items, bool onlyMissing, string title)
     {
-        var root = _services.Cfg.RootPath();
-        var settings = _services.Cfg.S3();
+        var root = _services.InstructionRoot();
+        var settings = _services.InstructionS3();
 
         await RunAsync(title, async (progress, ct) =>
         {
@@ -808,7 +808,7 @@ public partial class HostingView : UserControl
             .Select(id => (Id: id, Label: LabelForVersion(id, row.Item.VersionRaw)))
             .ToList();
 
-        var dialog = new HostingLinkDialog(row.Item, targets, _services.Cfg.S3(), _services.Cfg.RootPath())
+        var dialog = new HostingLinkDialog(row.Item, targets, _services.InstructionS3(), _services.InstructionRoot())
         {
             Owner = Window.GetWindow(this),
         };
@@ -878,7 +878,7 @@ public partial class HostingView : UserControl
     /// в бакете нам не принадлежит (бакет корпоративный, в нём живут и чужие данные).</summary>
     private string RootPrefix()
     {
-        var prefix = (_services.Cfg.S3Prefix() ?? "").Trim().Trim('/');
+        var prefix = _services.InstructionS3().KeyFor("").TrimEnd('/');
         return prefix.Length == 0 ? "" : prefix + "/";
     }
 
@@ -890,7 +890,7 @@ public partial class HostingView : UserControl
     /// для обновления, которое человек не заказывал: он в этот момент как раз выбирает строки.</summary>
     private async Task LoadFilesAsync(bool quiet = false)
     {
-        var settings = _services.Cfg.S3();
+        var settings = _services.InstructionS3();
         if (!quiet)
         {
             _fileRows.Clear();
@@ -998,7 +998,7 @@ public partial class HostingView : UserControl
                 if (selected.Contains(row.Key))
                     FilesGrid.SelectedItems.Add(row);
 
-        var settings = _services.Cfg.S3();
+        var settings = _services.InstructionS3();
         var where = _filesPrefix.Length == 0 ? "корень бакета" : _filesPrefix;
         FilesPathText.Text = $"{settings.Bucket} · {where}";
 
@@ -1151,7 +1151,7 @@ public partial class HostingView : UserControl
         }
         if (_filesCancel is not null) return;
 
-        var settings = _services.Cfg.S3();
+        var settings = _services.InstructionS3();
         var client = new S3Client();
         var known = KnownKeys();
 
@@ -1176,6 +1176,12 @@ public partial class HostingView : UserControl
         if (keys.Count == 0)
         {
             FilesSummaryText.Text = "Удалять нечего: под выбранными строками объектов не нашлось.";
+            return;
+        }
+
+        if (_services.IsInstructionTestProfile() && keys.Any(key => !key.StartsWith(RootPrefix(), StringComparison.Ordinal)))
+        {
+            FilesSummaryText.Text = "Тестовый режим: удаление за пределами new запрещено.";
             return;
         }
 
@@ -1288,7 +1294,12 @@ public partial class HostingView : UserControl
         }
         if (_filesCancel is not null) return;
 
-        var settings = _services.Cfg.S3();
+        var settings = _services.InstructionS3();
+        if (_services.IsInstructionTestProfile() && !_filesPrefix.StartsWith(RootPrefix(), StringComparison.Ordinal))
+        {
+            FilesSummaryText.Text = "Тестовый режим: загрузка за пределы new запрещена.";
+            return;
+        }
         var where = _filesPrefix.Length == 0 ? "корень бакета" : _filesPrefix;
         var sample = string.Join("\n• ", files.Select(Path.GetFileName).Take(8));
         var reply = AppMessageBox.Show(
@@ -1438,7 +1449,7 @@ public partial class HostingView : UserControl
 
     private async void CheckAccess_Click(object sender, RoutedEventArgs e)
     {
-        var settings = _services.Cfg.S3();
+        var settings = _services.InstructionS3();
         AppendLog("Проверка доступа к хранилищу…");
         var result = await new S3Client().CheckAsync(settings);
         AppendLog(result.Ok
