@@ -883,7 +883,8 @@ public partial class SearchView : UserControl
             card.ModerationRequested += (s, _) => EditTags(((FirmwareCard)s!).Result);
             card.ExecutionBuildRequested += (s, _) => PlaceExecutionBuild((FirmwareCard)s!);
             card.ReplaceFirmwareRequested += (s, e) => { _ = ReplaceFirmwareFileAsync((FirmwareCard)s!); };
-            card.FwBugRequested += (s, _) => ReportFwBug(((FirmwareCard)s!).Result);
+            card.FwBugRequested += (s, e) => { _ = ReportFwBugAsync(((FirmwareCard)s!).Result, false); };
+            card.RemoteHelpRequested += (s, e) => { _ = ReportFwBugAsync(((FirmwareCard)s!).Result, true); };
             ResultsPanel.Children.Add(card);
 
             return (card, result, flags);
@@ -3075,17 +3076,36 @@ public partial class SearchView : UserControl
     /// Прошивка подставляется сама и двумя способами сразу: переносимым sync_id для программы и
     /// подписью для человека — см. FwBugLabel. Пустой sync_id (старая запись, ещё не получившая его) не повод
     /// отказывать в жалобе: останется одна подпись, и этого хватит, чтобы понять, о чём речь.</summary>
-    private void ReportFwBug(HierarchyResult result)
+    private async Task ReportFwBugAsync(HierarchyResult result, bool remoteHelp)
     {
         var label = FwBugLabel.Build(result.Name, result.VersionRaw, result.Execution);
-        var dlg = new FwBugDialog(label) { Owner = Window.GetWindow(this) };
+        var canGrant = _services.Cfg.CurrentRole() == TicketVisibility.Naladchik;
+        var dlg = new FwBugDialog(label, remoteHelp, canGrant) { Owner = Window.GetWindow(this) };
         if (dlg.ShowDialog() != true) return;
 
-        var syncId = _services.Db.GetFwVersionSyncId(result.FwVersionId);
-        TicketSyncService.CreateTicket(_services, TicketType.FwBug, dlg.TicketText, dlg.Severity, syncId, label);
-
-        AppMessageBox.Show("Тикет заведён. Программист увидит его во вкладке «Баги прошивок».",
-            "Баг в прошивке", MessageBoxButton.OK, MessageBoxImage.Information);
+        try
+        {
+            var syncId = _services.Db.GetFwVersionSyncId(result.FwVersionId);
+            var text = remoteHelp ? "[Нужна удалённая помощь] " + dlg.TicketText : dlg.TicketText;
+            var ticket = TicketSyncService.CreateTicket(_services, TicketType.FwBug, text, dlg.Severity, syncId, label);
+            if (dlg.GrantRemoteAccess)
+            {
+                try { await _services.RemoteAccess.OpenAsync(ticket); }
+                catch (Exception ex)
+                {
+                    AppMessageBox.Show("Тикет сохранён, но доступ не открыт: " + ex.Message +
+                        "\nОткрыть доступ можно позже в карточке тикета.", "Помощь программиста", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+            }
+            var status = dlg.GrantRemoteAccess ? " Доступ открыт на 30 минут; закрыть его можно в тикете." : "";
+            AppMessageBox.Show("Тикет сохранён и будет передан при синхронизации." + status,
+                remoteHelp ? "Помощь программиста" : "Баг в прошивке", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            AppMessageBox.Show("Не удалось сохранить тикет: " + ex.Message, "Тикет", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private void ShowHistory(HierarchyResult result)

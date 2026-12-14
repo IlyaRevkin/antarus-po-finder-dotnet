@@ -66,7 +66,10 @@ public partial class ViewsRenderTests
                 view.LoaderExePathInput.Text = "unsaved menu test";
                 var legacy = SettingsMenuAppearance(view);
                 Assert.Equal(224, view.TabBarScroll.Width);
-                Assert.DoesNotContain(view.TabBtnConnections, view.TabBar.Children.Cast<UIElement>());
+                Assert.Contains(view.TabBtnConnections, view.TabBar.Children.Cast<UIElement>());
+                Assert.Contains(view.TabBtnNetwork, view.TabBar.Children.Cast<UIElement>());
+                foreach (var button in xamlButtons.Where(b => b.Visibility == Visibility.Visible))
+                    Assert.Contains(button, view.TabBar.Children.Cast<UIElement>());
                 Assert.Equal(new[] { "РАБОТА", "СЕРВИС", "ОБОРУДОВАНИЕ", "АДМИНИСТРИРОВАНИЕ" }
                         .Where(group => legacy.Any(row => row.Label == group)),
                     view.TabBar.Children.OfType<TextBlock>().Select(block => block.Text));
@@ -144,7 +147,7 @@ public partial class ViewsRenderTests
                     Assert.NotEqual("unsaved menu test", cfg.LoaderExePath());
                     Assert.Equal(Visibility.Visible, view.TabBtnLoader.Visibility);
                     Assert.Equal(Visibility.Visible, view.TabBtnPrinting.Visibility);
-                    Assert.DoesNotContain(view.TabBtnConnections, view.TabBar.Children.Cast<UIElement>());
+                    Assert.Contains(view.TabBtnConnections, view.TabBar.Children.Cast<UIElement>());
                     Assert.True(legacyPixels.AsSpan().SequenceEqual(RenderSettingsMenu(view, theme, role, small, "restored")),
                         "Отключение эксперимента должно пиксельно восстановить прежнее меню.");
                 }
@@ -284,7 +287,7 @@ public partial class ViewsRenderTests
             {
                 cfg.SetDesignExperimentEnabled(DesignExperiments.SettingsMenu.GroupedNavigation, true);
                 view.TabBtnNetwork.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Assert.Equal(AppIdentity.IsBeta ? "network" : null, host.LastNavigatedPage);
+                Assert.Equal("network", host.LastNavigatedPage);
                 var group = db.GetAllEquipmentGroups().First();
                 var subtype = db.GetSubtypesForGroup(group.Id!.Value).First();
                 var controller = db.GetAllControllerModels().First();
@@ -307,7 +310,7 @@ public partial class ViewsRenderTests
                 Assert.Equal("Модерация (1)", view.TabBtnModeration.Content);
                 host.Navigate("sentinel");
                 view.TabBtnNetwork.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Assert.Equal("sentinel", host.LastNavigatedPage);
+                Assert.Equal("network", host.LastNavigatedPage);
                 cfg.SetDesignExperimentEnabled(DesignExperiments.SettingsMenu.GroupedNavigation, true);
                 if (isBeta)
                     Assert.Equal("Модерация (1)", Assert.Single(Assert.IsType<Grid>(view.TabBtnModeration.Content).Children.OfType<TextBlock>()).Text);

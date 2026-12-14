@@ -18,6 +18,41 @@ namespace AntarusPoFinder.Tests;
 
 public partial class ViewsRenderTests
 {
+    [Theory]
+    [InlineData("programmer")]
+    [InlineData("administrator")]
+    public void FirmwareBugBadge_UpdatesWithoutTicketsSidebarItem(string role)
+    {
+        Ui.Run(() =>
+        {
+            using var file = new TempDb();
+            using var db = new Database(file.Path);
+            var cfg = new ConfigService(db);
+            cfg.SetRole(role);
+            var services = new AppServices(db, cfg, new HierarchyService(db));
+            var vm = new MainWindowViewModel(services, startBackgroundServices: false);
+            Assert.DoesNotContain(vm.NavItems, n => n.PageId == "tickets");
+            var badge = Assert.Single(vm.NavItems, n => n.PageId == "fwbugs");
+            var refresh = typeof(MainWindowViewModel).GetMethod("RefreshTicketsBadge",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            refresh.Invoke(vm, new object[] { false });
+            Assert.Equal(0, badge.BadgeCount);
+
+            db.InsertTicketIfMissing(new Ticket
+            {
+                Id = "foreign-bug", Type = TicketType.FwBug, Status = TicketStatus.Open,
+                Text = "Баг прошивки", CreatedBy = "pavlov", CreatedByRole = "naladchik",
+                CreatedAt = "2026-12-11T10:00:00", UpdatedAt = "2026-12-11T10:00:00",
+            });
+            refresh.Invoke(vm, new object[] { true });
+            Assert.Equal(1, badge.BadgeCount);
+
+            db.ApplyTicketStatusIfNewer("foreign-bug", TicketStatus.Closed, "2026-12-11T11:00:00");
+            refresh.Invoke(vm, new object[] { false });
+            Assert.Equal(0, badge.BadgeCount);
+        });
+    }
+
     private static bool SidebarBuildIsBeta => AppIdentity.IsBeta;
     public static IEnumerable<object[]> SidebarCases()
     {

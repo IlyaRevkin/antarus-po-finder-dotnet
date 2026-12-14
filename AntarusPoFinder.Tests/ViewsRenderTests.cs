@@ -1129,6 +1129,24 @@ public partial class ViewsRenderTests
         });
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FwBugDialog_RemoteHelpRequiresExplicitConsent(bool canGrant)
+    {
+        Ui.Run(() =>
+        {
+            var dialog = new FwBugDialog("Прошивка", remoteHelp: true, canGrantAccess: canGrant);
+            Render(dialog);
+            Assert.Equal(Visibility.Visible, dialog.RemoteHelpPanel.Visibility);
+            Assert.False(dialog.GrantRemoteAccess);
+            Assert.Equal(canGrant ? Visibility.Visible : Visibility.Collapsed, dialog.GrantRemoteCheck.Visibility);
+            dialog.GrantRemoteCheck.IsChecked = true;
+            Assert.Equal(canGrant, dialog.GrantRemoteAccess);
+            dialog.Close();
+        });
+    }
+
     /// <summary>Страница тикетов показывает СПИСОК, а не ряд кнопок: «Подробнее», «Обновить» и
     /// «Выгрузить…» с неё убраны (первые две стали автоматическими, третья переехала в «Ещё»), а
     /// оставшиеся действия подняты НАД таблицей — иначе в невысоком окне они уезжали за нижний

@@ -138,6 +138,8 @@ public partial class ViewsRenderTests
             card.LoaderRequested += (_, _) => events.Add("load");
             card.OpenPlcRequested += (_, _) => events.Add("open");
             card.OpenPslRequested += (_, _) => events.Add("psl");
+            card.OpenLfsRequested += (_, _) => events.Add("lfs");
+            card.RemoteHelpRequested += (_, _) => events.Add("help");
             card.PlcLinkCheckRequested += (_, _) => events.Add("check");
             card.OpenHmiRequested += (_, _) => events.Add("hmi");
             card.ParamsRequested += (_, _) => events.Add("params");
@@ -151,6 +153,8 @@ public partial class ViewsRenderTests
             ClickFirmwareButton(compact ? FirmwareMenuButtons(card).Single(b => Equals(b.Content, "Изменить теги…")) : buttons.Single(b => Equals(b.Content, "Теги")));
             ClickFirmwareButton(FirmwareMenuButtons(card).Single(b => Equals(b.Content, "Модерация прошивки")));
             ClickFirmwareButton(card.CopyButton);
+            ClickFirmwareButton(buttons.Single(b => Equals(b.Content, "Удалённая помощь")));
+            Assert.Single(events, e => e == "help");
             Assert.Equal(decision.ShowLoad ? 1 : 0, events.Count(e => e == "load"));
             Assert.Equal(decision.ShowOpen ? 1 : 0, events.Count(e => e == "open"));
             foreach (var command in new[] { "hmi", "params", "qr", "tags", "moderation", "copy" })
@@ -181,8 +185,17 @@ public partial class ViewsRenderTests
                         Assert.Single(events, e => e == "check");
                         if (decision.ShowLoad)
                         {
-                            ClickFirmwareButton(menu.Single(b => b.Content is string s && s.StartsWith("Открыть прошивку ПЛК")));
-                            Assert.Single(events, e => e == "open");
+                            if (flags.PlcOpenExtension != ".lfs")
+                            {
+                                ClickFirmwareButton(menu.Single(b => b.Content is string s && (s.StartsWith("Открыть прошивку ПЛК") || s == "Открыть проект (PSL)")));
+                                Assert.Single(events, e => e == "open");
+                            }
+                            if (flags.HasLfs)
+                            {
+                                ClickFirmwareButton(menu.Single(b => Equals(b.Content, "Открыть прошивку (LFS)")));
+                                Assert.Single(events, e => e == "lfs");
+                                Assert.DoesNotContain(FirmwareMenuButtons(card), b => Equals(b.Content, "Открыть прошивку (LFS)"));
+                            }
                             if (flags.HasPsl)
                             {
                                 ClickFirmwareButton(menu.Single(b => Equals(b.Content, "Открыть проект (PSL)")));

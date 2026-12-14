@@ -18,7 +18,7 @@ public partial class ViewsRenderTests
     [InlineData("administrator")]
     [InlineData("programmer")]
     [InlineData("naladchik")]
-    public void DesignTab_IsBetaOnly_ForEveryRole_AndSwitchesNormally(string role)
+    public void DesignTab_ShowsAppearanceForEveryRole_ExperimentsOnlyInBeta(string role)
     {
         Ui.Run(() =>
         {
@@ -30,15 +30,21 @@ public partial class ViewsRenderTests
             var view = new SettingsView(services, new SilentHost());
             view.ApplyRoleVisibility();
             var isBeta = AppIdentity.IsBeta;
-            Assert.Equal(isBeta ? Visibility.Visible : Visibility.Collapsed, view.TabBtnDesign.Visibility);
+            Assert.Equal(Visibility.Visible, view.TabBtnDesign.Visibility);
             Assert.Empty(view.TabsMissingFromSidebar());
+            Assert.Equal(Visibility.Collapsed, view.GeneralCacheButton.Visibility);
+            Assert.Equal(view.AdminRoleAndPasswordsSection.Visibility, view.GeneralAccessButton.Visibility);
             view.TabBtnDesign.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(Visibility.Visible, view.DesignTab.Visibility);
+            Assert.Equal(Visibility.Collapsed, view.GeneralTab.Visibility);
+            Render(view);
+            if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SETTINGS_MENU_RENDER_DIR")))
+                RenderSettingsMenu(view, "current", role, false, "design");
+            Assert.Contains(view.DarkThemeCheck, DesignDescendants(view.DesignTab));
+            Assert.DoesNotContain(view.DarkThemeCheck, DesignDescendants(view.GeneralTab));
             if (isBeta)
             {
-                Assert.Equal(Visibility.Visible, view.DesignTab.Visibility);
-                Assert.Equal(Visibility.Collapsed, view.GeneralTab.Visibility);
-                Render(view);
-                var content = Assert.IsType<DesignExperimentsView>(view.DesignTab.Content);
+                var content = Assert.IsType<DesignExperimentsView>(view.DesignExperimentsContent.Content);
                 Assert.Equal(DesignExperiments.Groups.Count, content.ExperimentGroups.Items.Count);
                 view.ApplyRoleVisibility();
                 Assert.Equal(Visibility.Visible, view.DesignTab.Visibility);
@@ -48,10 +54,15 @@ public partial class ViewsRenderTests
             }
             else
             {
+                Assert.Null(view.DesignExperimentsContent.Content);
+                view.TabBtnGeneral.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.Equal(Visibility.Collapsed, view.DesignTab.Visibility);
-                Assert.Null(view.DesignTab.Content);
                 Assert.Equal(Visibility.Visible, view.GeneralTab.Visibility);
             }
+            if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SETTINGS_MENU_RENDER_DIR")))
+                RenderSettingsMenu(view, "current", role, false, "general");
+            view.GeneralDesignButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(Visibility.Visible, view.DesignTab.Visibility);
         });
     }
 

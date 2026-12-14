@@ -77,7 +77,7 @@
                 <TextBlock Text="Лоадер" Style="{StaticResource NavButtonContentText}"/>
             </Button>
             <Button x:Name="TabBtnConnection" Style="{StaticResource NavButton}" Padding="16,8" Margin="0,0,4,0" Click="Tab_Click">
-                <TextBlock Text="Подключение" Style="{StaticResource NavButtonContentText}"/>
+                <TextBlock Text="Вход и обмен данными" TextWrapping="Wrap" Style="{StaticResource NavButtonContentText}"/>
             </Button>
             <!-- «Печать» — этикетки с QR на инструкцию и папка с шаблонами наклеек: всё, что уходит
                  на принтер, в одном месте и доступно всем ролям (печатает как раз наладчик). -->
@@ -92,7 +92,7 @@
                  конфиг безличен. Вкладка только в бете и только администратору. -->
             <Button x:Name="TabBtnConnections" Style="{StaticResource NavButton}" Padding="16,8" Margin="0,0,4,0"
                     Visibility="Collapsed" Click="Tab_Click">
-                <TextBlock Text="Подключения" Style="{StaticResource NavButtonContentText}"/>
+                <TextBlock Text="Подключённые компьютеры" TextWrapping="Wrap" Style="{StaticResource NavButtonContentText}"/>
             </Button>
             <!-- КТО РАБОТАЕТ ПРЯМО СЕЙЧАС. В отличие от «Подключений» рядом, вкладка видна ВСЕМ:
                  обычный человек видит в ней только свои сеансы (это ответ на «я где-то ещё
@@ -119,8 +119,10 @@
                  слишком много». Наверху остаётся то, куда ходят по работе; резервация номеров,
                  лоадер, печать, пользователи и уборка диска нужны считанные разы в месяц и занимали
                  ряд наравне с ежедневным. Сами вкладки никуда не делись и открываются отсюда. -->
-            <!-- Ссылка на существующую страницу network; только в эксперименте меню. -->
-            <Button x:Name="TabBtnNetwork" Visibility="Collapsed" Click="NetworkSettings_Click"/>
+            <!-- Ссылка на существующую страницу сетевых дисков в обоих вариантах меню. -->
+            <Button x:Name="TabBtnNetwork" Style="{StaticResource NavButton}" Padding="16,8" Margin="0,0,4,0" Click="NetworkSettings_Click">
+                <TextBlock Text="Сетевые диски" Style="{StaticResource NavButtonContentText}"/>
+            </Button>
             <Button x:Name="TabBtnMore" Style="{StaticResource NavButton}" Padding="16,8" Margin="4,0,0,0"
                     Visibility="Collapsed" Click="MoreTabs_Click">
                 <TextBlock Text="Ещё ▾" Style="{StaticResource NavButtonContentText}"/>
@@ -142,55 +144,8 @@
         <ScrollViewer x:Name="MainScrollViewer" VerticalScrollBarVisibility="Auto">
             <Grid>
 
-                <ContentControl x:Name="DesignTab" Visibility="Collapsed"/>
-
-                <StackPanel x:Name="ItTab" Visibility="Collapsed" MaxWidth="760" HorizontalAlignment="Left">
-                    <TextBlock Text="ИТ — мост обмена" Style="{StaticResource TitleText}" Margin="0,0,0,12"/>
-                    <TextBlock Text="Обмен сейчас работает через сетевую папку. Настройки моста сохраняются для будущего подключения и не переключают транспорт."
-                               TextWrapping="Wrap" Style="{StaticResource MutedText}" Margin="0,0,0,16"/>
-                    <TextBlock Text="Адрес сервиса (DNS-имя или IP, без пути)" Margin="0,0,0,4"/>
-                    <TextBox x:Name="ItBridgeAddress" MinWidth="360" Margin="0,0,0,10"/>
-                    <TextBlock Text="Порт" Margin="0,0,0,4"/>
-                    <TextBox x:Name="ItBridgePort" Width="100" HorizontalAlignment="Left" Margin="0,0,0,10"/>
-                    <CheckBox x:Name="ItBridgeTls" Content="Защищённое соединение (TLS)" Margin="0,0,0,12"/>
-                    <TextBlock Text="Логин" Margin="0,0,0,4"/>
-                    <TextBox x:Name="ItBridgeUser" Margin="0,0,0,10"/>
-                    <TextBlock Text="Пароль" Margin="0,0,0,4"/>
-                    <PasswordBox x:Name="ItBridgePassword" Margin="0,0,0,12"/>
-                    <TextBlock Text="Учётные данные хранятся зашифрованными на этом компьютере. При проверке связи они не отправляются. Чтобы удалить их, очистите поля и сохраните настройки."
-                               Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,12"/>
-                    <WrapPanel Margin="0,0,0,10">
-                        <Button Click="SaveItBridge_Click" Margin="0,0,8,6" ContentTemplate="{x:Null}"
-                                Background="{DynamicResource AccentBrush}" Foreground="{DynamicResource TextOnAccentBrush}">
-                            <TextBlock Text="Сохранить" Foreground="{DynamicResource TextOnAccentBrush}"/>
-                        </Button>
-                        <Button x:Name="ItBridgeCheck" Content="Проверить связь" Style="{StaticResource SecondaryButton}"
-                                Click="CheckItBridge_Click" Margin="0,0,0,6"/>
-                    </WrapPanel>
-                    <TextBlock x:Name="ItBridgeStatus" TextWrapping="Wrap" Margin="0,0,0,20"/>
-                    <TextBlock Text="Текущий источник общих данных" FontWeight="SemiBold" Margin="0,0,0,8"/>
-                    <TextBlock x:Name="ItDiagnostics" TextWrapping="Wrap" Margin="0,0,0,12"/>
-                    <Button x:Name="ItDiagnosticsRefresh" Content="Обновить диагностику" Style="{StaticResource SecondaryButton}"
-                            Click="RefreshItDiagnostics_Click" HorizontalAlignment="Left"/>
-                </StackPanel>
-
-                <!-- ═══════════════════════════ ОБЩИЕ ═══════════════════════════ -->
-                <!-- Пути к дискам, разрешение сканирования и интервал синхронизации переехали на
-                     страницу "Сетевые диски", доступную всем ролям (см. NetworkSyncView) — здесь
-                     остаётся только то, что реально требует прав администратора. -->
-                <StackPanel x:Name="GeneralTab">
-                    <!-- Тема и цвет теперь здесь, в разделе «Оформление». Раньше переключатель темы жил в
-                         сайдбаре, и переносить его сюда опасались из-за второго источника правды.
-                         Опасение снято тем, что в сайдбаре его больше нет вовсе: правда одна —
-                         сохранённая настройка, текущее значение помнит ThemeManager. -->
-
-                    <!-- ─── Оформление ───
-                         Цвет живёт здесь, а не в сайдбаре: там ему было место, пока он был «одной
-                         кнопкой», а с палитрой это полноценная настройка. Переключатель светлой и
-                         тёмной темы остаётся в сайдбаре — он на виду и нажимается часто, а
-                         дублировать его сюда значило бы завести второй источник правды о теме.
-                         Цвет же читается и пишется прямо в настройки, минуя MainWindowViewModel,
-                         поэтому раздвоения состояния здесь не возникает. -->
+                <StackPanel x:Name="DesignTab" Visibility="Collapsed" MaxWidth="780" HorizontalAlignment="Left">
+                    <TextBlock Text="Дизайн" Style="{StaticResource TitleText}" Margin="0,0,0,12"/>
                     <Border Style="{StaticResource CardBorder}" Margin="0,0,0,16">
                         <StackPanel>
                             <TextBlock Text="ОФОРМЛЕНИЕ" Style="{StaticResource MutedText}" FontWeight="SemiBold" Margin="0,0,0,6"/>
@@ -286,24 +241,60 @@
                             <Button Content="Вернуть исходный цвет" HorizontalAlignment="Left" Click="AccentReset_Click"
                                     Style="{StaticResource SecondaryButton}"/>
 
-                            <!-- Обучение живёт здесь, а не в меню. В меню кнопка висела всегда и занимала
-                                 место наравне с тем, чем пользуются каждый день, хотя нужна она один раз. Теперь у
-                                 новичка она несколько минут видна в меню и уходит сама, а пройти заново можно отсюда.
-
-                                 Блок стоит ИМЕННО ЗДЕСЬ, после закрытия строки с выбором цвета: внутри той
-                                 строки (а она горизонтальная) заголовок и пояснение вставали бок о бок и слипались
-                                 в «ОБУЧЕНИЕКороткий тур…», уехав вбок от всего остального. -->
-                            <Separator Margin="0,14,0,10"/>
-                            <TextBlock Text="ОБУЧЕНИЕ" Style="{StaticResource MutedText}" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                            <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,8"
-                                       Text="Короткий тур по разделам программы. Показывается сам при первом запуске; отсюда его можно пройти ещё раз в любой момент."/>
-                            <Button Content="Пройти обучение" Style="{StaticResource SecondaryButton}"
-                                    HorizontalAlignment="Left" Click="RunOnboarding_Click"/>
                         </StackPanel>
                     </Border>
 
+                    <ContentControl x:Name="DesignExperimentsContent"/>
+                </StackPanel>
+
+                <StackPanel x:Name="ItTab" Visibility="Collapsed" MaxWidth="760" HorizontalAlignment="Left">
+                    <TextBlock Text="ИТ — мост обмена" Style="{StaticResource TitleText}" Margin="0,0,0,12"/>
+                    <TextBlock Text="Обмен сейчас работает через сетевую папку. Настройки моста сохраняются для будущего подключения и не переключают транспорт."
+                               TextWrapping="Wrap" Style="{StaticResource MutedText}" Margin="0,0,0,16"/>
+                    <TextBlock Text="Адрес сервиса (DNS-имя или IP, без пути)" Margin="0,0,0,4"/>
+                    <TextBox x:Name="ItBridgeAddress" MinWidth="360" Margin="0,0,0,10"/>
+                    <TextBlock Text="Порт" Margin="0,0,0,4"/>
+                    <TextBox x:Name="ItBridgePort" Width="100" HorizontalAlignment="Left" Margin="0,0,0,10"/>
+                    <CheckBox x:Name="ItBridgeTls" Content="Защищённое соединение (TLS)" Margin="0,0,0,12"/>
+                    <TextBlock Text="Логин" Margin="0,0,0,4"/>
+                    <TextBox x:Name="ItBridgeUser" Margin="0,0,0,10"/>
+                    <TextBlock Text="Пароль" Margin="0,0,0,4"/>
+                    <PasswordBox x:Name="ItBridgePassword" Margin="0,0,0,12"/>
+                    <TextBlock Text="Учётные данные хранятся зашифрованными на этом компьютере. При проверке связи они не отправляются. Чтобы удалить их, очистите поля и сохраните настройки."
+                               Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                    <WrapPanel Margin="0,0,0,10">
+                        <Button Click="SaveItBridge_Click" Margin="0,0,8,6" ContentTemplate="{x:Null}"
+                                Background="{DynamicResource AccentBrush}" Foreground="{DynamicResource TextOnAccentBrush}">
+                            <TextBlock Text="Сохранить" Foreground="{DynamicResource TextOnAccentBrush}"/>
+                        </Button>
+                        <Button x:Name="ItBridgeCheck" Content="Проверить связь" Style="{StaticResource SecondaryButton}"
+                                Click="CheckItBridge_Click" Margin="0,0,0,6"/>
+                    </WrapPanel>
+                    <TextBlock x:Name="ItBridgeStatus" TextWrapping="Wrap" Margin="0,0,0,20"/>
+                    <TextBlock Text="Текущий источник общих данных" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                    <TextBlock x:Name="ItDiagnostics" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                    <Button x:Name="ItDiagnosticsRefresh" Content="Обновить диагностику" Style="{StaticResource SecondaryButton}"
+                            Click="RefreshItDiagnostics_Click" HorizontalAlignment="Left"/>
+                </StackPanel>
+
+                <!-- ═══════════════════════════ ОБЩИЕ ═══════════════════════════ -->
+                <!-- Пути к дискам, разрешение сканирования и интервал синхронизации переехали на
+                     страницу "Сетевые диски", доступную всем ролям (см. NetworkSyncView) — здесь
+                     остаётся только то, что реально требует прав администратора. -->
+                <StackPanel x:Name="GeneralTab">
+                    <TextBlock Text="Общие настройки" Style="{StaticResource TitleText}" Margin="0,0,0,8"/>
+                    <TextBlock Text="Перейти к разделу:" Style="{StaticResource MutedText}" Margin="0,0,0,6"/>
+                    <WrapPanel Margin="0,0,0,16">
+                        <Button Content="Запуск" Tag="GeneralLaunchCard" Click="GeneralSection_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,6,6"/>
+                        <Button x:Name="GeneralCacheButton" Content="Локальные копии" Tag="LocalCacheCard" Click="GeneralSection_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,6,6" Visibility="Collapsed"/>
+                        <Button x:Name="GeneralAccessButton" Content="Доступ" Tag="AdminRoleAndPasswordsSection" Click="GeneralSection_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,6,6" Visibility="Collapsed"/>
+                        <Button Content="Обновления" Tag="GeneralUpdateCard" Click="GeneralSection_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,6,6"/>
+                        <Button Content="Поиск и загрузка" Tag="GeneralSearchHeading" Click="GeneralSection_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,6,6"/>
+                        <Button Content="Обучение" Tag="GeneralTrainingCard" Click="GeneralSection_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,6,6"/>
+                        <Button x:Name="GeneralDesignButton" Content="Оформление" Click="GeneralDesign_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,6,6"/>
+                    </WrapPanel>
                     <!-- ─── Запуск и поведение ─── -->
-                    <Border Style="{StaticResource CardBorder}" Margin="0,0,0,16">
+                    <Border x:Name="GeneralLaunchCard" Style="{StaticResource CardBorder}" Margin="0,0,0,16">
                         <StackPanel>
                             <TextBlock Text="ЗАПУСК ПРИЛОЖЕНИЯ" Style="{StaticResource MutedText}" FontWeight="SemiBold" Margin="0,0,0,6"/>
                             <CheckBox x:Name="AutostartCheck" Content="Запускать автоматически при входе в Windows" Margin="0,0,0,8" Checked="Autostart_Changed" Unchecked="Autostart_Changed"/>
@@ -446,7 +437,7 @@
                          из того же источника, что и сравнение при проверке обновлений (AppUpdateService.
                          CurrentVersionText, 3-компонентный вид без сборочной ревизии) — гарантирует, что
                          здесь и в результатах проверки не разъедутся разные числа. -->
-                    <Border Style="{StaticResource CardBorder}" Margin="0,0,0,16">
+                    <Border x:Name="GeneralUpdateCard" Style="{StaticResource CardBorder}" Margin="0,0,0,16">
                         <StackPanel>
                             <TextBlock Text="ОБНОВЛЕНИЕ ПРИЛОЖЕНИЯ" Style="{StaticResource MutedText}" FontWeight="SemiBold" Margin="0,0,0,6"/>
                             <TextBlock x:Name="AppVersionText" Text="Текущая версия: —" FontWeight="SemiBold" Margin="0,0,0,6"/>
@@ -532,7 +523,7 @@
                          на локальную копию, что делать с распакованными архивами, куда грузить прошивку в
                          контроллер, подсказка по раскладке клавиатуры в поиске и статистика выборов версии.
                          Редко настраивается день в день — самая нижняя группа вкладки. -->
-                    <TextBlock Text="ПОИСК И ЗАГРУЗКА" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,10"/>
+                    <TextBlock x:Name="GeneralSearchHeading" Text="ПОИСК И ЗАГРУЗКА" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,10"/>
                     <Border Style="{StaticResource CardBorder}" Margin="0,0,0,16">
                         <StackPanel>
                             <TextBlock Text="ПОИСК" Style="{StaticResource MutedText}" FontWeight="SemiBold" Margin="0,0,0,6"/>
@@ -668,6 +659,15 @@
                             </StackPanel>
                         </StackPanel>
                     </Border>
+                    <Border x:Name="GeneralTrainingCard" Style="{StaticResource CardBorder}" Margin="0,0,0,16">
+                        <StackPanel>
+                            <TextBlock Text="ОБУЧЕНИЕ" Style="{StaticResource MutedText}" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                            <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,8"
+                                       Text="Короткий тур по разделам программы. Его можно пройти ещё раз в любой момент."/>
+                            <Button Content="Пройти обучение" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Click="RunOnboarding_Click"/>
+                        </StackPanel>
+                    </Border>
+
                 </StackPanel>
 
                 <!-- ═══════════════════════════ ИЕРАРХИЯ ═══════════════════════════ -->

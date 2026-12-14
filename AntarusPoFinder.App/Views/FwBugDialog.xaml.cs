@@ -15,10 +15,20 @@ public partial class FwBugDialog : Window
 {
     private string _severity = FwBugSeverity.Major;
 
-    public FwBugDialog(string fwLabel)
+    public FwBugDialog(string fwLabel, bool remoteHelp = false, bool canGrantAccess = false)
     {
         InitializeComponent();
         FwLabelText.Text = string.IsNullOrWhiteSpace(fwLabel) ? "не указана" : fwLabel;
+        if (remoteHelp)
+        {
+            Title = "Помощь программиста";
+            CreateTicketButton.Content = "Отправить запрос";
+            RemoteHelpPanel.Visibility = Visibility.Visible;
+            GrantRemoteCheck.Visibility = canGrantAccess ? Visibility.Visible : Visibility.Collapsed;
+            RemoteHelpHint.Text = canGrantAccess
+                ? "Доступ откроется только после отправки запроса и только если вы поставите галочку. Закрыть его можно в тикете."
+                : "Запрос будет создан как баг-тикет. Чтобы открыть доступ, переключитесь на роль наладчика и откройте свой тикет на этом компьютере.";
+        }
 
         foreach (var (id, label) in FwBugSeverity.All)
         {
@@ -41,6 +51,8 @@ public partial class FwBugDialog : Window
     public string Severity => _severity;
 
     public string TicketText => BodyInput.Text.Trim();
+    public bool GrantRemoteAccess => RemoteHelpPanel.Visibility == Visibility.Visible
+        && GrantRemoteCheck.Visibility == Visibility.Visible && GrantRemoteCheck.IsChecked == true;
 
     private void Create_Click(object sender, RoutedEventArgs e)
     {

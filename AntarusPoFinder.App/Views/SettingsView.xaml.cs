@@ -186,7 +186,7 @@ public partial class SettingsView : UserControl
         _host = host;
         _xamlTabButtons = TabBar.Children.OfType<Button>().Where(b => b != TabBtnMore).ToArray();
         _settingsMenuItems = CreateSettingsMenuItems();
-        TabBtnDesign.Visibility = AppIdentity.IsBeta ? Visibility.Visible : Visibility.Collapsed;
+        TabBtnDesign.Visibility = Visibility.Visible;
         _itSettings = new ItSettingsService(services.Cfg);
         Loaded += (_, _) =>
         {
@@ -244,6 +244,7 @@ public partial class SettingsView : UserControl
     private void SetUpLocalCacheBlock()
     {
         LocalCacheCard.Visibility = Visibility.Visible;
+        GeneralCacheButton.Visibility = Visibility.Visible;
 
         _fillingCleanupPolicy = true;
         CleanupModeCombo.Items.Clear();
@@ -401,21 +402,23 @@ public partial class SettingsView : UserControl
         ("РАБОТА", TabBtnHierarchy),
         ("", TabBtnFirmware),
         ("", TabBtnModeration),
+        ("", TabBtnReservations),
         ("", TabBtnTags),
         ("", TabBtnEmail),
         ("", TabBtnQuickApps),
         ("СЕРВИС", TabBtnTickets),
+        ("", TabBtnNetwork),
+        ("", TabBtnConnection),
         ("", TabBtnHosting),
+        ("", TabBtnConnections),
         // «Сеансы» — сервисное и доступно всем: свои сеансы человек смотрит сам, чужие видит и
         // завершает только администратор (AppSessions.Visible / TerminationRefusal). Поэтому не в
         // «АДМИНИСТРИРОВАНИИ»: иначе у наладчика висел бы заголовок ради одной строки.
         ("", TabBtnSessions),
         ("", TabBtnRemoteAccess),
         ("ОБОРУДОВАНИЕ", TabBtnLoader),
-        ("", TabBtnConnection),
         ("", TabBtnPrinting),
-        ("АДМИНИСТРИРОВАНИЕ", TabBtnReservations),
-        ("", TabBtnUsers),
+        ("АДМИНИСТРИРОВАНИЕ", TabBtnUsers),
         ("", TabBtnIt),
         ("", TabBtnCleanup),
     };
@@ -456,7 +459,7 @@ public partial class SettingsView : UserControl
         new SettingsMenuItem("Загрузка и печать", TabBtnLoader, LoaderTab, "Лоадер", "Icon.Download"),
         new SettingsMenuItem("Загрузка и печать", TabBtnPrinting, PrintingTab, "Печать", "Icon.Print"),
         new SettingsMenuItem("Данные и доступ", TabBtnNetwork, null, "Сетевые диски", "Icon.Drive"),
-        new SettingsMenuItem("Данные и доступ", TabBtnConnection, ConnectionTab, "Подключение приложения", "Icon.Link"),
+        new SettingsMenuItem("Данные и доступ", TabBtnConnection, ConnectionTab, "Вход и обмен данными", "Icon.Link"),
         new SettingsMenuItem("Данные и доступ", TabBtnHosting, HostingTab, "Хранилище", "Icon.Cloud"),
         new SettingsMenuItem("Данные и доступ", TabBtnUsers, UsersTab, "Пользователи", "Icon.Users"),
         new SettingsMenuItem("Данные и доступ", TabBtnConnections, ConnectionsTab, "Подключённые компьютеры", "Icon.Computers"),
@@ -497,7 +500,7 @@ public partial class SettingsView : UserControl
         var programmer = GroupedSettingsMenu && _services.Cfg.CurrentRole() == "programmer";
         TabBtnLoader.Visibility = programmer ? Visibility.Collapsed : Visibility.Visible;
         TabBtnPrinting.Visibility = programmer ? Visibility.Collapsed : Visibility.Visible;
-        TabBtnNetwork.Visibility = GroupedSettingsMenu ? Visibility.Visible : Visibility.Collapsed;
+        TabBtnNetwork.Visibility = Visibility.Visible;
     }
 
     private void EnsureSettingsTabVisible()
@@ -510,13 +513,12 @@ public partial class SettingsView : UserControl
 
     private void NetworkSettings_Click(object sender, RoutedEventArgs e)
     {
-        if (GroupedSettingsMenu) _host.Navigate("network");
+        _host.Navigate("network");
     }
 
     private void BuildSidebar()
     {
-        // Старую вертикальную раскладку оставляем буквально прежней, включая исторически
-        // отсутствующую в ней кнопку Connections. Новый список не исправляет стабильную ветку.
+        // Оба варианта меню используют одни кнопки и сохраняют ограничения ролей.
         var wasGrouped = _legacyMenuAppearance.Count > 0;
         var grouped = GroupedSettingsMenu;
         if (grouped && !wasGrouped) _legacyMenuScrollOffset = TabBarScroll.VerticalOffset;
@@ -735,10 +737,18 @@ public partial class SettingsView : UserControl
         Tab_Click(button, new RoutedEventArgs());
     }
 
+    private void GeneralSection_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string name } && FindName(name) is FrameworkElement target
+            && target.IsVisible)
+            target.BringIntoView();
+    }
+
+    private void GeneralDesign_Click(object sender, RoutedEventArgs e) => Tab_Click(TabBtnDesign, e);
+
     private void Tab_Click(object sender, RoutedEventArgs e)
     {
         if (GroupedSettingsMenu && sender is Button button && button.Visibility != Visibility.Visible) return;
-        if (sender == TabBtnDesign && !AppIdentity.IsBeta) return;
         if (sender == TabBtnIt && !ItSettingsService.CanAccess(_services.Cfg.CurrentRole()))
             return;
         if (sender != TabBtnIt) CancelItChecks();
@@ -759,7 +769,8 @@ public partial class SettingsView : UserControl
         else if (sender == TabBtnGeneral) GeneralTab.Visibility = Visibility.Visible;
         else if (sender == TabBtnDesign)
         {
-            DesignTab.Content ??= new DesignExperimentsView(_services.Cfg);
+            if (AppIdentity.IsBeta)
+                DesignExperimentsContent.Content ??= new DesignExperimentsView(_services.Cfg);
             DesignTab.Visibility = Visibility.Visible;
         }
         // Исполнения теперь живут ВНУТРИ «Иерархии» (бета 2.0), поэтому и перерисовываются вместе
@@ -808,8 +819,8 @@ public partial class SettingsView : UserControl
     /// Иерархия/Прошивки/Пользователи immediately, not just on the next fresh navigation.</summary>
     public void ApplyRoleVisibility()
     {
-        // Оформление личное: бета-вкладку видят все роли.
-        TabBtnDesign.Visibility = AppIdentity.IsBeta ? Visibility.Visible : Visibility.Collapsed;
+        // Оформление личное: вкладку видят все роли, бета-пробы внутри остаются только в бете.
+        TabBtnDesign.Visibility = Visibility.Visible;
         var role = _services.Cfg.CurrentRole();
         var isAdmin = Core.Services.AppSessions.IsAdmin(role);
 
@@ -827,6 +838,7 @@ public partial class SettingsView : UserControl
         }
 
         AdminRoleAndPasswordsSection.Visibility = isAdmin ? Visibility.Visible : Visibility.Collapsed;
+        GeneralAccessButton.Visibility = AdminRoleAndPasswordsSection.Visibility;
         var superAdminVisibility = Core.Services.AppSessions.IsSuperAdmin(role) ? Visibility.Visible : Visibility.Collapsed;
         SuperAdminPwdLabel.Visibility = superAdminVisibility;
         SuperAdminPwdInput.Visibility = superAdminVisibility;

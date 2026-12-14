@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -226,6 +226,7 @@ public partial class FirmwareCard : UserControl
     /// сообщить в ту же минуту, не сообщат вовсе. До этого про баги рассказывали словами мимо программы,
     /// и программист узнавал о них последним.</summary>
     public event EventHandler? FwBugRequested;
+    public event EventHandler? RemoteHelpRequested;
     public event EventHandler? CopyNameRequested;
 
     /// <summary>Кнопка «Теги» — короткий редактор ТОЛЬКО тегов (EditFwTagsDialog).</summary>
@@ -655,6 +656,10 @@ public partial class FirmwareCard : UserControl
             ActionsPanel.Children.Add(tagsBtn);
         }
 
+        var helpBtn = MakeActionButton("Удалённая помощь", (_, _) => RemoteHelpRequested?.Invoke(this, EventArgs.Empty));
+        helpBtn.ToolTip = "Создать запрос по этой прошивке; доступ к компьютеру открывается только с вашего согласия";
+        ActionsPanel.Children.Add(helpBtn);
+
         // ── Меню «Ещё»: всё остальное, по разделам ────────────────────────
         AddMenuHeader("Файлы версии");
         AddMenuItem("Открыть папку с файлами", () => OpenFolderRequested?.Invoke(this, EventArgs.Empty));
@@ -676,7 +681,7 @@ public partial class FirmwareCard : UserControl
             if (flags.HasPsl && openExt != ".psl")
                 AddMenuItem("Открыть проект (PSL)", () => OpenPslRequested?.Invoke(this, EventArgs.Empty),
                     "Исходный проект SMLogix — открывают, когда нужно править");
-            if (flags.HasLfs && openExt != ".lfs")
+            if (flags.HasLfs && openExt != ".lfs" && !(_compact && flags.SupportsLoader))
                 AddMenuItem("Открыть прошивку (LFS)", () => OpenLfsRequested?.Invoke(this, EventArgs.Empty),
                     "Скомпилированный файл, который заливается в контроллер");
         }
@@ -1130,14 +1135,18 @@ public partial class FirmwareCard : UserControl
             if (actions.ShowLoad)
             {
                 var ext = flags.PlcOpenExtension;
-                AddMenuItem(ext == ".psl" ? "Открыть проект (PSL)"
-                        : ext is null ? "Открыть прошивку ПЛК" : $"Открыть прошивку ПЛК ({ext})",
-                    () => OpenPlcRequested?.Invoke(this, EventArgs.Empty),
-                    "Открыть проект/файл для просмотра, без заливки в контроллер", ConnectionPanel);
+                if (ext != ".lfs")
+                    AddMenuItem(ext == ".psl" ? "Открыть проект (PSL)"
+                            : ext is null ? "Открыть прошивку ПЛК" : $"Открыть прошивку ПЛК ({ext})",
+                        () => OpenPlcRequested?.Invoke(this, EventArgs.Empty),
+                        "Открыть проект/файл для просмотра, без заливки в контроллер", ConnectionPanel);
                 if (flags.IsSegnetics && flags.HasPsl && ext != ".psl")
                     AddMenuItem("Открыть проект (PSL)", () => OpenPslRequested?.Invoke(this, EventArgs.Empty),
                         "Исходный проект SMLogix", ConnectionPanel);
             }
+            if (flags.IsSegnetics && flags.HasLfs)
+                AddMenuItem("Открыть прошивку (LFS)", () => OpenLfsRequested?.Invoke(this, EventArgs.Empty),
+                    "Скомпилированный файл, без загрузки в контроллер", ConnectionPanel);
             AddMenuHeader("Подключение", ConnectionPanel);
         }
         foreach (var (value, caption) in ConnectionModeOptions)

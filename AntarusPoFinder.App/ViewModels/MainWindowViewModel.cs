@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Threading.Tasks;
 using System.Windows;
@@ -584,9 +584,13 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
     private void RefreshTicketsBadge(bool notify)
     {
         var item = NavItems.FirstOrDefault(n => n.PageId == "tickets");
-        if (item is null) return;
         try
         {
+            // «Тикеты» теперь находятся в настройках и могут отсутствовать в NavItems.
+            // Счётчик багов прошивок живёт отдельно и обязан обновляться без этого пункта.
+            RefreshFwBugsBadge();
+            RecomputeSectionBadges();
+            if (item is null) return;
             var lastSeen = _services.Cfg.TicketsLastSeenAt();
             var me = _services.CurrentUserName;
             // Кто что видит, спрашиваем у ЕДИНСТВЕННОГО правила — TicketVisibility.CanSee, того же,
@@ -596,7 +600,6 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             var unseen = TicketBoard.UnseenCount(_services.Db.GetTickets(), CurrentRole, me, lastSeen, HasFwBugsPage);
 
             item.BadgeCount = unseen;
-            RefreshFwBugsBadge();
             RecomputeSectionBadges();
 
             if (notify && _lastUnseenTickets.HasValue && unseen > _lastUnseenTickets.Value && unseen > 0)

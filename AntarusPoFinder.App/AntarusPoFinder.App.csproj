@@ -27,57 +27,57 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <!-- NotifyIcon (system tray icon — see MainWindow "Системный трей") is WinForms-only; WPF and
+    <!-- NotifyIcon (system tray icon вЂ” see MainWindow "РЎРёСЃС‚РµРјРЅС‹Р№ С‚СЂРµР№") is WinForms-only; WPF and
          WinForms coexist fine in the same net8.0-windows project. -->
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationIcon>Assets\icon.ico</ApplicationIcon>
-    <!-- Свой манифест вместо стандартного из apphost: нужен ТОЛЬКО ради режима DPI (см. сам файл).
-         Без него процесс оказывался System-DPI-aware, и на экране с другим масштабом Windows
-         растягивала уже нарисованное окно — «мыльные окна». -->
+    <!-- РЎРІРѕР№ РјР°РЅРёС„РµСЃС‚ РІРјРµСЃС‚Рѕ СЃС‚Р°РЅРґР°СЂС‚РЅРѕРіРѕ РёР· apphost: РЅСѓР¶РµРЅ РўРћР›Р¬РљРћ СЂР°РґРё СЂРµР¶РёРјР° DPI (СЃРј. СЃР°Рј С„Р°Р№Р»).
+         Р‘РµР· РЅРµРіРѕ РїСЂРѕС†РµСЃСЃ РѕРєР°Р·С‹РІР°Р»СЃСЏ System-DPI-aware, Рё РЅР° СЌРєСЂР°РЅРµ СЃ РґСЂСѓРіРёРј РјР°СЃС€С‚Р°Р±РѕРј Windows
+         СЂР°СЃС‚СЏРіРёРІР°Р»Р° СѓР¶Рµ РЅР°СЂРёСЃРѕРІР°РЅРЅРѕРµ РѕРєРЅРѕ вЂ” В«РјС‹Р»СЊРЅС‹Рµ РѕРєРЅР°В». -->
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <!-- WFAC010 — совет анализатора WinForms: «убери DPI из манифеста, задай ApplicationHighDpiMode».
-         Здесь он неуместен. Это WPF-приложение; WinForms подключён ради одного значка в трее, и
-         ApplicationConfiguration.Initialize(), через который только и применяется
-         ApplicationHighDpiMode, у нас не вызывается ВООБЩЕ. Настройка ушла бы в runtimeconfig.json
-         и не сделала бы ничего, а манифест работает всегда и до запуска кода. -->
+    <!-- WFAC010 вЂ” СЃРѕРІРµС‚ Р°РЅР°Р»РёР·Р°С‚РѕСЂР° WinForms: В«СѓР±РµСЂРё DPI РёР· РјР°РЅРёС„РµСЃС‚Р°, Р·Р°РґР°Р№ ApplicationHighDpiModeВ».
+         Р—РґРµСЃСЊ РѕРЅ РЅРµСѓРјРµСЃС‚РµРЅ. Р­С‚Рѕ WPF-РїСЂРёР»РѕР¶РµРЅРёРµ; WinForms РїРѕРґРєР»СЋС‡С‘РЅ СЂР°РґРё РѕРґРЅРѕРіРѕ Р·РЅР°С‡РєР° РІ С‚СЂРµРµ, Рё
+         ApplicationConfiguration.Initialize(), С‡РµСЂРµР· РєРѕС‚РѕСЂС‹Р№ С‚РѕР»СЊРєРѕ Рё РїСЂРёРјРµРЅСЏРµС‚СЃСЏ
+         ApplicationHighDpiMode, Сѓ РЅР°СЃ РЅРµ РІС‹Р·С‹РІР°РµС‚СЃСЏ Р’РћРћР‘Р©Р•. РќР°СЃС‚СЂРѕР№РєР° СѓС€Р»Р° Р±С‹ РІ runtimeconfig.json
+         Рё РЅРµ СЃРґРµР»Р°Р»Р° Р±С‹ РЅРёС‡РµРіРѕ, Р° РјР°РЅРёС„РµСЃС‚ СЂР°Р±РѕС‚Р°РµС‚ РІСЃРµРіРґР° Рё РґРѕ Р·Р°РїСѓСЃРєР° РєРѕРґР°. -->
     <NoWarn>$(NoWarn);WFAC010</NoWarn>
-    <!-- Bump on every release published to the update share — drives Настройки → Общие → Обновление приложения.
-         2.2.0.0 — это выпущенная в рабочий канал переделка 2.x: ветка 1.75.x закончилась на
-         1.75.13.0. Сравнение версий в AppUpdateService — System.Version, то есть 2.2.0.0 > 1.75.13.0
-         по старшему числу, и обновление доезжает на машины с 1.75.x само. -->
+    <!-- Bump on every release published to the update share вЂ” drives РќР°СЃС‚СЂРѕР№РєРё в†’ РћР±С‰РёРµ в†’ РћР±РЅРѕРІР»РµРЅРёРµ РїСЂРёР»РѕР¶РµРЅРёСЏ.
+         2.2.0.0 вЂ” СЌС‚Рѕ РІС‹РїСѓС‰РµРЅРЅР°СЏ РІ СЂР°Р±РѕС‡РёР№ РєР°РЅР°Р» РїРµСЂРµРґРµР»РєР° 2.x: РІРµС‚РєР° 1.75.x Р·Р°РєРѕРЅС‡РёР»Р°СЃСЊ РЅР°
+         1.75.13.0. РЎСЂР°РІРЅРµРЅРёРµ РІРµСЂСЃРёР№ РІ AppUpdateService вЂ” System.Version, С‚Рѕ РµСЃС‚СЊ 2.2.0.0 > 1.75.13.0
+         РїРѕ СЃС‚Р°СЂС€РµРјСѓ С‡РёСЃР»Сѓ, Рё РѕР±РЅРѕРІР»РµРЅРёРµ РґРѕРµР·Р¶Р°РµС‚ РЅР° РјР°С€РёРЅС‹ СЃ 1.75.x СЃР°РјРѕ. -->
     <Version>2.3.0.0</Version>
   </PropertyGroup>
 
-  <!-- БЕТА — ОТДЕЛЬНОЕ ПРИЛОЖЕНИЕ, А НЕ РЕЖИМ.
-       Собирается как `dotnet publish -c Beta`, ставится рядом со стабильным, со своей папкой,
-       своим ярлыком и своим профилем в %LocalAppData% (Core/Domain/AppIdentity). Смысл ровно в
-       этом: «если там что-то не то, то работники смогли бы пользоваться предыдущей версией без
-       необходимости переустановки».
-       Константа компиляции, а не настройка: настройка уехала бы на чужую машину с общим конфигом,
-       и рабочая программа начала бы считать себя бетой. -->
+  <!-- Р‘Р•РўРђ вЂ” РћРўР”Р•Р›Р¬РќРћР• РџР РР›РћР–Р•РќРР•, Рђ РќР• Р Р•Р–РРњ.
+       РЎРѕР±РёСЂР°РµС‚СЃСЏ РєР°Рє `dotnet publish -c Beta`, СЃС‚Р°РІРёС‚СЃСЏ СЂСЏРґРѕРј СЃРѕ СЃС‚Р°Р±РёР»СЊРЅС‹Рј, СЃРѕ СЃРІРѕРµР№ РїР°РїРєРѕР№,
+       СЃРІРѕРёРј СЏСЂР»С‹РєРѕРј Рё СЃРІРѕРёРј РїСЂРѕС„РёР»РµРј РІ %LocalAppData% (Core/Domain/AppIdentity). РЎРјС‹СЃР» СЂРѕРІРЅРѕ РІ
+       СЌС‚РѕРј: В«РµСЃР»Рё С‚Р°Рј С‡С‚Рѕ-С‚Рѕ РЅРµ С‚Рѕ, С‚Рѕ СЂР°Р±РѕС‚РЅРёРєРё СЃРјРѕРіР»Рё Р±С‹ РїРѕР»СЊР·РѕРІР°С‚СЊСЃСЏ РїСЂРµРґС‹РґСѓС‰РµР№ РІРµСЂСЃРёРµР№ Р±РµР·
+       РЅРµРѕР±С…РѕРґРёРјРѕСЃС‚Рё РїРµСЂРµСѓСЃС‚Р°РЅРѕРІРєРёВ».
+       РљРѕРЅСЃС‚Р°РЅС‚Р° РєРѕРјРїРёР»СЏС†РёРё, Р° РЅРµ РЅР°СЃС‚СЂРѕР№РєР°: РЅР°СЃС‚СЂРѕР№РєР° СѓРµС…Р°Р»Р° Р±С‹ РЅР° С‡СѓР¶СѓСЋ РјР°С€РёРЅСѓ СЃ РѕР±С‰РёРј РєРѕРЅС„РёРіРѕРј,
+       Рё СЂР°Р±РѕС‡Р°СЏ РїСЂРѕРіСЂР°РјРјР° РЅР°С‡Р°Р»Р° Р±С‹ СЃС‡РёС‚Р°С‚СЊ СЃРµР±СЏ Р±РµС‚РѕР№. -->
   <PropertyGroup Condition="'$(Configuration)' == 'Beta'">
     <DefineConstants>$(DefineConstants);BETA</DefineConstants>
-    <!-- Бета всегда ВПЕРЕДИ рабочей версии: накопленное в 2.2.0.0 выпущено, новая работа копится
-         здесь. Лента у неё своя (теги beta-v…, ассет AntarusPoFinderBeta-*.exe), поэтому больший
-         номер на рабочие машины не уедет — см. AppIdentity и AppUpdateService. -->
-    <Version>3.1.0.0</Version>
-    <!-- ⚠️ AssemblyName НЕ меняем. Разметка ссылается на ресурсы pack-URI с именем сборки
-         («/AntarusPoFinder.App;component/Themes/…» в ThemeManager, значки окон в диалогах), и
-         переименование сборки ломает их загрузку: бета падала при построении главного окна с
-         FileNotFoundException на собственной сборке. Отличают бету имя продукта, папка установки,
-         ярлык, UpgradeCode и профиль — всё это задаётся установщиком (installer/build.ps1), а имя
-         файла exe переименовывается при сборке. Внутреннее имя сборки для этого не нужно вовсе. -->
+    <!-- Р‘РµС‚Р° РІСЃРµРіРґР° Р’РџР•Р Р•Р”Р СЂР°Р±РѕС‡РµР№ РІРµСЂСЃРёРё: РЅР°РєРѕРїР»РµРЅРЅРѕРµ РІ 2.2.0.0 РІС‹РїСѓС‰РµРЅРѕ, РЅРѕРІР°СЏ СЂР°Р±РѕС‚Р° РєРѕРїРёС‚СЃСЏ
+         Р·РґРµСЃСЊ. Р›РµРЅС‚Р° Сѓ РЅРµС‘ СЃРІРѕСЏ (С‚РµРіРё beta-vвЂ¦, Р°СЃСЃРµС‚ AntarusPoFinderBeta-*.exe), РїРѕСЌС‚РѕРјСѓ Р±РѕР»СЊС€РёР№
+         РЅРѕРјРµСЂ РЅР° СЂР°Р±РѕС‡РёРµ РјР°С€РёРЅС‹ РЅРµ СѓРµРґРµС‚ вЂ” СЃРј. AppIdentity Рё AppUpdateService. -->
+    <Version>3.1.1.0</Version>
+    <!-- вљ пёЏ AssemblyName РќР• РјРµРЅСЏРµРј. Р Р°Р·РјРµС‚РєР° СЃСЃС‹Р»Р°РµС‚СЃСЏ РЅР° СЂРµСЃСѓСЂСЃС‹ pack-URI СЃ РёРјРµРЅРµРј СЃР±РѕСЂРєРё
+         (В«/AntarusPoFinder.App;component/Themes/вЂ¦В» РІ ThemeManager, Р·РЅР°С‡РєРё РѕРєРѕРЅ РІ РґРёР°Р»РѕРіР°С…), Рё
+         РїРµСЂРµРёРјРµРЅРѕРІР°РЅРёРµ СЃР±РѕСЂРєРё Р»РѕРјР°РµС‚ РёС… Р·Р°РіСЂСѓР·РєСѓ: Р±РµС‚Р° РїР°РґР°Р»Р° РїСЂРё РїРѕСЃС‚СЂРѕРµРЅРёРё РіР»Р°РІРЅРѕРіРѕ РѕРєРЅР° СЃ
+         FileNotFoundException РЅР° СЃРѕР±СЃС‚РІРµРЅРЅРѕР№ СЃР±РѕСЂРєРµ. РћС‚Р»РёС‡Р°СЋС‚ Р±РµС‚Сѓ РёРјСЏ РїСЂРѕРґСѓРєС‚Р°, РїР°РїРєР° СѓСЃС‚Р°РЅРѕРІРєРё,
+         СЏСЂР»С‹Рє, UpgradeCode Рё РїСЂРѕС„РёР»СЊ вЂ” РІСЃС‘ СЌС‚Рѕ Р·Р°РґР°С‘С‚СЃСЏ СѓСЃС‚Р°РЅРѕРІС‰РёРєРѕРј (installer/build.ps1), Р° РёРјСЏ
+         С„Р°Р№Р»Р° exe РїРµСЂРµРёРјРµРЅРѕРІС‹РІР°РµС‚СЃСЏ РїСЂРё СЃР±РѕСЂРєРµ. Р’РЅСѓС‚СЂРµРЅРЅРµРµ РёРјСЏ СЃР±РѕСЂРєРё РґР»СЏ СЌС‚РѕРіРѕ РЅРµ РЅСѓР¶РЅРѕ РІРѕРІСЃРµ. -->
   </PropertyGroup>
 
   <ItemGroup>
     <!-- UseWindowsForms=true (above) auto-adds implicit "global using"s for System.Windows.Forms AND
          System.Drawing alongside WPF's own implicit "global using System.Windows;" (ImplicitUsings=
-         enable) — a lot of WinForms/GDI+ type names collide with WPF ones (Application, Button,
+         enable) вЂ” a lot of WinForms/GDI+ type names collide with WPF ones (Application, Button,
          TextBox, CheckBox, UserControl, KeyEventArgs, DragEventArgs, Brush(es), Point...), which
          broke compilation in every WPF view file with CS0104 ambiguous-reference errors, even ones
          that never mention WinForms/GDI+. Only MainWindow.xaml.cs actually needs System.Windows.Forms
          (for the NotifyIcon tray icon), and it already fully-qualifies every type it uses from there
-         — so neither global using is needed anywhere and both are removed here. Existing
+         вЂ” so neither global using is needed anywhere and both are removed here. Existing
          System.Drawing.* usages elsewhere (WiaScanner etc.) already have their own explicit
          "using System.Drawing;" in-file, unaffected by removing the *global* one. -->
     <Using Remove="System.Windows.Forms" />
@@ -85,4 +85,5 @@
   </ItemGroup>
 
 </Project>
+
 
