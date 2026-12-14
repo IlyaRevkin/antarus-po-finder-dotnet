@@ -150,25 +150,35 @@ public static class FirmwareSandboxDatabaseBuilder
             // версия может быть скрыта из выдачи из-за непроверенной версии той же линии.
             // Показываем её отдельно только для обзора, не выдавая за текущую.
             cmd.Parameters.Clear();
-            cmd.CommandText = @"SELECT count(*) FROM fw_versions fv
-                WHERE fv.id=$id AND fv.status='active' AND fv.archived=0 AND EXISTS (
+            cmd.CommandText = @"SELECT CASE WHEN EXISTS (
+                    SELECT 1 FROM fw_versions d
+                    WHERE d.subtype_id=fv.subtype_id AND d.controller_id=fv.controller_id AND d.hw_version=fv.hw_version
+                      AND IFNULL(d.execution,'')=IFNULL(fv.execution,'') AND IFNULL(d.config_name,'')=IFNULL(fv.config_name,'') AND d.is_opc=fv.is_opc
+                      AND IFNULL(d.request_num,'')=IFNULL(fv.request_num,'') AND IFNULL(d.cabinet_sn,'')=IFNULL(fv.cabinet_sn,'')
+                      AND d.archived=0 AND d.status='disabled' AND IFNULL(d.deleted_at,'')='' AND d.manual_current=1
+                ) THEN 2 WHEN EXISTS (
                     SELECT 1 FROM sandbox_suppressed_lines u
                     WHERE u.subtype_id=fv.subtype_id AND u.controller_id=fv.controller_id AND u.hw_version=fv.hw_version
                       AND u.sw_version>=fv.sw_version AND u.is_opc=fv.is_opc
                       AND u.request_num=IFNULL(fv.request_num,'') COLLATE NOCASE
                       AND u.cabinet_sn=IFNULL(fv.cabinet_sn,'') COLLATE NOCASE
                       AND (u.execution IS NULL OR u.execution=IFNULL(fv.execution,'') COLLATE NOCASE)
-                      AND (u.config_name IS NULL OR u.config_name=IFNULL(fv.config_name,'') COLLATE NOCASE))";
+                      AND (u.config_name IS NULL OR u.config_name=IFNULL(fv.config_name,'') COLLATE NOCASE)
+                ) THEN 1 ELSE 0 END FROM fw_versions fv
+                WHERE fv.id=$id AND fv.status='active' AND fv.archived=0";
             cmd.Parameters.AddWithValue("$id", 0);
             foreach (var item in candidatesToCheck)
             {
                 cmd.Parameters["$id"].Value = item.Id;
-                if (Convert.ToInt32(cmd.ExecuteScalar()) == 0) continue;
+                var reason = Convert.ToInt32(cmd.ExecuteScalar());
+                if (reason == 0) continue;
                 var c = item.Candidate;
                 suppressedForDisplay.Add(new FirmwareSandboxUnverified(c.Target.GroupName, c.Target.SubtypeName,
                     c.Target.ControllerName, c.Version.Raw, c.VersionDir, c.Filename,
                     c.Changelog?.Description ?? "", string.Join(" ", c.Changelog?.Tags ?? new()), c.IsOpc,
-                    "Файл сопоставлен, но текущая версия линии не определена из-за другой непроверенной версии.") { DisplayOnly = true });
+                    reason == 2 ? "Выключенная версия выбрана текущей; этот вариант показан только для обзора."
+                        : "Файл сопоставлен, но текущая версия линии не определена из-за другой непроверенной версии.")
+                    { DisplayOnly = true, DisabledCurrent = reason == 2 });
             }
         }
         var parameters = FirmwareSandboxParamImport.Import(destination, root);

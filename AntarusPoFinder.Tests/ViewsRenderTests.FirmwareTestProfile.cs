@@ -16,8 +16,10 @@ namespace AntarusPoFinder.Tests;
 
 public partial class ViewsRenderTests
 {
-    [Fact]
-    public void SuppressedVerifiedVersionIsVisibleWithoutActions()
+    [Theory]
+    [InlineData(false, "Текущая версия не определена")]
+    [InlineData(true, "Выключенная версия выбрана текущей")]
+    public void SuppressedVerifiedVersionIsVisibleWithoutActions(bool disabledCurrent, string expected)
     {
         Ui.Run(() =>
         {
@@ -26,14 +28,14 @@ public partial class ViewsRenderTests
             var cfg = new ConfigService(db);
             var view = new SearchView(new AppServices(db, cfg, new HierarchyService(db)), new SilentHost());
             var rows = new[] { new FirmwareSandboxUnverified("НГР", "КНС", "SMH4", "2.1.0004.0002",
-                @"C:\test\ПО\folder", "fw.psl", "", "", false, "Текущая версия не определена") { DisplayOnly = true } };
+                @"C:\test\ПО\folder", "fw.psl", "", "", false, expected) { DisplayOnly = true, DisabledCurrent = disabledCurrent } };
             typeof(SearchView).GetMethod("AddSandboxUnverifiedCards", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(view, new object[] { rows });
             var results = (Panel)view.FindName("ResultsPanel");
             var group = Assert.IsType<Expander>(Assert.Single(results.Children.OfType<Border>()).Child);
             var version = Assert.Single(Assert.IsType<StackPanel>(group.Content).Children.OfType<Grid>());
             var summary = Assert.Single(version.Children.OfType<StackPanel>());
-            Assert.Contains(summary.Children.OfType<TextBlock>(), x => x.Text.Contains("Текущая версия не определена"));
+            Assert.Contains(summary.Children.OfType<TextBlock>(), x => x.Text.Contains(expected));
             Assert.Empty(version.Children.OfType<Button>());
             Assert.Single(version.Children.OfType<StackPanel>()); // нет второй панели с действиями
         });

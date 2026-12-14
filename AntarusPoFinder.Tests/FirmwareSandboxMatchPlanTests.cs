@@ -243,6 +243,7 @@ public class FirmwareSandboxMatchPlanTests
         File.WriteAllText(Path.Combine(Folder(disabled), "fw.psl"), "disabled");
         try
         {
+            var disabledId = 0;
             foreach (var (version, sw, status, path) in new[] {
                 (known, 2, FwStatus.Active, source), (disabled, 1, FwStatus.Disabled, disabledSource) })
             {
@@ -251,6 +252,7 @@ public class FirmwareSandboxMatchPlanTests
                     HwVersion = mod.HwVersion, SwVersion = sw, VersionRaw = version,
                     Filename = "fw.psl", DiskPath = path, Status = status });
                 if (status == FwStatus.Active) db.MarkFwVersionReleased(id);
+                else disabledId = id;
             }
             var profile = Path.Combine(root, "profile");
             FirmwareSandboxDatabaseBuilder.Create(temp.Path, profile, po);
@@ -263,6 +265,28 @@ public class FirmwareSandboxMatchPlanTests
             Assert.DoesNotContain(visible, x => x.Version == disabled);
             Assert.DoesNotContain(InstructionUnverifiedSource.Parse(System.Text.Json.JsonSerializer.Serialize(visible)),
                 x => x.VersionRaw == known);
+
+            // Выключенная старая версия явно выбрана текущей: активная новая не должна
+            // исчезать из обзора, хотя обычная выдача верно скрывает её как нетекущую.
+            File.Delete(Path.Combine(Folder(unknown), "fw.psl"));
+            Directory.Delete(Folder(unknown));
+            using (var raw = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = temp.Path, Pooling = false }.ToString()))
+            {
+                raw.Open(); using var cmd = raw.CreateCommand();
+                cmd.CommandText = "UPDATE fw_versions SET manual_current=1 WHERE id=$id";
+                cmd.Parameters.AddWithValue("$id", disabledId); cmd.ExecuteNonQuery();
+            }
+            var profileWithDisabledCurrent = Path.Combine(root, "profile-disabled-current");
+            FirmwareSandboxDatabaseBuilder.Create(temp.Path, profileWithDisabledCurrent, po);
+            var disabledCurrentItems = System.Text.Json.JsonSerializer.Deserialize<FirmwareSandboxUnverified[]>(
+                File.ReadAllText(Path.Combine(profileWithDisabledCurrent, "sandbox-unverified.json")))!;
+            var activePreview = Assert.Single(disabledCurrentItems);
+            Assert.Equal(known, activePreview.Version);
+            Assert.True(activePreview.DisplayOnly);
+            Assert.True(activePreview.DisabledCurrent);
+            Assert.Contains("выключенная версия выбрана текущей", activePreview.Reason, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(disabledCurrentItems, x => x.Version == disabled);
+            Assert.Empty(InstructionUnverifiedSource.Parse(System.Text.Json.JsonSerializer.Serialize(disabledCurrentItems)));
         }
         finally
         {

@@ -11,6 +11,9 @@ public sealed record FirmwareSandboxUnverified(string Group, string Subtype, str
     /// <summary>Подтверждённая запись скрыта из обычного поиска из-за другой непроверенной
     /// версии той же линии. Её можно показать только для обзора, без действий.</summary>
     public bool DisplayOnly { get; init; }
+    /// <summary>Активный вариант скрыт, потому что в этой линии вручную выбрана текущей
+    /// выключенная версия; показывается только как предупреждение, без действий.</summary>
+    public bool DisabledCurrent { get; init; }
     public static IReadOnlyList<FirmwareSandboxUnverified> Search(IEnumerable<FirmwareSandboxUnverified> entries, string query,
         bool exact = false, bool hasFilters = false)
     {
