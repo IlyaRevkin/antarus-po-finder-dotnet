@@ -16,6 +16,33 @@ namespace AntarusPoFinder.Tests;
 public partial class ViewsRenderTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FirmwareCard_FirstPixelNeverShowsLoaderActions(bool compact)
+    {
+        Ui.Run(() =>
+        {
+            using var file = new TempDb();
+            using var db = new Database(file.Path);
+            var cfg = new ConfigService(db);
+            cfg.SetDesignExperimentEnabled(DesignExperiments.FirmwareCard.CompactLayout, compact);
+            var card = ThemedFirmwareCard(cfg, "Light");
+            card.Configure(FirmwareRenderResult("Pixel"), new FirmwareCardFlags
+            {
+                SupportsLoader = true, HasLfs = true, HasPsl = true, HasPlcFile = true,
+                PlcOpenExtension = ".psl"
+            });
+            RenderFirmwareCard(card, 520);
+            var buttons = FirmwareActionButtons(card);
+            Assert.DoesNotContain(buttons, b => Equals(b.Content, "Загрузить в ПЛК") ||
+                Equals(b.Content, "Проверить связь с ПЛК") || Equals(b.Content, "ПЛК ▾") || Equals(b.Content, "▾"));
+            Assert.Contains(buttons, b => Equals(b.Content, "Открыть проект (PSL)"));
+            Assert.DoesNotContain(buttons, b => Equals(b.Content, "Удалённая помощь"));
+            Assert.Equal(Visibility.Visible, card.BugIcon.Visibility);
+        });
+    }
+
+    [Theory]
     [InlineData("Light", false)]
     [InlineData("Light", true)]
     [InlineData("Dark", false)]
@@ -141,7 +168,6 @@ public partial class ViewsRenderTests
             card.OpenPlcRequested += (_, _) => events.Add("open");
             card.OpenPslRequested += (_, _) => events.Add("psl");
             card.OpenLfsRequested += (_, _) => events.Add("lfs");
-            card.RemoteHelpRequested += (_, _) => events.Add("help");
             card.PlcLinkCheckRequested += (_, _) => events.Add("check");
             card.OpenHmiRequested += (_, _) => events.Add("hmi");
             card.ParamsRequested += (_, _) => events.Add("params");
@@ -155,8 +181,7 @@ public partial class ViewsRenderTests
             ClickFirmwareButton(compact ? FirmwareMenuButtons(card).Single(b => Equals(b.Content, "Изменить теги…")) : buttons.Single(b => Equals(b.Content, "Теги")));
             ClickFirmwareButton(FirmwareMenuButtons(card).Single(b => Equals(b.Content, "Модерация прошивки")));
             ClickFirmwareButton(card.CopyButton);
-            ClickFirmwareButton(buttons.Single(b => Equals(b.Content, "Удалённая помощь")));
-            Assert.Single(events, e => e == "help");
+            Assert.DoesNotContain(buttons, b => Equals(b.Content, "Удалённая помощь"));
             Assert.Equal(decision.ShowLoad ? 1 : 0, events.Count(e => e == "load"));
             Assert.Equal(decision.ShowOpen ? 1 : 0, events.Count(e => e == "open"));
             foreach (var command in new[] { "hmi", "params", "qr", "tags", "moderation", "copy" })

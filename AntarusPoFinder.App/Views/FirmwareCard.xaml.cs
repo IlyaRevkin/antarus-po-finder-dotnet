@@ -226,7 +226,6 @@ public partial class FirmwareCard : UserControl
     /// сообщить в ту же минуту, не сообщат вовсе. До этого про баги рассказывали словами мимо программы,
     /// и программист узнавал о них последним.</summary>
     public event EventHandler? FwBugRequested;
-    public event EventHandler? RemoteHelpRequested;
     public event EventHandler? CopyNameRequested;
 
     /// <summary>Кнопка «Теги» — короткий редактор ТОЛЬКО тегов (EditFwTagsDialog).</summary>
@@ -390,6 +389,11 @@ public partial class FirmwareCard : UserControl
     public void Configure(HierarchyResult result, FirmwareCardFlags flags)
     {
         Result = result;
+        // Pixel первого поколения не поддерживает встроенный Loader, даже если пришёл старый флаг.
+        var controller = result.Controller?.Trim();
+        if (!string.IsNullOrEmpty(controller) && controller.StartsWith("PIXEL", StringComparison.OrdinalIgnoreCase)
+            && !AntarusPoFinder.Core.Loader.ControllerLoadMethod.SupportsLoader(controller))
+            flags = flags with { SupportsLoader = false };
         var wasCompact = _compact;
         _compact = _config?.UseDesignExperiment(DesignExperiments.FirmwareCard.CompactLayout) == true;
         // Фоновый обход может вернуть старые flags уже после выбора USB/Ethernet человеком.
@@ -654,10 +658,6 @@ public partial class FirmwareCard : UserControl
             tagsBtn.ToolTip = "Короткий редактор тегов этой прошивки: добавить, убрать, выбрать из уже заведённых";
             ActionsPanel.Children.Add(tagsBtn);
         }
-
-        var helpBtn = MakeActionButton("Удалённая помощь", (_, _) => RemoteHelpRequested?.Invoke(this, EventArgs.Empty));
-        helpBtn.ToolTip = "Создать запрос по этой прошивке; доступ к компьютеру открывается только с вашего согласия";
-        ActionsPanel.Children.Add(helpBtn);
 
         // ── Меню «Ещё»: всё остальное, по разделам ────────────────────────
         AddMenuHeader("Файлы версии");

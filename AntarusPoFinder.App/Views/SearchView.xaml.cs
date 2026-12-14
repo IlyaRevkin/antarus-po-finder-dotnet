@@ -998,7 +998,6 @@ public partial class SearchView : UserControl
             card.ExecutionBuildRequested += (s, _) => PlaceExecutionBuild((FirmwareCard)s!);
             card.ReplaceFirmwareRequested += (s, e) => { _ = ReplaceFirmwareFileAsync((FirmwareCard)s!); };
             card.FwBugRequested += (s, e) => { _ = ReportFwBugAsync(((FirmwareCard)s!).Result, false); };
-            card.RemoteHelpRequested += (s, e) => { _ = ReportFwBugAsync(((FirmwareCard)s!).Result, true); };
             ResultsPanel.Children.Add(card);
 
             return (card, result, flags);

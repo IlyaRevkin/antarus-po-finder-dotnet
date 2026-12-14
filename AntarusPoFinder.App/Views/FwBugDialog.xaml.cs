@@ -19,15 +19,15 @@ public partial class FwBugDialog : Window
     {
         InitializeComponent();
         FwLabelText.Text = string.IsNullOrWhiteSpace(fwLabel) ? "не указана" : fwLabel;
+        RemoteHelpPanel.Visibility = Visibility.Visible;
+        GrantRemoteCheck.Visibility = canGrantAccess ? Visibility.Visible : Visibility.Collapsed;
+        RemoteHelpHint.Text = canGrantAccess
+            ? "При отправке с галочкой RustDesk откроет временный доступ на 30 минут. Закрыть его можно в этом тикете."
+            : "Доступ к этому компьютеру может открыть наладчик, создавший тикет, в окне тикета.";
         if (remoteHelp)
         {
             Title = "Помощь программиста";
             CreateTicketButton.Content = "Отправить запрос";
-            RemoteHelpPanel.Visibility = Visibility.Visible;
-            GrantRemoteCheck.Visibility = canGrantAccess ? Visibility.Visible : Visibility.Collapsed;
-            RemoteHelpHint.Text = canGrantAccess
-                ? "Доступ откроется только после отправки запроса и только если вы поставите галочку. Закрыть его можно в тикете."
-                : "Запрос будет создан как баг-тикет. Чтобы открыть доступ, переключитесь на роль наладчика и откройте свой тикет на этом компьютере.";
         }
 
         foreach (var (id, label) in FwBugSeverity.All)

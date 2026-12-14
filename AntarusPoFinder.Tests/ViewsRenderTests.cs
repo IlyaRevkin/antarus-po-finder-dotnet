@@ -1001,7 +1001,9 @@ public partial class ViewsRenderTests
             var connect = Assert.IsType<Button>(dialog.FindName("ConnectRemoteButton"));
             Assert.Equal(Visibility.Visible, panel.Visibility);
             Assert.Equal(Visibility.Visible, grant.Visibility);
-            Assert.Equal(Visibility.Collapsed, connect.Visibility);
+            Assert.Equal(Visibility.Visible, connect.Visibility);
+            Assert.True(grant.IsEnabled);
+            Assert.False(connect.IsEnabled);
             grant.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.True(clicked);
             dialog.Close();
@@ -1143,6 +1145,21 @@ public partial class ViewsRenderTests
             Assert.Equal(canGrant ? Visibility.Visible : Visibility.Collapsed, dialog.GrantRemoteCheck.Visibility);
             dialog.GrantRemoteCheck.IsChecked = true;
             Assert.Equal(canGrant, dialog.GrantRemoteAccess);
+            dialog.Close();
+        });
+    }
+
+    [Fact]
+    public void FwBugDialog_NormalBugOffersRustDeskButDoesNotOpenItByDefault()
+    {
+        Ui.Run(() =>
+        {
+            var dialog = new FwBugDialog("Прошивка", canGrantAccess: true);
+            Render(dialog);
+            Assert.Equal(Visibility.Visible, dialog.RemoteHelpPanel.Visibility);
+            Assert.False(dialog.GrantRemoteAccess);
+            dialog.GrantRemoteCheck.IsChecked = true;
+            Assert.True(dialog.GrantRemoteAccess);
             dialog.Close();
         });
     }
