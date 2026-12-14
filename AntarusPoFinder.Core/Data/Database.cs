@@ -15,6 +15,7 @@ namespace AntarusPoFinder.Core.Data;
 public partial class Database : IDisposable
 {
     private readonly SqliteConnection _conn;
+    public string DataSourcePath => _conn.DataSource;
 
     public Database(string dbPath)
     {

@@ -27,6 +27,7 @@ public static class RolesConfig
         ("mobile", "Мобильный доступ", NavSection.Setup),
         // ДЛЯ ПРОГРАММИСТА
         ("upload", "Загрузка ПО", NavSection.Dev),
+        ("instructions", "Инструкции", NavSection.Dev),
         ("fwbugs", "Баги прошивок", NavSection.Dev),
         // «Тикеты» и «Хранилище» в боковом меню НЕ значатся: это сервисное, а не работа. Илья
         // 16.10.2026: «хранилище не должно быть у программиста», «тикеты это сервисное это убрать
@@ -44,7 +45,7 @@ public static class RolesConfig
     /// Параметр, а не чтение AppIdentity внутри: обе раскладки надо проверять независимо от того,
     /// в какой конфигурации собраны сами тесты.</summary>
     public static (string PageId, string Label, NavSection Section)[] NavItemsFor(bool beta) =>
-        beta ? AllNavItems : AllNavItems.Where(n => n.PageId != "mobile").ToArray();
+        beta ? AllNavItems : AllNavItems.Where(n => n.PageId != "mobile" && n.PageId != "instructions").ToArray();
 
     /// <summary>Все три роли работают с одним и тем же общим диском, поэтому пути и интервал
     /// синхронизации (страница "network") доступны всем — не только администратору, который раньше
@@ -69,9 +70,9 @@ public static class RolesConfig
         // «mobile» в списках у наладчика и администратора, но пунктом меню существует только в
         // бета-раскладке выше — в рабочей программе эта строка ни на что не влияет.
         ["naladchik"] = ["search", "inspection", "newversions", "params", "settings", "network", "tickets", "mobile"],
-        ["programmer"] = ["search", "upload", "params", "settings", "network", "hosting", "tickets", "fwbugs"],
-        ["administrator"] = ["search", "inspection", "newversions", "upload", "params", "settings", "network", "hosting", "tickets", "fwbugs", "mobile"],
-        ["superadmin"] = ["search", "inspection", "newversions", "upload", "params", "settings", "network", "hosting", "tickets", "fwbugs", "mobile", "it"],
+        ["programmer"] = ["search", "upload", "instructions", "params", "settings", "network", "hosting", "tickets", "fwbugs"],
+        ["administrator"] = ["search", "inspection", "newversions", "upload", "instructions", "params", "settings", "network", "hosting", "tickets", "fwbugs", "mobile"],
+        ["superadmin"] = ["search", "inspection", "newversions", "upload", "instructions", "params", "settings", "network", "hosting", "tickets", "fwbugs", "mobile", "it"],
     };
 
     public static readonly (string RoleId, string Label)[] Roles =

@@ -815,6 +815,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             "inspection" => new InspectionView(_services, this),
             "newversions" => new NewVersionsView(_services, this),
             "upload" => new UploadView(_services, this),
+            "instructions" => new InstructionQueueView(_services, this),
             "params" => new ParamsView(_services, this),
             "settings" => new SettingsView(_services, this),
             "network" => new NetworkSyncView(_services, this),

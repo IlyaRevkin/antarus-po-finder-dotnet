@@ -114,6 +114,25 @@ public sealed class S3Client
         }
     }
 
+    /// <summary>Только тестовая песочница: создать новый объект атомарно, никогда не заменяя существующий.</summary>
+    public async Task<Result> PutSandboxBytesIfAbsentAsync(S3Settings s, string key, byte[] content, string contentType,
+        CancellationToken ct = default)
+    {
+        if (!IsSandbox() || !SandboxWriteAllowed(s, key, true)) return Result.Fail("Запись разрешена только в тестовый префикс new");
+        if (!s.CanPublish) return Result.Fail("Тестовое хранилище не настроено");
+        try
+        {
+            using var request = BuildRequest(s, HttpMethod.Put, key, content, contentType, DateTimeOffset.UtcNow);
+            request.Headers.TryAddWithoutValidation("If-None-Match", "*");
+            using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+            if (response.StatusCode == System.Net.HttpStatusCode.PreconditionFailed || response.StatusCode == System.Net.HttpStatusCode.Conflict)
+                return Result.Fail("Конфликт: объект уже существует; он не изменён.");
+            if (!response.IsSuccessStatusCode) return Result.Fail(await DescribeFailureAsync(response, ct).ConfigureAwait(false));
+            return Result.Success(PublicUrl(s, key));
+        }
+        catch (Exception ex) { return Result.Fail(Explain(ex)); }
+    }
+
     /// <summary>Неудачная ЗАПИСЬ в хранилище — единственное место, через которое проходят все до
     /// одной выкладки: инструкции, тикеты, резервные копии, слепки. Поэтому строка в журнал
     /// пишется здесь, а не в десятке вызывающих: «выложить не удалось» молча глотают почти все они
