@@ -218,8 +218,10 @@ public class FirmwareSandboxMatchPlanTests
         finally { Environment.SetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX", old); }
     }
 
-    [Fact]
-    public void SuppressedVerifiedVersionRemainsVisibleOnlyForReviewWithoutDisabledDuplicates()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SuppressedVerifiedVersionRemainsVisibleOnlyForReviewWithoutDisabledDuplicates(bool manualCurrent)
     {
         using var temp = new TempDb();
         using var db = new Database(temp.Path);
@@ -232,7 +234,7 @@ public class FirmwareSandboxMatchPlanTests
         var disabledSource = Path.Combine(root, "old-disabled");
         const string known = "2.1.0004.0002.20260102_0000";
         const string unknown = "2.1.0004.0002.20260101_0000";
-        const string disabled = "2.1.0004.0001.20251201_0000";
+        var disabled = manualCurrent ? "2.1.0004.0001.20251201_0000" : "2.1.0004.0003.20270101_0000";
         string Folder(string version) => Path.Combine(po, "НГР", "КНС", "SMH4", version);
         foreach (var dir in new[] { source, disabledSource, Folder(known), Folder(unknown), Folder(disabled) })
             Directory.CreateDirectory(dir);
@@ -245,7 +247,7 @@ public class FirmwareSandboxMatchPlanTests
         {
             var disabledId = 0;
             foreach (var (version, sw, status, path) in new[] {
-                (known, 2, FwStatus.Active, source), (disabled, 1, FwStatus.Disabled, disabledSource) })
+                (known, 2, FwStatus.Active, source), (disabled, manualCurrent ? 1 : 3, FwStatus.Disabled, disabledSource) })
             {
                 var id = db.AddFwVersion(new FwVersionRecord { SubtypeId = sub.Id.Value,
                     ControllerId = mod.ControllerId, EqPrefix = group.Prefix, SubPrefix = sub.Prefix,
@@ -260,7 +262,7 @@ public class FirmwareSandboxMatchPlanTests
                 File.ReadAllText(Path.Combine(profile, "sandbox-unverified.json")))!;
             var blocked = Assert.Single(visible.Where(x => x.DisplayOnly));
             Assert.Equal(known, blocked.Version);
-            Assert.Contains("текущая версия", blocked.Reason, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains(manualCurrent ? "текущая версия" : "выключенная версия выбрана текущей", blocked.Reason, StringComparison.OrdinalIgnoreCase);
             Assert.Single(visible.Where(x => !x.DisplayOnly && x.Version == unknown));
             Assert.DoesNotContain(visible, x => x.Version == disabled);
             Assert.DoesNotContain(InstructionUnverifiedSource.Parse(System.Text.Json.JsonSerializer.Serialize(visible)),
@@ -273,7 +275,8 @@ public class FirmwareSandboxMatchPlanTests
             using (var raw = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = temp.Path, Pooling = false }.ToString()))
             {
                 raw.Open(); using var cmd = raw.CreateCommand();
-                cmd.CommandText = "UPDATE fw_versions SET manual_current=1 WHERE id=$id";
+                cmd.CommandText = "UPDATE fw_versions SET manual_current=$manual WHERE id=$id";
+                cmd.Parameters.AddWithValue("$manual", manualCurrent ? 1 : 0);
                 cmd.Parameters.AddWithValue("$id", disabledId); cmd.ExecuteNonQuery();
             }
             var profileWithDisabledCurrent = Path.Combine(root, "profile-disabled-current");

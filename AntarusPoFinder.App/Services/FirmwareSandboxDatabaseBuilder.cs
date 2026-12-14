@@ -155,7 +155,18 @@ public static class FirmwareSandboxDatabaseBuilder
                     WHERE d.subtype_id=fv.subtype_id AND d.controller_id=fv.controller_id AND d.hw_version=fv.hw_version
                       AND IFNULL(d.execution,'')=IFNULL(fv.execution,'') AND IFNULL(d.config_name,'')=IFNULL(fv.config_name,'') AND d.is_opc=fv.is_opc
                       AND IFNULL(d.request_num,'')=IFNULL(fv.request_num,'') AND IFNULL(d.cabinet_sn,'')=IFNULL(fv.cabinet_sn,'')
-                      AND d.archived=0 AND d.status='disabled' AND IFNULL(d.deleted_at,'')='' AND d.manual_current=1
+                      AND d.archived=0 AND d.status='disabled' AND IFNULL(d.deleted_at,'')=''
+              AND (d.manual_current=1 OR (
+                  NOT EXISTS (SELECT 1 FROM fw_versions m WHERE m.subtype_id=d.subtype_id AND m.controller_id=d.controller_id
+                      AND m.hw_version=d.hw_version AND IFNULL(m.execution,'')=IFNULL(d.execution,'') AND IFNULL(m.config_name,'')=IFNULL(d.config_name,'') AND m.is_opc=d.is_opc
+                      AND IFNULL(m.request_num,'')=IFNULL(d.request_num,'') AND IFNULL(m.cabinet_sn,'')=IFNULL(d.cabinet_sn,'')
+                      AND m.archived=0 AND IFNULL(m.deleted_at,'')='' AND IFNULL(m.status,'active')!='rolled_back' AND m.manual_current=1)
+                  AND NOT EXISTS (SELECT 1 FROM fw_versions n WHERE n.subtype_id=d.subtype_id AND n.controller_id=d.controller_id
+                      AND n.hw_version=d.hw_version AND IFNULL(n.execution,'')=IFNULL(d.execution,'') AND IFNULL(n.config_name,'')=IFNULL(d.config_name,'') AND n.is_opc=d.is_opc
+                      AND IFNULL(n.request_num,'')=IFNULL(d.request_num,'') AND IFNULL(n.cabinet_sn,'')=IFNULL(d.cabinet_sn,'')
+                      AND n.archived=0 AND IFNULL(n.deleted_at,'')='' AND IFNULL(n.status,'active')!='rolled_back'
+                      AND (n.sw_version>d.sw_version OR (n.sw_version=d.sw_version AND n.dt_str>d.dt_str)))
+              ))
                 ) THEN 2 WHEN EXISTS (
                     SELECT 1 FROM sandbox_suppressed_lines u
                     WHERE u.subtype_id=fv.subtype_id AND u.controller_id=fv.controller_id AND u.hw_version=fv.hw_version
