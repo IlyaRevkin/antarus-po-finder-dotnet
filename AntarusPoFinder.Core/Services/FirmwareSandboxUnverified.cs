@@ -8,6 +8,9 @@ namespace AntarusPoFinder.Core.Services;
 public sealed record FirmwareSandboxUnverified(string Group, string Subtype, string Controller,
     string Version, string Folder, string Filename, string Description, string Tags, bool IsOpc, string Reason)
 {
+    /// <summary>Подтверждённая запись скрыта из обычного поиска из-за другой непроверенной
+    /// версии той же линии. Её можно показать только для обзора, без действий.</summary>
+    public bool DisplayOnly { get; init; }
     public static IReadOnlyList<FirmwareSandboxUnverified> Search(IEnumerable<FirmwareSandboxUnverified> entries, string query,
         bool exact = false, bool hasFilters = false)
     {

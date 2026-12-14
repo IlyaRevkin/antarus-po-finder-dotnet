@@ -15,7 +15,7 @@ internal static class InstructionUnverifiedSource
     public static IReadOnlyList<FwVersionRecord> Parse(string json)
     {
         var items = JsonSerializer.Deserialize<FirmwareSandboxUnverified[]>(json) ?? Array.Empty<FirmwareSandboxUnverified>();
-        return items.Where(x => x is not null).Select(x => new FwVersionRecord
+        return items.Where(x => x is not null && !x.DisplayOnly).Select(x => new FwVersionRecord
         {
             // Идентификатор, путь и статус не угадываем: это не запись fw_versions.
             GroupName = x.Group ?? "", SubtypeName = x.Subtype ?? "", CtrlName = x.Controller ?? "",

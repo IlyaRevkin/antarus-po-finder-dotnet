@@ -6,6 +6,7 @@ using AntarusPoFinder.Core.Domain;
 using AntarusPoFinder.Core.Services;
 using AntarusPoFinder.Tests.TestHelpers;
 using AntarusPoFinder.App.Services;
+using AntarusPoFinder.App.Views;
 using Xunit;
 using Microsoft.Data.Sqlite;
 
@@ -215,6 +216,55 @@ public class FirmwareSandboxMatchPlanTests
             Assert.DoesNotContain(visible, x => x.Row.ConfigName == "A");
         }
         finally { Environment.SetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX", old); }
+    }
+
+    [Fact]
+    public void SuppressedVerifiedVersionRemainsVisibleOnlyForReviewWithoutDisabledDuplicates()
+    {
+        using var temp = new TempDb();
+        using var db = new Database(temp.Path);
+        var group = db.GetAllEquipmentGroups().First(g => g.Name == "НГР");
+        var sub = db.GetSubtypesForGroup(group.Id!.Value).First(s => s.Name == "КНС");
+        var mod = db.GetAllModifications().First(m => m.ControllerName == "SMH4");
+        var root = Path.Combine(Path.GetTempPath(), "finder-suppressed-display-" + Guid.NewGuid().ToString("N"));
+        var po = Path.Combine(root, "new", "ПО");
+        var source = Path.Combine(root, "old-active");
+        var disabledSource = Path.Combine(root, "old-disabled");
+        const string known = "2.1.0004.0002.20260102_0000";
+        const string unknown = "2.1.0004.0002.20260101_0000";
+        const string disabled = "2.1.0004.0001.20251201_0000";
+        string Folder(string version) => Path.Combine(po, "НГР", "КНС", "SMH4", version);
+        foreach (var dir in new[] { source, disabledSource, Folder(known), Folder(unknown), Folder(disabled) })
+            Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(source, "fw.psl"), "confirmed active");
+        File.WriteAllText(Path.Combine(Folder(known), "fw.psl"), "confirmed active");
+        File.WriteAllText(Path.Combine(Folder(unknown), "fw.psl"), "unrelated contents");
+        File.WriteAllText(Path.Combine(disabledSource, "fw.psl"), "disabled");
+        File.WriteAllText(Path.Combine(Folder(disabled), "fw.psl"), "disabled");
+        try
+        {
+            foreach (var (version, sw, status, path) in new[] {
+                (known, 2, FwStatus.Active, source), (disabled, 1, FwStatus.Disabled, disabledSource) })
+            {
+                var id = db.AddFwVersion(new FwVersionRecord { SubtypeId = sub.Id.Value,
+                    ControllerId = mod.ControllerId, EqPrefix = group.Prefix, SubPrefix = sub.Prefix,
+                    HwVersion = mod.HwVersion, SwVersion = sw, VersionRaw = version,
+                    Filename = "fw.psl", DiskPath = path, Status = status });
+                if (status == FwStatus.Active) db.MarkFwVersionReleased(id);
+            }
+            var profile = Path.Combine(root, "profile");
+            FirmwareSandboxDatabaseBuilder.Create(temp.Path, profile, po);
+            var visible = System.Text.Json.JsonSerializer.Deserialize<FirmwareSandboxUnverified[]>(
+                File.ReadAllText(Path.Combine(profile, "sandbox-unverified.json")))!;
+            var blocked = Assert.Single(visible.Where(x => x.DisplayOnly));
+            Assert.Equal(known, blocked.Version);
+            Assert.Contains("текущая версия", blocked.Reason, StringComparison.OrdinalIgnoreCase);
+            Assert.Single(visible.Where(x => !x.DisplayOnly && x.Version == unknown));
+            Assert.DoesNotContain(visible, x => x.Version == disabled);
+            Assert.DoesNotContain(InstructionUnverifiedSource.Parse(System.Text.Json.JsonSerializer.Serialize(visible)),
+                x => x.VersionRaw == known);
+        }
+        finally { SqliteConnection.ClearAllPools(); if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
     [Fact]

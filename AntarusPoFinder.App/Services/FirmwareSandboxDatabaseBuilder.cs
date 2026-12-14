@@ -58,6 +58,8 @@ public static class FirmwareSandboxDatabaseBuilder
         warnings.AddRange(omissions);
         var verified = 0;
         var metadata = new List<(int Id, bool Current, bool Archived, string Uploaded)>();
+        var candidatesToCheck = new List<(int Id, FwDiskCandidate Candidate)>();
+        var suppressedForDisplay = new List<FirmwareSandboxUnverified>();
         using (var db = new Database(destination))
         {
             foreach (var entry in plan.Entries)
@@ -99,6 +101,8 @@ public static class FirmwareSandboxDatabaseBuilder
                 // Штатный SetFwVersionManualCurrent отвергает выключенную версию, но в этой
                 // копии её исходная отметка должна сохраниться, чтобы поиск не подменил её старой.
                 metadata.Add((id, wasCurrent, wasArchived, uploadedAt));
+                if (!disabledPrimary && !wasArchived && row.Status == FwStatus.Active)
+                    candidatesToCheck.Add((id, entry.Candidate));
                 if (!disabledPrimary) verified++;
             }
             var cfg = new ConfigService(db);
@@ -142,6 +146,30 @@ public static class FirmwareSandboxDatabaseBuilder
                 cmd.Parameters["$config"].Value = (object?)entry.Match.Record?.ConfigName ?? DBNull.Value;
                 cmd.ExecuteNonQuery();
             }
+            // Те же условия, что у ограничения в Database.Search: подтверждённая активная
+            // версия может быть скрыта из выдачи из-за непроверенной версии той же линии.
+            // Показываем её отдельно только для обзора, не выдавая за текущую.
+            cmd.Parameters.Clear();
+            cmd.CommandText = @"SELECT count(*) FROM fw_versions fv
+                WHERE fv.id=$id AND fv.status='active' AND fv.archived=0 AND EXISTS (
+                    SELECT 1 FROM sandbox_suppressed_lines u
+                    WHERE u.subtype_id=fv.subtype_id AND u.controller_id=fv.controller_id AND u.hw_version=fv.hw_version
+                      AND u.sw_version>=fv.sw_version AND u.is_opc=fv.is_opc
+                      AND u.request_num=IFNULL(fv.request_num,'') COLLATE NOCASE
+                      AND u.cabinet_sn=IFNULL(fv.cabinet_sn,'') COLLATE NOCASE
+                      AND (u.execution IS NULL OR u.execution=IFNULL(fv.execution,'') COLLATE NOCASE)
+                      AND (u.config_name IS NULL OR u.config_name=IFNULL(fv.config_name,'') COLLATE NOCASE))";
+            cmd.Parameters.AddWithValue("$id", 0);
+            foreach (var item in candidatesToCheck)
+            {
+                cmd.Parameters["$id"].Value = item.Id;
+                if (Convert.ToInt32(cmd.ExecuteScalar()) == 0) continue;
+                var c = item.Candidate;
+                suppressedForDisplay.Add(new FirmwareSandboxUnverified(c.Target.GroupName, c.Target.SubtypeName,
+                    c.Target.ControllerName, c.Version.Raw, c.VersionDir, c.Filename,
+                    c.Changelog?.Description ?? "", string.Join(" ", c.Changelog?.Tags ?? new()), c.IsOpc,
+                    "Файл сопоставлен, но текущая версия линии не определена из-за другой непроверенной версии.") { DisplayOnly = true });
+            }
         }
         var parameters = FirmwareSandboxParamImport.Import(destination, root);
         warnings.AddRange(parameters.Warnings.Select(w => "Параметры: " + w));
@@ -162,7 +190,7 @@ public static class FirmwareSandboxDatabaseBuilder
                 x.Candidate.Target.ControllerName, x.Candidate.Version.Raw, x.Candidate.VersionDir,
                 x.Candidate.Filename, x.Candidate.Changelog?.Description ?? "",
                 string.Join(" ", x.Candidate.Changelog?.Tags ?? new()), x.Candidate.IsOpc,
-                x.Match.Reason)).ToArray();
+                x.Match.Reason)).Concat(suppressedForDisplay).ToArray();
         using (var stream = new FileStream(Path.Combine(profile, "sandbox-unverified.json"), FileMode.CreateNew, FileAccess.Write, FileShare.Read))
             System.Text.Json.JsonSerializer.Serialize(stream, visible);
         FirmwareSandboxPaths.Sanitize(destination, root, profile);

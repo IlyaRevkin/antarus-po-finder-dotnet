@@ -779,9 +779,11 @@ public partial class SearchView : UserControl
             summary.Children.Add(new TextBlock { Text = item.Version, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
             if (!string.IsNullOrWhiteSpace(item.Filename))
                 summary.Children.Add(new TextBlock { Text = item.Filename, TextWrapping = TextWrapping.Wrap });
-            summary.Children.Add(new TextBlock { Text = "Статус не подтверждён", ToolTip = item.Reason,
+            summary.Children.Add(new TextBlock { Text = item.DisplayOnly ? "Текущая версия не определена" : "Статус не подтверждён", ToolTip = item.Reason,
                 TextWrapping = TextWrapping.Wrap });
             panel.Children.Add(summary);
+            if (!item.DisplayOnly)
+            {
             var open = new Button { Content = "Открыть папку", VerticalAlignment = VerticalAlignment.Center,
                 Padding = new Thickness(10, 4, 10, 4), ToolTip = "Открыть папку этой версии в локальной копии" };
             open.Click += (_, _) =>
@@ -811,6 +813,7 @@ public partial class SearchView : UserControl
             };
             actions.Children.Add(report);
             panel.Children.Add(actions);
+            }
             versions.Children.Add(panel);
             }
             ResultsPanel.Children.Add(CreateTestGroupCard(group.Equipment, group.Subtype, group.Controller, group.IsOpc, group.Versions.Count, versions));

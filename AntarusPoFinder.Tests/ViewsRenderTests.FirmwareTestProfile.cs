@@ -17,6 +17,29 @@ namespace AntarusPoFinder.Tests;
 public partial class ViewsRenderTests
 {
     [Fact]
+    public void SuppressedVerifiedVersionIsVisibleWithoutActions()
+    {
+        Ui.Run(() =>
+        {
+            using var temp = new TempDb();
+            using var db = new Database(temp.Path);
+            var cfg = new ConfigService(db);
+            var view = new SearchView(new AppServices(db, cfg, new HierarchyService(db)), new SilentHost());
+            var rows = new[] { new FirmwareSandboxUnverified("НГР", "КНС", "SMH4", "2.1.0004.0002",
+                @"C:\test\ПО\folder", "fw.psl", "", "", false, "Текущая версия не определена") { DisplayOnly = true } };
+            typeof(SearchView).GetMethod("AddSandboxUnverifiedCards", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(view, new object[] { rows });
+            var results = (Panel)view.FindName("ResultsPanel");
+            var group = Assert.IsType<Expander>(Assert.Single(results.Children.OfType<Border>()).Child);
+            var version = Assert.Single(Assert.IsType<StackPanel>(group.Content).Children.OfType<Grid>());
+            var summary = Assert.Single(version.Children.OfType<StackPanel>());
+            Assert.Contains(summary.Children.OfType<TextBlock>(), x => x.Text.Contains("Текущая версия не определена"));
+            Assert.Empty(version.Children.OfType<Button>());
+            Assert.Single(version.Children.OfType<StackPanel>()); // нет второй панели с действиями
+        });
+    }
+
+    [Fact]
     public void SandboxUnverifiedCardShowsReasonAndDisablesFirmwareActions()
     {
         Ui.Run(() =>
@@ -35,9 +58,12 @@ public partial class ViewsRenderTests
             var versions = Assert.IsType<StackPanel>(expander.Content);
             var panel = Assert.Single(versions.Children.OfType<Grid>());
             Assert.Empty(panel.Children.OfType<FirmwareCard>());
-            var summary = Assert.Single(panel.Children.OfType<StackPanel>());
+            var stacks = panel.Children.OfType<StackPanel>().ToArray();
+            Assert.Equal(2, stacks.Length);
+            var summary = stacks[0];
             Assert.Contains(summary.Children.OfType<TextBlock>(), label => label.Text.Contains("Статус не подтверждён"));
-            Assert.Contains(panel.Children.OfType<Button>(), button => button.Content.ToString()!.Contains("Открыть папку"));
+            Assert.Contains(stacks[1].Children.OfType<Button>(), button => button.Content.ToString()!.Contains("Открыть папку"));
+            Assert.DoesNotContain(stacks[1].Children.OfType<Button>(), button => button.Content.ToString()!.Contains("Загрузить"));
         });
     }
 
