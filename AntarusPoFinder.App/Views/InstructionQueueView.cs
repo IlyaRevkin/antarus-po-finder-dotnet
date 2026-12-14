@@ -21,6 +21,9 @@ public sealed class InstructionQueueView : UserControl
         SelectionMode = DataGridSelectionMode.Single, CanUserAddRows = false, Margin = new Thickness(0, 10, 0, 10) };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
     private readonly CheckBox _pendingOnly = new() { Content = "Только очередь", IsChecked = true, Margin = new Thickness(0, 8, 0, 0) };
+    private readonly ComboBox _kindFilter = new() { Name = "InstructionKindFilter", MinWidth = 160,
+        ItemsSource = new[] { "Все прошивки", "Обычные", "ОПЦ" }, SelectedIndex = 0,
+        Margin = new Thickness(0, 0, 10, 0), ToolTip = "Выберите обычные прошивки, ОПЦ или все версии." };
     private List<Row> _rows = new();
     private bool _busy;
 
@@ -39,17 +42,22 @@ public sealed class InstructionQueueView : UserControl
         var root = new DockPanel { Margin = new Thickness(20) };
         var top = new StackPanel();
         top.Children.Add(new TextBlock { Text = "Инструкции", FontSize = 23, FontWeight = FontWeights.SemiBold });
-        top.Children.Add(new TextBlock { Text = "Обычные прошивки и ОПЦ: очередь, пропущенные и готовые инструкции.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
+        top.Children.Add(new TextBlock { Text = "Выберите обычную прошивку или ОПЦ в списке и нажмите «Создать инструкцию». Снимите «Только очередь», чтобы увидеть версии с готовыми или пропущенными инструкциями.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
+        var createRow = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+        createRow.Children.Add(_kindFilter);
+        var create = new Button { Name = "CreateInstructionButton", Content = "Создать инструкцию", Padding = new Thickness(12, 6, 12, 6),
+            ToolTip = "Создать черновик из блоков для выбранной обычной прошивки или ОПЦ." };
+        createRow.Children.Add(create);
+        top.Children.Add(createRow);
         top.Children.Add(_pendingOnly);
         top.Children.Add(_status);
         DockPanel.SetDock(top, Dock.Top); root.Children.Add(top);
         var actions = new WrapPanel();
         var refresh = new Button { Content = "Обновить", Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(12, 6, 12, 6) };
         var edit = new Button { Content = "Открыть редактирование", Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(12, 6, 12, 6) };
-        var draft = new Button { Content = "Черновик из блоков", Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(12, 6, 12, 6) };
         var history = new Button { Content = "История ссылок", Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(12, 6, 12, 6) };
         var skip = new Button { Content = "Пропустить / вернуть", Padding = new Thickness(12, 6, 12, 6) };
-        actions.Children.Add(refresh); actions.Children.Add(edit); actions.Children.Add(draft); actions.Children.Add(history); actions.Children.Add(skip);
+        actions.Children.Add(refresh); actions.Children.Add(edit); actions.Children.Add(history); actions.Children.Add(skip);
         DockPanel.SetDock(actions, Dock.Bottom); root.Children.Add(actions);
         AddColumn("Оборудование", nameof(Row.Equipment), 3);
         AddColumn("Версия", nameof(Row.Number), 1.5);
@@ -59,8 +67,13 @@ public sealed class InstructionQueueView : UserControl
         root.Children.Add(_grid); Content = root;
         refresh.Click += async (_, _) => await RefreshAsync();
         edit.Click += (_, _) => EditSelected();
-        draft.Click += async (_, _) => {
-            if (_grid.SelectedItem is not Row row) return;
+        create.Click += async (_, _) => {
+            if (_grid.SelectedItem is not Row row)
+            {
+                MessageBox.Show(Window.GetWindow(this), "Сначала выберите в списке обычную прошивку или ОПЦ. Если нужной версии нет, выберите «Все прошивки» и снимите «Только очередь».",
+                    "Создать инструкцию", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
             Func<InstructionDraft, string>? attach = Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX") == "1" && row.Version.Id is { } id
                 ? d => InstructionSandboxAttach.Attach(_services.Db, id, d, row.Version.DiskPath) : null;
             Func<string, string, Task<S3Client.Result>>? publish = attach is null ? null :
@@ -80,14 +93,22 @@ public sealed class InstructionQueueView : UserControl
         history.Click += (_, _) => ShowHistory();
         _pendingOnly.Checked += (_, _) => Filter();
         _pendingOnly.Unchecked += (_, _) => Filter();
+        _kindFilter.SelectionChanged += (_, _) => Filter();
         Loaded += async (_, _) => await RefreshAsync();
     }
 
     private void AddColumn(string label, string property, double width) =>
         _grid.Columns.Add(new DataGridTextColumn { Header = label, Binding = new Binding(property), Width = new DataGridLength(width, DataGridLengthUnitType.Star) });
 
-    private void Filter() => _grid.ItemsSource = _pendingOnly.IsChecked == true
-        ? _rows.Where(r => r.State == "Нужно написать" || r.State == "Диск недоступен").ToList() : _rows;
+    private void Filter()
+    {
+        IEnumerable<Row> visible = _rows;
+        if (_pendingOnly.IsChecked == true)
+            visible = visible.Where(r => r.State == "Нужно написать" || r.State == "Диск недоступен");
+        if (_kindFilter.SelectedIndex == 1) visible = visible.Where(r => !r.Version.IsOpc);
+        if (_kindFilter.SelectedIndex == 2) visible = visible.Where(r => r.Version.IsOpc);
+        _grid.ItemsSource = visible.ToList();
+    }
 
     private async Task RefreshAsync()
     {
