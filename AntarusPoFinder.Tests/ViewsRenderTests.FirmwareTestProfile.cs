@@ -32,6 +32,7 @@ public partial class ViewsRenderTests
             typeof(SearchView).GetMethod("AddSandboxUnverifiedCards", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(view, new object[] { rows });
             var results = (Panel)view.FindName("ResultsPanel");
+            Assert.Contains(results.Children.OfType<TextBlock>(), x => x.Text.Contains("Версии для обзора"));
             var group = Assert.IsType<Expander>(Assert.Single(results.Children.OfType<Border>()).Child);
             var version = Assert.Single(Assert.IsType<StackPanel>(group.Content).Children.OfType<Grid>());
             var summary = Assert.Single(version.Children.OfType<StackPanel>());

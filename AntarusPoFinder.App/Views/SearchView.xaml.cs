@@ -764,7 +764,7 @@ public partial class SearchView : UserControl
     private void AddSandboxUnverifiedCards(IReadOnlyList<FirmwareSandboxUnverified> items)
     {
         if (items.Count == 0) return;
-        ResultsPanel.Children.Add(new TextBlock { Text = $"Непроверенные версии: {items.Count}. Загрузка и изменение отключены до подтверждения статуса.",
+        ResultsPanel.Children.Add(new TextBlock { Text = $"Версии для обзора: {items.Count}. Загрузка и изменение отключены до проверки текущего состояния.",
             FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 8) });
         var groups = FirmwareTestGrouping.Create(items, x => x.Group, x => x.Subtype, x => x.Controller, x => x.IsOpc);
         foreach (var group in groups.Take(300))
