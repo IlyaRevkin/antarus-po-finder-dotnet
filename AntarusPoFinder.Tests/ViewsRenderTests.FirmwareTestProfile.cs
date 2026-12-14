@@ -18,7 +18,7 @@ public partial class ViewsRenderTests
 {
     [Theory]
     [InlineData(false, "Текущая версия не определена")]
-    [InlineData(true, "Выключенная версия выбрана текущей")]
+    [InlineData(true, "Другая выключенная версия — текущая")]
     public void SuppressedVerifiedVersionIsVisibleWithoutActions(bool disabledCurrent, string expected)
     {
         Ui.Run(() =>

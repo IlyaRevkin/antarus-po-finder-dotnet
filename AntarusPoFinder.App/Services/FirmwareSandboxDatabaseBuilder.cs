@@ -187,7 +187,7 @@ public static class FirmwareSandboxDatabaseBuilder
                 suppressedForDisplay.Add(new FirmwareSandboxUnverified(c.Target.GroupName, c.Target.SubtypeName,
                     c.Target.ControllerName, c.Version.Raw, c.VersionDir, c.Filename,
                     c.Changelog?.Description ?? "", string.Join(" ", c.Changelog?.Tags ?? new()), c.IsOpc,
-                    reason == 2 ? "Выключенная версия выбрана текущей; этот вариант показан только для обзора."
+                    reason == 2 ? "Другая выключенная версия — текущая; этот вариант показан только для обзора."
                         : "Файл сопоставлен, но текущая версия линии не определена из-за другой непроверенной версии.")
                     { DisplayOnly = true, DisabledCurrent = reason == 2 });
             }

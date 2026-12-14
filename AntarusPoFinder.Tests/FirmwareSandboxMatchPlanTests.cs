@@ -262,7 +262,7 @@ public class FirmwareSandboxMatchPlanTests
                 File.ReadAllText(Path.Combine(profile, "sandbox-unverified.json")))!;
             var blocked = Assert.Single(visible.Where(x => x.DisplayOnly));
             Assert.Equal(known, blocked.Version);
-            Assert.Contains(manualCurrent ? "текущая версия" : "выключенная версия выбрана текущей", blocked.Reason, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains(manualCurrent ? "текущая версия" : "другая выключенная версия — текущая", blocked.Reason, StringComparison.OrdinalIgnoreCase);
             Assert.Single(visible.Where(x => !x.DisplayOnly && x.Version == unknown));
             Assert.DoesNotContain(visible, x => x.Version == disabled);
             Assert.DoesNotContain(InstructionUnverifiedSource.Parse(System.Text.Json.JsonSerializer.Serialize(visible)),
@@ -287,7 +287,7 @@ public class FirmwareSandboxMatchPlanTests
             Assert.Equal(known, activePreview.Version);
             Assert.True(activePreview.DisplayOnly);
             Assert.True(activePreview.DisabledCurrent);
-            Assert.Contains("выключенная версия выбрана текущей", activePreview.Reason, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("другая выключенная версия — текущая", activePreview.Reason, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(disabledCurrentItems, x => x.Version == disabled);
             Assert.Empty(InstructionUnverifiedSource.Parse(System.Text.Json.JsonSerializer.Serialize(disabledCurrentItems)));
         }

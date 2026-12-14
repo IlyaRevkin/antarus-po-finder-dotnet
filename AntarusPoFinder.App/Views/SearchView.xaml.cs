@@ -779,7 +779,7 @@ public partial class SearchView : UserControl
             summary.Children.Add(new TextBlock { Text = item.Version, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
             if (!string.IsNullOrWhiteSpace(item.Filename))
                 summary.Children.Add(new TextBlock { Text = item.Filename, TextWrapping = TextWrapping.Wrap });
-            summary.Children.Add(new TextBlock { Text = item.DisabledCurrent ? "Выключенная версия выбрана текущей" : item.DisplayOnly ? "Текущая версия не определена" : "Статус не подтверждён", ToolTip = item.Reason,
+            summary.Children.Add(new TextBlock { Text = item.DisabledCurrent ? "Другая выключенная версия — текущая" : item.DisplayOnly ? "Текущая версия не определена" : "Статус не подтверждён", ToolTip = item.Reason,
                 TextWrapping = TextWrapping.Wrap });
             panel.Children.Add(summary);
             if (!item.DisplayOnly)
