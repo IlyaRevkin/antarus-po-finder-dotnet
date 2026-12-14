@@ -133,7 +133,9 @@ public static class SandboxTicketBridge
         {
             ticket = services.Db.GetTickets().FirstOrDefault(t => t.Id == ticket.Id) ?? ticket;
             var role = services.Cfg.CurrentRole(); var hosting = services.RemoteAccess.IsHosting(ticket.Id);
-            state.Text = TicketRemoteAccess.DescribeAvailability(ticket, role, false, hosting);
+            state.Text = !TicketRemoteAccessController.CanUseSeamless && TicketRemoteAccess.IsOpen(ticket)
+                ? "Старый доступ по паролю временно недоступен. Автору нужно разрешить новый запрос с подтверждением."
+                : TicketRemoteAccess.DescribeAvailability(ticket, role, false, hosting);
             // Этот мост не меняет общий сервис RustDesk. Для доступа с подтверждением
             // достаточно помеченного запроса; открытие автоматического доступа остаётся
             // только в обычном Finder под контролем его владельца.
@@ -143,7 +145,8 @@ public static class SandboxTicketBridge
             var canRevokeManual = TicketRemoteAccess.CanRevokeManualRequest(ticket, role, services.CurrentUserName, Environment.MachineName);
             revoke.Content = hosting ? "Закрыть доступ" : "Отозвать запрос";
             revoke.IsEnabled = hosting || canRevokeManual;
-            connect.IsEnabled = (role == TicketVisibility.Programmer || AppSessions.IsAdmin(role)) && TicketRemoteAccess.IsOpen(ticket);
+            connect.IsEnabled = TicketRemoteAccessController.CanUseSeamless &&
+                (role == TicketVisibility.Programmer || AppSessions.IsAdmin(role)) && TicketRemoteAccess.IsOpen(ticket);
             request.IsEnabled = TicketRemoteAccess.ProgrammerCanRequest(ticket, role);
         }
         services.RemoteAccess.Changed += Refresh;
@@ -181,6 +184,7 @@ public static class SandboxTicketBridge
         {
             try
             {
+                TicketRemoteAccessController.EnsureSeamlessStorageSafe(false);
                 var exe = RustDeskService.ResolveExe(null) ?? throw new InvalidOperationException("RustDesk на этом компьютере не найден.");
                 if (!RustDeskClientCheck.Confirm(services.Cfg)) return;
                 if (!await TicketRemoteSync.RefreshAsync(ticket.Id))

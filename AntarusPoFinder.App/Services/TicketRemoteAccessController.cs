@@ -103,6 +103,10 @@ public sealed class TicketRemoteAccessController(AppServices services)
         if (!storageProvenPrivate) throw new InvalidOperationException("Автоматическая выдача пароля временно недоступна: конфиденциальность хранилища не подтверждена. Используйте запрос подключения с подтверждением в RustDesk.");
     }
 
+    // Зашифрованный старый пароль мог храниться в публичном S3 под общим ключом исходников.
+    // До внедрения независимого секрета нельзя использовать и ранее полученные пароли.
+    public static bool CanUseSeamless => false;
+
     internal static void HandleFailedPublication(bool publicationStarted, Action revokePublished)
     {
         if (publicationStarted) revokePublished();

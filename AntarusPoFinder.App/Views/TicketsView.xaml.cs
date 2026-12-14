@@ -22,7 +22,7 @@ public partial class TicketsView : UserControl
     {
         public required Ticket Ticket { get; init; }
         public required AppServices Services { get; init; }
-        public bool CanConnectRemote => !FirmwareSandboxGuard.Active && (Services.Cfg.CurrentRole() == TicketVisibility.Programmer ||
+        public bool CanConnectRemote => TicketRemoteAccessController.CanUseSeamless && !FirmwareSandboxGuard.Active && (Services.Cfg.CurrentRole() == TicketVisibility.Programmer ||
             AppSessions.IsAdmin(Services.Cfg.CurrentRole())) && TicketBoard.CanConnectRemote(Ticket);
         public bool CanRequestRemote => !FirmwareSandboxGuard.Active && TicketRemoteAccess.ProgrammerCanRequest(Ticket, Services.Cfg.CurrentRole());
         public bool CanGrantRemote => !FirmwareSandboxGuard.Active && TicketRemoteAccess.CanIssueManualRequest(Ticket, Services.Cfg.CurrentRole(),
@@ -31,8 +31,10 @@ public partial class TicketsView : UserControl
         public bool CanRevokeRemote => !FirmwareSandboxGuard.Active && (Services.RemoteAccess.IsHosting(Ticket.Id) ||
             TicketRemoteAccess.CanRevokeManualRequest(Ticket, Services.Cfg.CurrentRole(), Services.CurrentUserName, Environment.MachineName));
         public string RevokeRemoteLabel => Services.RemoteAccess.IsHosting(Ticket.Id) ? "Закрыть доступ" : "Отозвать запрос";
-        public string RemoteState => TicketRemoteAccess.DescribeAvailability(Ticket, Services.Cfg.CurrentRole(),
-            FirmwareSandboxGuard.Active, Services.RemoteAccess.IsHosting(Ticket.Id));
+        public string RemoteState => !TicketRemoteAccessController.CanUseSeamless && TicketRemoteAccess.IsOpen(Ticket)
+            ? "Старый доступ по паролю временно недоступен. Автору нужно разрешить новый запрос с подтверждением."
+            : TicketRemoteAccess.DescribeAvailability(Ticket, Services.Cfg.CurrentRole(),
+                FirmwareSandboxGuard.Active, Services.RemoteAccess.IsHosting(Ticket.Id));
         public string TypeLabel => TicketType.Label(Ticket.Type);
 
         /// <summary>Критичность словом — пусто у всего, кроме багов прошивок.</summary>

@@ -27,6 +27,7 @@ public sealed class SandboxTicketBridgeTests
     [Fact]
     public void SeamlessGrantRequiresProvenPrivateStorage()
     {
+        Assert.False(TicketRemoteAccessController.CanUseSeamless);
         Assert.Throws<InvalidOperationException>(() => TicketRemoteAccessController.EnsureSeamlessStorageSafe(false));
         TicketRemoteAccessController.EnsureSeamlessStorageSafe(true);
     }
