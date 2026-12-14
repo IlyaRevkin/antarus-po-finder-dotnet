@@ -26,7 +26,8 @@ public partial class TicketDetailDialog : Window
 
     public TicketDetailDialog(Ticket ticket, string? root, AppServices? services = null,
         object? remoteRow = null, RoutedEventHandler? grantRemote = null,
-        RoutedEventHandler? revokeRemote = null, RoutedEventHandler? connectRemote = null)
+        RoutedEventHandler? revokeRemote = null, RoutedEventHandler? connectRemote = null,
+        RoutedEventHandler? requestRemote = null)
     {
         InitializeComponent();
         _ticket = ticket;
@@ -36,9 +37,11 @@ public partial class TicketDetailDialog : Window
         {
             RemoteActionsPanel.DataContext = remoteRow;
             RemoteActionsPanel.Visibility = Visibility.Visible;
+            OpenRealTicketButton.Visibility = FirmwareSandboxGuard.Active ? Visibility.Visible : Visibility.Collapsed;
             if (grantRemote is not null) GrantRemoteButton.Click += grantRemote;
             if (revokeRemote is not null) RevokeRemoteButton.Click += revokeRemote;
             if (connectRemote is not null) ConnectRemoteButton.Click += connectRemote;
+            if (requestRemote is not null) RequestRemoteButton.Click += requestRemote;
             void RefreshRemote() => Dispatcher.BeginInvoke(() =>
             {
                 RemoteActionsPanel.DataContext = null;
@@ -46,6 +49,27 @@ public partial class TicketDetailDialog : Window
             });
             services.RemoteAccess.Changed += RefreshRemote;
             Closed += (_, _) => services.RemoteAccess.Changed -= RefreshRemote;
+            // Доступ может открыться на другом ПК, пока это окно уже открыто. Обновляем
+            // свойства строки из локальной базы после штатной синхронизации, а не держим
+            // снимок на момент открытия до закрытия диалога.
+            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            timer.Tick += (_, _) =>
+            {
+                try
+                {
+                    var fresh = services.Db.GetTickets().FirstOrDefault(t => t.Id == _ticket.Id);
+                    if (fresh is null) return;
+                    _ticket.Status = fresh.Status;
+                    _ticket.RustDeskId = fresh.RustDeskId;
+                    _ticket.RemoteAccessPassword = fresh.RemoteAccessPassword;
+                    _ticket.RemoteAccessExpiresAt = fresh.RemoteAccessExpiresAt;
+                    _ticket.RemoteAccessUpdatedAt = fresh.RemoteAccessUpdatedAt;
+                    RefreshRemote();
+                }
+                catch { /* синхронизация может временно обновлять базу; повторим */ }
+            };
+            timer.Start();
+            Closed += (_, _) => timer.Stop();
         }
 
         // Критичность в самом заголовке, а не отдельной строчкой ниже: человек, открывший тикет, должен
@@ -93,6 +117,12 @@ public partial class TicketDetailDialog : Window
             BodyText.Focus();
             BodyText.CaretIndex = 0;
         };
+    }
+
+    private void OpenRealTicket_Click(object sender, RoutedEventArgs e)
+    {
+        try { SandboxTicketBridge.Launch(_ticket.FwLabel, ticketId: _ticket.Id); }
+        catch (Exception ex) { AppMessageBox.Show(ex.Message, "Настоящий тикет", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
 
     /// <summary>Раскладывает решение из <see cref="TicketAttachmentsPanelState"/> по элементам окна.

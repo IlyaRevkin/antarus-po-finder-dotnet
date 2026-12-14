@@ -124,6 +124,15 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        if (e.Args.Length == 1 && e.Args[0] == SandboxTicketBridge.Switch)
+        {
+            base.OnStartup(e);
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            ApplyToolTipTiming();
+            ApplyPixelSnapping();
+            _ = SandboxTicketBridge.RunAsync();
+            return;
+        }
         if (e.Args.Length == 5 && e.Args[0] == "--prepare-firmware-sandbox")
         {
             base.OnStartup(e);

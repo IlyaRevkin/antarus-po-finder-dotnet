@@ -31,6 +31,8 @@
                 <TextBlock Text="Наладчик открывает доступ на своём компьютере; программист подключается из этого тикета. Доступ действует 30 минут." Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
                 <TextBlock Text="{Binding RemoteState}" Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
                 <WrapPanel Margin="0,4,0,0">
+                    <Button x:Name="OpenRealTicketButton" Content="Открыть настоящий тикет" Margin="0,0,6,4" Style="{StaticResource SecondaryButton}"
+                            Visibility="Collapsed" Click="OpenRealTicket_Click" ToolTip="Найти этот тикет в обычном профиле Finder."/>
                     <Button x:Name="GrantRemoteButton" Content="Дать доступ через RustDesk" Margin="0,0,6,4" Style="{StaticResource SecondaryButton}"
                             IsEnabled="{Binding CanGrantRemote}" ToolTip="Доступ открывает автор тикета на компьютере наладчика.">
                     </Button>
@@ -40,6 +42,8 @@
                     <Button x:Name="ConnectRemoteButton" Content="Подключиться через RustDesk" Margin="0,0,6,4" Style="{StaticResource SecondaryButton}"
                             IsEnabled="{Binding CanConnectRemote}" ToolTip="Доступно программисту после открытия доступа наладчиком.">
                     </Button>
+                    <Button x:Name="RequestRemoteButton" Content="Запросить подключение" Margin="0,0,6,4" Style="{StaticResource SecondaryButton}"
+                            IsEnabled="{Binding CanRequestRemote}" ToolTip="Наладчик подтвердит подключение в RustDesk на своём компьютере."/>
                 </WrapPanel>
             </StackPanel>
         </StackPanel>

@@ -39,6 +39,7 @@ public partial class ViewsRenderTests
         public bool CanGrantRemote { get; set; }
         public bool CanRevokeRemote { get; set; }
         public bool CanConnectRemote { get; set; }
+        public bool CanRequestRemote { get; set; }
         public string RemoteState { get; set; } = "";
     }
 
@@ -990,20 +991,25 @@ public partial class ViewsRenderTests
         {
             using var machines = new AntarusPoFinder.Tests.TestHelpers.TwoMachines();
             var ticket = new Ticket { Id = "remote-test", Type = TicketType.FwBug, Status = TicketStatus.Open };
-            var row = new TicketRemoteTestRow { CanGrantRemote = true };
+            var row = new TicketRemoteTestRow { CanGrantRemote = true, CanRequestRemote = true };
             var clicked = false;
+            var requested = false;
             var dialog = new TicketDetailDialog(ticket, null, machines.SvcA, row,
-                (_, _) => clicked = true);
+                (_, _) => clicked = true, null, null, (_, _) => requested = true);
             dialog.Show();
             Render(dialog);
             var panel = Assert.IsType<StackPanel>(dialog.FindName("RemoteActionsPanel"));
             var grant = Assert.IsType<Button>(dialog.FindName("GrantRemoteButton"));
             var connect = Assert.IsType<Button>(dialog.FindName("ConnectRemoteButton"));
+            var request = Assert.IsType<Button>(dialog.FindName("RequestRemoteButton"));
             Assert.Equal(Visibility.Visible, panel.Visibility);
             Assert.Equal(Visibility.Visible, grant.Visibility);
             Assert.Equal(Visibility.Visible, connect.Visibility);
             Assert.True(grant.IsEnabled);
             Assert.False(connect.IsEnabled);
+            Assert.True(request.IsEnabled);
+            request.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(requested);
             grant.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.True(clicked);
             dialog.Close();
@@ -1160,6 +1166,20 @@ public partial class ViewsRenderTests
             Assert.False(dialog.GrantRemoteAccess);
             dialog.GrantRemoteCheck.IsChecked = true;
             Assert.True(dialog.GrantRemoteAccess);
+            dialog.Close();
+        });
+    }
+
+    [Fact]
+    public void FwBugDialog_ManualHelpExplainsLocalConfirmation()
+    {
+        Ui.Run(() =>
+        {
+            var dialog = new FwBugDialog("Прошивка", canGrantAccess: true, manualApproval: true);
+            Render(dialog);
+            Assert.False(dialog.GrantRemoteAccess);
+            Assert.Contains("подтверждением", dialog.GrantRemoteCheck.Content.ToString(), StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("Подтвердите", dialog.RemoteHelpHint.Text);
             dialog.Close();
         });
     }

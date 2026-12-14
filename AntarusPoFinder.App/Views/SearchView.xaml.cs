@@ -14,6 +14,7 @@ using AntarusPoFinder.Core.Data;
 using AntarusPoFinder.Core.Domain;
 using AntarusPoFinder.Core.Loader;
 using AntarusPoFinder.Core.Services;
+using AntarusPoFinder.Core.Services.RemoteAssist;
 
 namespace AntarusPoFinder.App.Views;
 
@@ -794,8 +795,21 @@ public partial class SearchView : UserControl
                 try { Process.Start(new ProcessStartInfo("explorer.exe", folder) { UseShellExecute = true }); }
                 catch (Exception ex) { AppMessageBox.Show(ex.Message, "Тестовая копия", MessageBoxButton.OK, MessageBoxImage.Warning); }
             };
-            Grid.SetColumn(open, 1);
-            panel.Children.Add(open);
+            var actions = new StackPanel();
+            Grid.SetColumn(actions, 1);
+            actions.Children.Add(open);
+            var report = new Button { Content = "🐞 Сообщить о баге", HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, 4, 0, 0), Padding = new Thickness(10, 4, 10, 4),
+                ToolTip = "Откроется форма настоящего тикета; тестовая версия будет помечена как неподтверждённая." };
+            report.Click += (_, _) =>
+            {
+                var name = string.Join(" / ", new[] { group.Equipment, group.Subtype, group.Controller }.Where(x => !string.IsNullOrWhiteSpace(x)));
+                if (group.IsOpc) name += " · ОПЦ";
+                try { SandboxTicketBridge.Launch(FwBugLabel.Build(name, item.Version, "")); }
+                catch (Exception ex) { AppMessageBox.Show(ex.Message, "Настоящий тикет", MessageBoxButton.OK, MessageBoxImage.Warning); }
+            };
+            actions.Children.Add(report);
+            panel.Children.Add(actions);
             versions.Children.Add(panel);
             }
             ResultsPanel.Children.Add(CreateTestGroupCard(group.Equipment, group.Subtype, group.Controller, group.IsOpc, group.Versions.Count, versions));
@@ -3322,6 +3336,12 @@ public partial class SearchView : UserControl
     private async Task ReportFwBugAsync(HierarchyResult result, bool remoteHelp)
     {
         var label = FwBugLabel.Build(result.Name, result.VersionRaw, result.Execution);
+        if (FirmwareSandboxGuard.Active)
+        {
+            try { SandboxTicketBridge.Launch(label, _services.Db.GetFwVersionSyncId(result.FwVersionId)); }
+            catch (Exception ex) { AppMessageBox.Show(ex.Message, "Настоящий тикет", MessageBoxButton.OK, MessageBoxImage.Warning); }
+            return;
+        }
         var canGrant = _services.Cfg.CurrentRole() == TicketVisibility.Naladchik;
         var dlg = new FwBugDialog(label, remoteHelp, canGrant) { Owner = Window.GetWindow(this) };
         if (dlg.ShowDialog() != true) return;
@@ -3329,7 +3349,7 @@ public partial class SearchView : UserControl
         try
         {
             var syncId = _services.Db.GetFwVersionSyncId(result.FwVersionId);
-            var text = remoteHelp ? "[Нужна удалённая помощь] " + dlg.TicketText : dlg.TicketText;
+            var text = remoteHelp || dlg.GrantRemoteAccess ? TicketRemoteAccess.ManualRequestMarker + " " + dlg.TicketText : dlg.TicketText;
             var ticket = TicketSyncService.CreateTicket(_services, TicketType.FwBug, text, dlg.Severity, syncId, label);
             if (dlg.GrantRemoteAccess)
             {

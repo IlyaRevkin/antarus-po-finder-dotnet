@@ -182,6 +182,20 @@ public static class RustDeskService
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return false; }
     }
 
+    public enum ClientSettingsState { UseExisting, Match, Incomplete, Mismatch }
+
+    /// <summary>Пустые настройки Finder не запрещают использовать уже настроенный RustDesk.
+    /// Частично заданные или несовпадающие настройки не применяются автоматически.</summary>
+    public static ClientSettingsState CheckClientSettings(string? rendezvousServer, string? relayServer, string? key)
+    {
+        var emptyR = string.IsNullOrWhiteSpace(rendezvousServer);
+        var emptyRelay = string.IsNullOrWhiteSpace(relayServer);
+        var emptyKey = string.IsNullOrWhiteSpace(key);
+        if (emptyR && emptyRelay && emptyKey) return ClientSettingsState.UseExisting;
+        if (emptyR || emptyRelay || emptyKey) return ClientSettingsState.Incomplete;
+        return ConfigMatches(rendezvousServer!, relayServer!, key!) ? ClientSettingsState.Match : ClientSettingsState.Mismatch;
+    }
+
     public static string BuildConnectArguments(string id) => BuildConnectArguments(id, null);
 
     public static string BuildConnectArguments(string id, string? password)

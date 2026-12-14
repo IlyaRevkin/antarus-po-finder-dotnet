@@ -22,14 +22,15 @@ public partial class TicketsView : UserControl
     {
         public required Ticket Ticket { get; init; }
         public required AppServices Services { get; init; }
-        public bool CanConnectRemote => (Services.Cfg.CurrentRole() == TicketVisibility.Programmer ||
+        public bool CanConnectRemote => !FirmwareSandboxGuard.Active && (Services.Cfg.CurrentRole() == TicketVisibility.Programmer ||
             AppSessions.IsAdmin(Services.Cfg.CurrentRole())) && TicketBoard.CanConnectRemote(Ticket);
-        public bool CanGrantRemote => TicketRemoteAccess.CanGrant(Ticket, Services.Cfg.CurrentRole(),
+        public bool CanRequestRemote => !FirmwareSandboxGuard.Active && (Services.Cfg.CurrentRole() == TicketVisibility.Programmer ||
+            AppSessions.IsAdmin(Services.Cfg.CurrentRole())) && TicketRemoteAccess.CanRequestManualApproval(Ticket) && !TicketRemoteAccess.IsOpen(Ticket);
+        public bool CanGrantRemote => !FirmwareSandboxGuard.Active && TicketRemoteAccess.CanGrant(Ticket, Services.Cfg.CurrentRole(),
             Services.CurrentUserName, Environment.MachineName) && !Services.RemoteAccess.IsBusy && !Services.RemoteAccess.IsHosting(Ticket.Id);
         public bool CanRevokeRemote => Services.RemoteAccess.IsHosting(Ticket.Id);
-        public string RemoteState => CanRevokeRemote
-            ? (TicketRemoteAccess.IsOpen(Ticket) ? "Доступ открыт · до " + DateTimeOffset.Parse(Ticket.RemoteAccessExpiresAt).ToLocalTime().ToString("HH:mm") : "Сеанс подключения · пароль использован")
-            : TicketRemoteAccess.IsOpen(Ticket) ? "Доступ открыт" : "";
+        public string RemoteState => TicketRemoteAccess.DescribeAvailability(Ticket, Services.Cfg.CurrentRole(),
+            FirmwareSandboxGuard.Active, CanRevokeRemote);
         public string TypeLabel => TicketType.Label(Ticket.Type);
 
         /// <summary>Критичность словом — пусто у всего, кроме багов прошивок.</summary>
@@ -492,12 +493,7 @@ ApplyScopeHint();
                 return;
             }
 
-            if (!RustDeskService.ConfigMatches(_services.Cfg.RustDeskRendezvousServer(),
-                    _services.Cfg.RustDeskRelayServer(), _services.Cfg.RustDeskKey()))
-            {
-                AppMessageBox.Show("Настройки установленного RustDesk не совпадают с настройками Finder. Согласуйте их перед подключением; текущие настройки не изменены.", "RustDesk", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
+            if (!RustDeskClientCheck.Confirm(_services.Cfg)) return;
             Process.Start(new ProcessStartInfo(exe, TicketRemoteAccess.BuildConnectArguments(row.Ticket))
             {
                 UseShellExecute = true
@@ -511,6 +507,21 @@ ApplyScopeHint();
         {
             AppMessageBox.Show("Не удалось запустить RustDesk. Проверьте комплект Finder и срок доступа.", "RustDesk", MessageBoxButton.OK, MessageBoxImage.Error);
         }
+    }
+
+    private void RequestRustDesk_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not FrameworkElement { DataContext: TicketRow row } || !row.CanRequestRemote) return;
+        try
+        {
+            var exe = RustDeskService.ResolveExe(null) ?? throw new InvalidOperationException("RustDesk на этом компьютере не найден.");
+            if (!RustDeskClientCheck.Confirm(_services.Cfg)) return;
+            AppMessageBox.Show("На компьютере наладчика потребуется подтвердить запрос в RustDesk. Пароль из тикета не передаётся, настройки RustDesk не меняются.", "Запрос подключения", MessageBoxButton.OK, MessageBoxImage.Information);
+            Process.Start(new ProcessStartInfo(exe, RustDeskService.BuildConnectArguments(row.Ticket.RustDeskId)) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
+        { AppMessageBox.Show(ex.Message, "RustDesk", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
 
     private void UpdateActionButtons()
@@ -816,7 +827,7 @@ ApplyScopeHint();
         // окна список перечитывается — реплика меняет и время правки тикета, а по нему строится
         // порядок и решается, отдавать ли тикет в хранилище.
         new TicketDetailDialog(row.Ticket, _services.Cfg.RootPath(), _services, row,
-            GrantRemoteAccess_Click, RevokeRemoteAccess_Click, ConnectRustDesk_Click)
+            GrantRemoteAccess_Click, RevokeRemoteAccess_Click, ConnectRustDesk_Click, RequestRustDesk_Click)
             { Owner = Window.GetWindow(this) }.ShowDialog();
         ReloadGrid();
         _ = SyncWithStorageAsync();

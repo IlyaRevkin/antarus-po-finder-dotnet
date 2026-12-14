@@ -51,6 +51,19 @@ public sealed class RustDeskConfigTests : IDisposable
     }
 
     [Fact]
+    public void EmptyFinderSettingsUseExistingClientButPartialAndMismatchedDoNotOverwrite()
+    {
+        Assert.Equal(RustDeskService.ClientSettingsState.UseExisting, RustDeskService.CheckClientSettings("", "", ""));
+        Assert.Equal(RustDeskService.ClientSettingsState.Incomplete, RustDeskService.CheckClientSettings(Rendezvous, "", ""));
+        Assert.False(File.Exists(LocalConfigPath));
+        RustDeskService.ApplyConfig(Rendezvous, Relay, Key);
+        var original = File.ReadAllText(LocalConfigPath);
+        Assert.Equal(RustDeskService.ClientSettingsState.Match, RustDeskService.CheckClientSettings(Rendezvous, Relay, Key));
+        Assert.Equal(RustDeskService.ClientSettingsState.Mismatch, RustDeskService.CheckClientSettings(Rendezvous, Relay, "different"));
+        Assert.Equal(original, File.ReadAllText(LocalConfigPath));
+    }
+
+    [Fact]
     public void OpeningGrant_RejectsSandboxAndExistingGrantBeforeTouchingRustDesk()
     {
         Assert.Throws<InvalidOperationException>(() => TicketRemoteAccessController.EnsureCanOpen(true, false));

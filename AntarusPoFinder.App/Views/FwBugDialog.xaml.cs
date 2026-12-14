@@ -15,13 +15,16 @@ public partial class FwBugDialog : Window
 {
     private string _severity = FwBugSeverity.Major;
 
-    public FwBugDialog(string fwLabel, bool remoteHelp = false, bool canGrantAccess = false)
+    public FwBugDialog(string fwLabel, bool remoteHelp = false, bool canGrantAccess = false, bool manualApproval = false)
     {
         InitializeComponent();
         FwLabelText.Text = string.IsNullOrWhiteSpace(fwLabel) ? "не указана" : fwLabel;
         RemoteHelpPanel.Visibility = Visibility.Visible;
         GrantRemoteCheck.Visibility = canGrantAccess ? Visibility.Visible : Visibility.Collapsed;
-        RemoteHelpHint.Text = canGrantAccess
+        if (manualApproval) GrantRemoteCheck.Content = "Запросить помощь с подтверждением через RustDesk";
+        RemoteHelpHint.Text = canGrantAccess && manualApproval
+            ? "При отправке с галочкой программист сможет запросить подключение в течение 30 минут. Подтвердите его в RustDesk на этом компьютере."
+            : canGrantAccess
             ? "При отправке с галочкой RustDesk откроет временный доступ на 30 минут. Закрыть его можно в этом тикете."
             : "Доступ к этому компьютеру может открыть наладчик, создавший тикет, в окне тикета.";
         if (remoteHelp)
