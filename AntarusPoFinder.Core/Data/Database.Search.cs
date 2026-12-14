@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -381,6 +381,8 @@ public partial class Database
                 // ИСПОЛНЕНИЕ — то, чем прошивка отличается от соседней («3 насоса», «ПЧ Danfoss»). Оно уже
                 // показывается на карточке первым — странно было бы показывать и не давать по этому искать.
                 if (TokenMatches(token, row.Execution, false)) { weighted += 2; hit = true; }
+                // Имя, под которым программист передал файл, часто известно лучше номера версии.
+                if (TokenMatches(token, row.SourceName, false)) { weighted += 1; hit = true; }
                 if (hit) matchedTokens++;
             }
 
@@ -507,6 +509,7 @@ public partial class Database
             foreach (var tag in TagString.Parse(row.Tags)) Append(tag);
             foreach (var lt in row.LaunchTypes ?? new List<string>()) Append(lt);
             Append(row.AttachmentsText);
+            Append(row.SourceName);
         }
 
         return sb.ToString();
@@ -557,6 +560,7 @@ public partial class Database
         parts.Add(row.RequestNum);
         parts.Add(row.CabinetSn);
         parts.Add(row.Execution);
+        parts.Add(row.SourceName);
         return CollapseForOrdered(string.Join(" ", parts.Where(p => !string.IsNullOrEmpty(p))));
     }
 
@@ -896,6 +900,7 @@ public partial class Database
         ("контроллер", r.CtrlName),
         ("теги", r.Tags),
         ("исполнение", r.Execution),
+        ("исходное название", r.SourceName),
         ("номер заявки", r.RequestNum),
         ("серийный номер шкафа", r.CabinetSn),
     };
