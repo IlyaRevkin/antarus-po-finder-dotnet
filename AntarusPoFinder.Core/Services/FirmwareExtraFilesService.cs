@@ -64,8 +64,9 @@ public static class FirmwareExtraFilesService
             if (attachment is null || !string.IsNullOrEmpty(attachment.DeletedAt)) continue;
 
             db.TombstoneFwAttachment(id);
-            DeleteFileIfUnused(db, attachment, root, warnings);
-            applied.Add($"убрано: {attachment.Filename}");
+            // Сетевое хранилище содержит исторические файлы. Убираем только привязку в Finder:
+            // оператор может восстановить документ или использовать его из другой системы.
+            applied.Add($"снята привязка (файл сохранён): {attachment.Filename}");
         }
 
         foreach (var edit in edits ?? Array.Empty<FirmwareExtraFileEdit>())
@@ -156,30 +157,6 @@ public static class FirmwareExtraFilesService
 
         File.Copy(src, dst, overwrite: false);
         return dst;
-    }
-
-    /// <summary>Убирает файл с диска вслед за снятым вложением — но только если на него не
-    /// ссылается другое живое вложение (у неперестроенной версии папка общая на весь контроллер, и
-    /// один файл вполне может быть приложен к нескольким версиям). Не получилось — не беда: запись
-    /// уже снята, а оставшийся файл это занятое место, а не потеря данных.
-    ///
-    /// Делает это ТОЛЬКО оператор своей рукой. Приехавшее по синхронизации снятие файлы не трогает
-    /// (см. Database.ConfigExchange, секция fw_attachments): у коллеги тот же файл может быть
-    /// единственной копией.</summary>
-    private static void DeleteFileIfUnused(Database db, FwAttachment attachment, string root, List<string> warnings)
-    {
-        if (attachment.Id is null || string.IsNullOrWhiteSpace(attachment.DiskPath)) return;
-        if (db.IsAttachmentFileSharedByOthers(attachment.DiskPath, attachment.Id.Value)) return;
-
-        var path = FirmwarePathLocalizer.Localize(attachment.DiskPath, root);
-        try
-        {
-            if (File.Exists(path)) File.Delete(path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            warnings.Add($"Файл {attachment.Filename} остался на диске: {ex.Message}");
-        }
     }
 
     private static bool SamePath(string a, string b)

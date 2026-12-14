@@ -155,7 +155,7 @@ public class FirmwareExtraFilesTests : IDisposable
     /// <summary>Снятие вложения: запись уходит тумбстоуном (иначе удаление не доехало бы до коллег),
     /// файл с диска убирается.</summary>
     [Fact]
-    public void Remove_TombstonesRow_AndDeletesFile()
+    public void Remove_TombstonesRow_AndPreservesFile()
     {
         var (record, _, g, s, c) = SeedUploadedVersion();
         AddExtra(record, g, s, c, WriteSourceFile("лишнее.txt"), FwAttachmentKinds.Other, "ошиблись файлом");
@@ -165,7 +165,7 @@ public class FirmwareExtraFilesTests : IDisposable
             removedIds: new[] { attachment.Id!.Value });
 
         Assert.Empty(_db.GetFwAttachments(record.Id!.Value));
-        Assert.False(File.Exists(attachment.DiskPath));
+        Assert.True(File.Exists(attachment.DiskPath));
         // Строка осталась — снятие обязано продолжить путь к коллегам как положительный сигнал.
         Assert.NotEmpty(_db.GetFwAttachment(attachment.Id!.Value)!.DeletedAt);
     }
