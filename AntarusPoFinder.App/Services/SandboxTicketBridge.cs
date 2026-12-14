@@ -63,12 +63,20 @@ public static class SandboxTicketBridge
             var request = JsonSerializer.Deserialize<Request>(line) ?? throw new InvalidOperationException("Некорректный запрос тикета.");
             if (!File.Exists(ConfigService.DbPath)) throw new InvalidOperationException("Обычный профиль бета-версии не найден. Откройте Finder и войдите в него.");
             var services = new AppServices();
-            if (services.Cfg.AdRequireLogin())
-                throw new InvalidOperationException("В обычном Finder требуется вход AD. Откройте обычный Finder, войдите и создайте там тикет.");
+            // Повторяем штатный вход обычного Finder, а не доверяем роли и имени из песочницы.
+            var lastLogin = services.Cfg.AdLastLogin();
+            var validSession = AdSessionService.IsValid(services.Db, lastLogin, DateTime.Now);
+            if (AdSessionService.ShouldPromptAtStartup(services.Cfg.AdRequireLogin(), validSession))
+            {
+                var login = new AdStartupLoginDialog(services);
+                if (login.ShowDialog() != true) { Application.Current.Shutdown(); return; }
+            }
+            else if (!string.IsNullOrWhiteSpace(lastLogin)) services.CurrentAdLogin = lastLogin;
             if (!string.IsNullOrWhiteSpace(request.TicketId))
             {
                 // Тестовая база изолирована; подтверждаем приём состояния обычного тикета.
-                if (!await TicketRemoteSync.RefreshAsync(request.TicketId))
+                var previous = services.Db.GetTickets().FirstOrDefault(t => t.Id == request.TicketId);
+                if (!await TicketRemoteSync.RefreshAsync(request.TicketId, IsManualRequest(previous)))
                     throw new InvalidOperationException("Не удалось обновить настоящий тикет. Проверьте синхронизацию и повторите.");
                 var existing = services.Db.GetTickets().FirstOrDefault(t => t.Id == request.TicketId);
                 if (existing is null || !TicketVisibility.Visible(new[] { existing }, services.Cfg.CurrentRole(), services.CurrentUserName).Any())
@@ -146,7 +154,7 @@ public static class SandboxTicketBridge
                 {
                     var sent = services.RemoteAccess.RevokeManualRequest(ticket);
                     var cloud = await TicketRemoteSync.PushAsync();
-                    AppMessageBox.Show(sent || cloud
+                    AppMessageBox.Show(sent && cloud
                         ? "Запрос отозван. Уже пришедший запрос отклоните в RustDesk; активную сессию завершите в RustDesk."
                         : "Отзыв сохранён на этом ПК и ожидает синхронизации. Отклоняйте запросы в RustDesk до её завершения.", "RustDesk", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
@@ -162,6 +170,7 @@ public static class SandboxTicketBridge
                 if (!RustDeskClientCheck.Confirm(services.Cfg)) return;
                 if (!await TicketRemoteSync.RefreshAsync(ticket.Id))
                     throw new InvalidOperationException("Не удалось обновить состояние тикета. Проверьте синхронизацию и повторите подключение.");
+                if (!TicketRemoteSync.CanLaunch(window)) return;
                 var fresh = services.Db.GetTickets().FirstOrDefault(t => t.Id == ticket.Id);
                 var role = services.Cfg.CurrentRole();
                 if (fresh is null || (role != TicketVisibility.Programmer && !AppSessions.IsAdmin(role)) || !TicketRemoteAccess.IsOpen(fresh))
@@ -179,8 +188,9 @@ public static class SandboxTicketBridge
                 var exe = RustDeskService.ResolveExe(null) ?? throw new InvalidOperationException("RustDesk на этом компьютере не найден.");
                 if (!RustDeskClientCheck.Confirm(services.Cfg)) return;
                 AppMessageBox.Show("Наладчик должен подтвердить подключение в RustDesk на своём компьютере.", "Запрос подключения", MessageBoxButton.OK, MessageBoxImage.Information);
-                if (!await TicketRemoteSync.RefreshAsync(ticket.Id))
+                if (!await TicketRemoteSync.RefreshAsync(ticket.Id, manualRequest: true))
                     throw new InvalidOperationException("Не удалось обновить состояние тикета. Проверьте синхронизацию и повторите запрос.");
+                if (!TicketRemoteSync.CanLaunch(window)) return;
                 var fresh = services.Db.GetTickets().FirstOrDefault(t => t.Id == ticket.Id);
                 if (!TicketRemoteAccess.ProgrammerCanRequest(fresh, services.Cfg.CurrentRole()))
                     throw new InvalidOperationException("Запрос истёк, закрыт или больше недоступен для текущей роли.");
@@ -195,7 +205,7 @@ public static class SandboxTicketBridge
         {
             if (syncing) return;
             syncing = true;
-            try { await TicketRemoteSync.RefreshAsync(ticket.Id); if (window.IsLoaded) Refresh(); }
+            try { await TicketRemoteSync.RefreshAsync(ticket.Id, IsManualRequest(ticket)); if (window.IsVisible) Refresh(); }
             finally { syncing = false; }
         };
         syncTimer.Start();
@@ -208,4 +218,7 @@ public static class SandboxTicketBridge
         };
         window.Content = panel; Refresh(); window.Show();
     }
+
+    internal static bool IsManualRequest(Ticket? ticket) =>
+        ticket?.Text?.StartsWith(TicketRemoteAccess.ManualRequestMarker, StringComparison.Ordinal) == true;
 }

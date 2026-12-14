@@ -30,6 +30,9 @@ public sealed class TicketRemoteAccessController(AppServices services)
 
     private async Task OpenCoreAsync(Ticket ticket)
     {
+        // Текущий общий ключ шифрования доступен в исходниках. Пока приватность S3 не доказана,
+        // пароль нельзя публиковать; ручной запрос с подтверждением остаётся доступен.
+        EnsureSeamlessStorageSafe(false);
         EnsureCanOpen(FirmwareSandboxGuard.Active, _guard is not null);
         if (!TicketRemoteAccess.CanGrant(ticket, services.Cfg.CurrentRole(), services.CurrentUserName, Environment.MachineName))
             throw new InvalidOperationException("Открыть доступ можно только для своего баг-тикета на компьютере, где он создан.");
@@ -93,6 +96,11 @@ public sealed class TicketRemoteAccessController(AppServices services)
             guard.Dispose();
             throw new IOException("RustDesk не подтвердил временный доступ. Проверьте комплект RustDesk и совместимость локального IPC; доступ не опубликован.");
         }
+    }
+
+    internal static void EnsureSeamlessStorageSafe(bool storageProvenPrivate)
+    {
+        if (!storageProvenPrivate) throw new InvalidOperationException("Автоматическая выдача пароля временно недоступна: конфиденциальность хранилища не подтверждена. Используйте запрос подключения с подтверждением в RustDesk.");
     }
 
     internal static void HandleFailedPublication(bool publicationStarted, Action revokePublished)

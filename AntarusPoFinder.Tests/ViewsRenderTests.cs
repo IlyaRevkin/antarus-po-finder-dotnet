@@ -34,6 +34,19 @@ namespace AntarusPoFinder.Tests;
 [Collection("wpf")]
 public partial class ViewsRenderTests
 {
+    [Fact]
+    public void RemoteLaunchIsCancelledWhenWindowCloses()
+    {
+        Ui.Run(() =>
+        {
+            var button = new Button();
+            var window = new Window { Content = button, ShowInTaskbar = false };
+            window.Show();
+            Assert.True(AntarusPoFinder.App.Services.TicketRemoteSync.CanLaunch(window));
+            window.Close();
+            Assert.False(AntarusPoFinder.App.Services.TicketRemoteSync.CanLaunch(window));
+        });
+    }
     public sealed class TicketRemoteTestRow
     {
         public bool CanGrantRemote { get; set; }

@@ -6,6 +6,21 @@ namespace AntarusPoFinder.Tests;
 public sealed class SandboxTicketBridgeTests
 {
     [Fact]
+    public void ManualTicketUsesItsOwnRevocationChannel()
+    {
+        var ticket = new AntarusPoFinder.Core.Domain.Ticket { Text = AntarusPoFinder.Core.Services.RemoteAssist.TicketRemoteAccess.ManualRequestMarker + " проверка" };
+        Assert.True(SandboxTicketBridge.IsManualRequest(ticket));
+        ticket.Text = "Обычный тикет";
+        Assert.False(SandboxTicketBridge.IsManualRequest(ticket));
+        Assert.False(SandboxTicketBridge.IsManualRequest(null));
+    }
+    [Fact]
+    public void SeamlessGrantRequiresProvenPrivateStorage()
+    {
+        Assert.Throws<InvalidOperationException>(() => TicketRemoteAccessController.EnsureSeamlessStorageSafe(false));
+        TicketRemoteAccessController.EnsureSeamlessStorageSafe(true);
+    }
+    [Fact]
     public void ChildStartsInOrdinaryProfileWithoutTestOverrides()
     {
         var names = new[] { "ANTARUS_TEST_APPDATA", "ANTARUS_TEST_INSTANCE_ID", "ANTARUS_FIRMWARE_TEST_SANDBOX", "ANTARUS_FIRMWARE_TEST_SOURCE" };
@@ -37,4 +52,22 @@ public sealed class SandboxTicketBridgeTests
     [InlineData("", false)]
     public void RemoteSyncAcceptsOnlySafeTicketIds(string id, bool expected) =>
         Assert.Equal(expected, TicketRemoteSync.IsSafeId(id));
+
+    [Theory]
+    [InlineData(true, true, true, false, false)]
+    [InlineData(true, false, true, true, true)]
+    [InlineData(true, true, true, true, true)]
+    [InlineData(true, true, false, false, true)]
+    [InlineData(false, false, true, true, true)]
+    [InlineData(false, false, false, false, false)]
+    public void CloudIsAuthoritativeWhenEnabled(bool lanConfigured, bool lanOk, bool cloudConfigured, bool cloudOk, bool expected) =>
+        Assert.Equal(expected, TicketRemoteSync.ChannelsConfirmed(lanConfigured, lanOk, cloudConfigured, cloudOk));
+
+    [Fact]
+    public void PartialOrDisabledCredentialsStillRequireCloudConfirmation()
+    {
+        var partial = new AntarusPoFinder.Core.Services.S3Settings("endpoint", "bucket", "region", "", "access", "", "", false);
+        Assert.True(TicketRemoteSync.CloudMayBeInUse(partial));
+        Assert.False(TicketRemoteSync.ChannelsConfirmed(true, true, TicketRemoteSync.CloudMayBeInUse(partial), false));
+    }
 }

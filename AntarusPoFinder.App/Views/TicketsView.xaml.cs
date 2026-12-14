@@ -475,7 +475,7 @@ ApplyScopeHint();
             {
                 var delivered = _services.RemoteAccess.RevokeManualRequest(row.Ticket);
                 var cloud = await TicketRemoteSync.PushAsync();
-                _host.ShowStatus(delivered || cloud ? "Запрос отозван. Уже пришедший запрос отклоните в RustDesk." :
+                _host.ShowStatus(delivered && cloud ? "Запрос отозван. Уже пришедший запрос отклоните в RustDesk." :
                     "Отзыв сохранён на этом ПК и ожидает синхронизации. Отклоняйте запросы в RustDesk до её завершения.", category: NotificationCategory.General);
             }
             if (hosting) _host.ShowStatus("Доступ программисту закрыт", category: NotificationCategory.General);
@@ -488,7 +488,7 @@ ApplyScopeHint();
     private async void ConnectRustDesk_Click(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
-        if (sender is not FrameworkElement { DataContext: TicketRow row } ||
+        if (sender is not FrameworkElement source || source.DataContext is not TicketRow row ||
             !row.CanConnectRemote) return;
 
         try
@@ -505,6 +505,7 @@ ApplyScopeHint();
             if (!RustDeskClientCheck.Confirm(_services.Cfg)) return;
             if (!await TicketRemoteSync.RefreshAsync(row.Ticket.Id))
                 throw new InvalidOperationException("Не удалось обновить состояние тикета. Проверьте синхронизацию и повторите подключение.");
+            if (!TicketRemoteSync.CanLaunch(source)) return;
             var fresh = _services.Db.GetTickets().FirstOrDefault(t => t.Id == row.Ticket.Id);
             var role = _services.Cfg.CurrentRole();
             if (fresh is null || (role != TicketVisibility.Programmer && !AppSessions.IsAdmin(role)) || !TicketRemoteAccess.IsOpen(fresh))
@@ -527,14 +528,15 @@ ApplyScopeHint();
     private async void RequestRustDesk_Click(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
-        if (sender is not FrameworkElement { DataContext: TicketRow row } || !row.CanRequestRemote) return;
+        if (sender is not FrameworkElement source || source.DataContext is not TicketRow row || !row.CanRequestRemote) return;
         try
         {
             var exe = RustDeskService.ResolveExe(null) ?? throw new InvalidOperationException("RustDesk на этом компьютере не найден.");
             if (!RustDeskClientCheck.Confirm(_services.Cfg)) return;
             AppMessageBox.Show("На компьютере наладчика потребуется подтвердить запрос в RustDesk. Пароль из тикета не передаётся, настройки RustDesk не меняются.", "Запрос подключения", MessageBoxButton.OK, MessageBoxImage.Information);
-            if (!await TicketRemoteSync.RefreshAsync(row.Ticket.Id))
+            if (!await TicketRemoteSync.RefreshAsync(row.Ticket.Id, manualRequest: true))
                 throw new InvalidOperationException("Не удалось обновить состояние тикета. Проверьте синхронизацию и повторите запрос.");
+            if (!TicketRemoteSync.CanLaunch(source)) return;
             var fresh = _services.Db.GetTickets().FirstOrDefault(t => t.Id == row.Ticket.Id);
             if (!TicketRemoteAccess.ProgrammerCanRequest(fresh, _services.Cfg.CurrentRole()))
                 throw new InvalidOperationException("Запрос истёк, закрыт или больше недоступен для текущей роли.");

@@ -518,6 +518,9 @@ public partial class Database : IDisposable
                  remote_updated_at TEXT NOT NULL DEFAULT '',
                  remote_tag        TEXT NOT NULL DEFAULT ''
              );
+             CREATE TABLE IF NOT EXISTS ticket_remote_revocations (
+                 object_key TEXT PRIMARY KEY NOT NULL
+             );
 
              CREATE TABLE IF NOT EXISTS app_users (
                  id              INTEGER PRIMARY KEY AUTOINCREMENT,

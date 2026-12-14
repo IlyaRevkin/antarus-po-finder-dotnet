@@ -77,11 +77,38 @@ public sealed class S3TicketStorage : ITicketStorage
     public async Task<string?> PutAsync(string relativeKey, string json, CancellationToken ct = default)
     {
         if (!CanSync) return "Хранилище на хостинге не настроено";
+        // Старые локальные тикеты тоже могут содержать пароль; не отправляем его в S3.
+        if (TicketStorageSync.IsTicketObject(relativeKey))
+        {
+            try { json = RemoveRemotePassword(json); }
+            catch { return "Не удалось безопасно подготовить тикет"; }
+        }
         // ⚠️ Тип БЕЗ параметров: S3Client.BuildRequest кладёт его в MediaTypeHeaderValue, а тот на
         // «application/json; charset=utf-8» бросает FormatException — запрос не ушёл бы вовсе, и
         // выглядело бы это как «хранилище не отвечает». JSON и так читается как UTF-8.
         var result = await _client.PutBytesAsync(_settings, Absolute(relativeKey),
             Encoding.UTF8.GetBytes(json), "application/json", ct).ConfigureAwait(false);
         return result.Ok ? null : result.Error ?? "не удалось положить объект";
+    }
+
+    internal static string RemoveRemotePassword(string json)
+    {
+        var node = System.Text.Json.Nodes.JsonNode.Parse(json)?.AsObject() ?? throw new System.FormatException();
+        foreach (var key in node.Select(p => p.Key).Where(k => k.Equals("remoteAccessPassword", StringComparison.OrdinalIgnoreCase)).ToArray())
+            node.Remove(key);
+        return node.ToJsonString();
+    }
+
+    public async Task<string?> PutImmutableRevocationAsync(string relativeKey, CancellationToken ct = default)
+    {
+        if (!CanSync || !relativeKey.StartsWith(TicketStorageSync.RevocationFolder + "/", StringComparison.Ordinal))
+            return "Отзыв недоступен";
+        var (existing, error) = await GetAsync(relativeKey, ct).ConfigureAwait(false);
+        if (error is not null) return error;
+        if (existing is not null) return existing == TicketStorageSync.RevocationContent ? null : "Некорректный маркер отзыва";
+        var result = await _client.PutRevocationIfAbsentAsync(_settings, Absolute(relativeKey), Encoding.UTF8.GetBytes(TicketStorageSync.RevocationContent), ct).ConfigureAwait(false);
+        if (result.Ok) return null;
+        (existing, error) = await GetAsync(relativeKey, ct).ConfigureAwait(false);
+        return error ?? (existing == TicketStorageSync.RevocationContent ? null : "Не удалось подтвердить отзыв");
     }
 }

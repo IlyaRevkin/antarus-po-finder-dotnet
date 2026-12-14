@@ -66,6 +66,30 @@ namespace AntarusPoFinder.Core.Services;
 /// выкладывается заново с ближайшей синхронизацией.</summary>
 public static class TicketStorageSync
 {
+    public const string RevocationFolder = RootFolder + "/remote-revocations";
+    public const string RevocationContent = "revoked";
+    public static string RevocationKeyFor(Ticket ticket)
+    {
+        var value = System.Text.Encoding.UTF8.GetBytes(ticket.Id + "\n" + ticket.CreatedAt);
+        return RevocationFolder + "/" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(value)).ToLowerInvariant() + ".txt";
+    }
+    // Ciphertext contains a fresh random nonce; its hash identifies a grant without exposing it.
+    public static string GrantRevocationKeyFor(string ticketId, string ciphertext)
+    {
+        var value = System.Text.Encoding.UTF8.GetBytes(ticketId + "\n" + ciphertext);
+        return RevocationFolder + "/grant-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(value)).ToLowerInvariant() + ".txt";
+    }
+    public static async Task<bool> IsGrantUnrevokedAsync(ITicketStorage storage, Ticket ticket, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(ticket.RemoteAccessPassword)) return false;
+        var (marker, error) = await storage.GetAsync(GrantRevocationKeyFor(ticket.Id, ticket.RemoteAccessPassword), ct);
+        return error is null && marker is null;
+    }
+    public static async Task<bool> IsManualRequestUnrevokedAsync(ITicketStorage storage, Ticket ticket, CancellationToken ct = default)
+    {
+        var (marker, error) = await storage.GetAsync(RevocationKeyFor(ticket), ct);
+        return error is null && marker is null;
+    }
     /// <summary>Корневая папка тикетов в бакете. Та же, куда кладётся разовая выгрузка архивом
     /// (TicketExportService.StorageFolder) — это одно и то же хозяйство, разделять его на две
     /// верхние папки незачем.</summary>
@@ -263,6 +287,21 @@ public static class TicketStorageSync
     /// пула. Сам поход в сеть внутри S3Client контекст не держит, так что интерфейс не стоит.</summary>
     public static async Task<Result> RunAsync(Database db, ITicketStorage storage, CancellationToken ct = default)
     {
+        foreach (var key in db.GetRemoteRevocationKeys())
+        {
+            var error = await storage.PutImmutableRevocationAsync(key, ct);
+            if (error is not null) return Result.Fail(error);
+            db.MarkRemoteRevocationPublished(key);
+        }
+        // Публикуем отзыв до чтения устаревшего снимка старого клиента.
+        foreach (var t in db.GetTickets().Where(t =>
+            t.Text.StartsWith(RemoteAssist.TicketRemoteAccess.ManualRequestMarker, StringComparison.Ordinal) &&
+            (t.Status == TicketStatus.Closed ||
+             (!string.IsNullOrWhiteSpace(t.RemoteAccessUpdatedAt) && string.IsNullOrWhiteSpace(t.RemoteAccessPassword)))))
+        {
+            var error = await storage.PutImmutableRevocationAsync(RevocationKeyFor(t), ct);
+            if (error is not null) return Result.Fail(error);
+        }
         var listing = await storage.ListAsync(RootFolder + "/", ct);
         if (!listing.Ok) return Result.Fail(listing.Error ?? "хранилище не ответило");
 
@@ -374,6 +413,8 @@ public sealed record TicketStorageListing(bool Ok, string? Error, IReadOnlyList<
 /// реализация, см. S3TicketStorage.</summary>
 public interface ITicketStorage
 {
+    Task<string?> PutImmutableRevocationAsync(string relativeKey, CancellationToken ct = default) =>
+        Task.FromResult<string?>("Хранилище не поддерживает неизменяемые отзывы");
     Task<TicketStorageListing> ListAsync(string relativePrefix, CancellationToken ct = default);
 
     /// <summary>Содержимое объекта или причина, по которой его не прочитать. Отсутствие объекта —

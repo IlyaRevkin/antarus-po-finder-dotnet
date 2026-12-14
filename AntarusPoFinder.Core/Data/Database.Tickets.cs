@@ -6,6 +6,24 @@ namespace AntarusPoFinder.Core.Data;
 
 public partial class Database
 {
+    private void RememberGrantRevocation(string id)
+    {
+        var password = ExecuteScalar("SELECT remote_access_password FROM tickets WHERE id=@id", cmd => cmd.Parameters.AddWithValue("@id", id)) as string;
+        if (string.IsNullOrWhiteSpace(password)) return;
+        var key = Services.TicketStorageSync.GrantRevocationKeyFor(id, password);
+        ExecuteNonQuery("INSERT OR IGNORE INTO ticket_remote_revocations(object_key) VALUES(@key)", cmd => cmd.Parameters.AddWithValue("@key", key));
+    }
+
+    public List<string> GetRemoteRevocationKeys()
+    {
+        var result = new List<string>();
+        using var r = ExecuteReader("SELECT object_key FROM ticket_remote_revocations ORDER BY object_key");
+        while (r.Read()) result.Add(r.GetString(0));
+        return result;
+    }
+
+    public void MarkRemoteRevocationPublished(string key) =>
+        ExecuteNonQuery("DELETE FROM ticket_remote_revocations WHERE object_key=@key", cmd => cmd.Parameters.AddWithValue("@key", key));
     public bool TicketExists(string id) =>
         ExecuteScalar("SELECT 1 FROM tickets WHERE id=@id", cmd => cmd.Parameters.AddWithValue("@id", id)) is not null;
 
@@ -66,6 +84,8 @@ public partial class Database
         var current = ExecuteScalar("SELECT updated_at FROM tickets WHERE id=@id", cmd => cmd.Parameters.AddWithValue("@id", ticketId)) as string;
         if (current is null) return false;
         if (string.CompareOrdinal(updatedAt, current) <= 0) return true; // known but stale — already applied, don't retry forever
+
+        if (status == TicketStatus.Closed) RememberGrantRevocation(ticketId);
 
         ExecuteNonQuery("""
             UPDATE tickets SET status=@s, updated_at=@u,
@@ -168,6 +188,8 @@ public partial class Database
 
         if (!newer) return remoteChanged || rustDeskIdChanged || machineNameChanged;
 
+        if (t.Status == TicketStatus.Closed) RememberGrantRevocation(t.Id);
+
         var status = ExecuteScalar("SELECT status FROM tickets WHERE id=@id",
             cmd => cmd.Parameters.AddWithValue("@id", t.Id)) as string ?? "";
         ExecuteNonQuery("""
@@ -193,6 +215,9 @@ public partial class Database
         var current = ExecuteScalar("SELECT remote_access_updated_at FROM tickets WHERE id=@id",
             cmd => cmd.Parameters.AddWithValue("@id", id)) as string;
         if (current is null || string.CompareOrdinal(at, current) <= 0) return false;
+        var previousPassword = ExecuteScalar("SELECT remote_access_password FROM tickets WHERE id=@id", cmd => cmd.Parameters.AddWithValue("@id", id)) as string;
+        if (!string.IsNullOrWhiteSpace(previousPassword) && previousPassword != TicketRemoteAccess.ValidCiphertext(password))
+            RememberGrantRevocation(id);
         ExecuteNonQuery("""
             UPDATE tickets SET
                 rustdesk_id=CASE WHEN @rd='' THEN rustdesk_id ELSE @rd END,

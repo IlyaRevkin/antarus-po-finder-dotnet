@@ -24,6 +24,56 @@ namespace AntarusPoFinder.Tests;
 public class TicketStorageSyncTests
 {
     [Fact]
+    public async Task GrantRevocationPersistsAndDoesNotBlockNextGrant()
+    {
+        using var machines = new TwoMachines();
+        var storage = new FakeStorage();
+        var ticket = NewTicket("grant-generation");
+        ticket.Type = TicketType.FwBug; ticket.RustDeskId = "123456789";
+        ticket.RemoteAccessPassword = AntarusPoFinder.Core.Services.RemoteAssist.TicketRemoteAccess.Encrypt("Synthetic123");
+        ticket.RemoteAccessUpdatedAt = "2026-12-01T10:01:00.000";
+        machines.DbA.InsertTicketIfMissing(ticket);
+        var first = ticket.RemoteAccessPassword;
+        machines.DbA.ApplyTicketRemoteAccess(ticket.Id, ticket.RustDeskId, "", "", "2026-12-01T10:02:00.000");
+        var second = AntarusPoFinder.Core.Services.RemoteAssist.TicketRemoteAccess.Encrypt("Synthetic456");
+        machines.DbA.ApplyTicketRemoteAccess(ticket.Id, ticket.RustDeskId, second, "", "2026-12-01T10:03:00.000");
+        Assert.True((await TicketStorageSync.RunAsync(machines.DbA, storage)).Ok);
+        ticket.RemoteAccessPassword = first;
+        Assert.False(await TicketStorageSync.IsGrantUnrevokedAsync(storage, ticket));
+        ticket.RemoteAccessPassword = second;
+        Assert.True(await TicketStorageSync.IsGrantUnrevokedAsync(storage, ticket));
+    }
+
+    [Fact]
+    public void S3PayloadNeverContainsRemotePassword()
+    {
+        var input = "{\"id\":\"t\",\"remoteAccessPassword\":\"synthetic\",\"text\":\"ok\"}";
+        var output = S3TicketStorage.RemoveRemotePassword(input);
+        Assert.DoesNotContain("synthetic", output);
+        Assert.Contains("ok", output);
+    }
+    [Fact]
+    public async Task OldClientOverwritingSnapshotCannotUndoImmutableRevocation()
+    {
+        using var machines = new TwoMachines();
+        var storage = new FakeStorage();
+        var ticket = NewTicket("manual-revocation", AntarusPoFinder.Core.Services.RemoteAssist.TicketRemoteAccess.ManualRequestMarker + " help");
+        ticket.Type = TicketType.FwBug; ticket.RustDeskId = "123456789";
+        machines.DbA.InsertTicketIfMissing(ticket);
+        await TicketStorageSync.RunAsync(machines.DbA, storage);
+        var oldSnapshot = storage.Objects[TicketStorageSync.RelativeKeyFor(ticket)];
+        await TicketStorageSync.RunAsync(machines.DbB, storage);
+        machines.DbA.ApplyTicketRemoteAccess(ticket.Id, ticket.RustDeskId, "", "", "2026-12-01T10:02:00.000");
+        Assert.True((await TicketStorageSync.RunAsync(machines.DbA, storage)).Ok);
+        storage.Seed(TicketStorageSync.RelativeKeyFor(ticket), oldSnapshot); // старый клиент делает безусловный PUT
+        var (json, error) = await storage.GetAsync(TicketStorageSync.RelativeKeyFor(ticket));
+        Assert.Null(error);
+        var stale = TicketStorageSync.TryParse(json!)!;
+        Assert.False(await TicketStorageSync.IsManualRequestUnrevokedAsync(storage, stale));
+        storage.UnreadableKeys.Add(TicketStorageSync.RevocationKeyFor(ticket));
+        Assert.False(await TicketStorageSync.IsManualRequestUnrevokedAsync(storage, stale));
+    }
+    [Fact]
     public async Task RemoteAccessRevokeAfterUnchangedSeenTagReachesOtherMachine()
     {
         using var machines = new TwoMachines();
@@ -275,6 +325,15 @@ public class TicketStorageSyncTests
             Puts++;
             if (PutError is not null) return Task.FromResult<string?>(PutError);
             Write(relativeKey, json);
+            return Task.FromResult<string?>(null);
+        }
+
+        public Task<string?> PutImmutableRevocationAsync(string relativeKey, CancellationToken ct = default)
+        {
+            if (PutError is not null) return Task.FromResult<string?>(PutError);
+            if (_objects.TryGetValue(relativeKey, out var existing))
+                return Task.FromResult<string?>(existing == TicketStorageSync.RevocationContent ? null : "conflict");
+            Write(relativeKey, TicketStorageSync.RevocationContent);
             return Task.FromResult<string?>(null);
         }
     }

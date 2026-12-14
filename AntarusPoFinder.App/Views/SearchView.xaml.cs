@@ -3344,7 +3344,7 @@ public partial class SearchView : UserControl
         }
         var role = _services.Cfg.CurrentRole();
         var canGrant = role == TicketVisibility.Naladchik;
-        var manualOnly = !canGrant && AppSessions.IsAdmin(role);
+        var manualOnly = canGrant || AppSessions.IsAdmin(role);
         var dlg = new FwBugDialog(label, remoteHelp, canGrant || manualOnly, manualApproval: manualOnly) { Owner = Window.GetWindow(this) };
         if (dlg.ShowDialog() != true) return;
 

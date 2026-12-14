@@ -133,6 +133,22 @@ public sealed class S3Client
         catch (Exception ex) { return Result.Fail(Explain(ex)); }
     }
 
+    // Отзыв создаётся атомарно и никогда не заменяет существующий объект.
+    internal async Task<Result> PutRevocationIfAbsentAsync(S3Settings s, string key, byte[] content, CancellationToken ct = default)
+    {
+        if (!s.CanPublish || IsSandbox() || !key.Contains("/tickets/remote-revocations/", StringComparison.Ordinal) &&
+            !key.StartsWith("tickets/remote-revocations/", StringComparison.Ordinal))
+            return Result.Fail("Запись отзыва недоступна");
+        try
+        {
+            using var request = BuildRequest(s, HttpMethod.Put, key, content, "text/plain", DateTimeOffset.UtcNow);
+            request.Headers.TryAddWithoutValidation("If-None-Match", "*");
+            using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+            return response.IsSuccessStatusCode ? Result.Success(PublicUrl(s, key)) : Result.Fail("Не удалось создать отзыв");
+        }
+        catch (Exception ex) { return Result.Fail(Explain(ex)); }
+    }
+
     /// <summary>Неудачная ЗАПИСЬ в хранилище — единственное место, через которое проходят все до
     /// одной выкладки: инструкции, тикеты, резервные копии, слепки. Поэтому строка в журнал
     /// пишется здесь, а не в десятке вызывающих: «выложить не удалось» молча глотают почти все они
