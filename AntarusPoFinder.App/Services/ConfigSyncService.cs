@@ -412,6 +412,10 @@ public static class ConfigSyncService
         var root = source.RootPath;
         var localRevision = LocalWatermarkRevision(services);
         var read = await Task.Run(() => ReadShared(root, localRevision));
+        // История распечатанных ссылок — добавочный журнал, независимый от ревизии общего конфига:
+        // её необходимо забирать и при неизменившейся ревизии, иначе изменения коллег не доедут.
+        var historyError = await InstructionHistorySync.SyncAsync(services, root);
+        if (historyError is not null) AppLog.Warn(AppLog.AreaDb, historyError);
         if (read.ReadSucceeded) services.Cfg.RecordSharedDataAccess(source, write: false);
         if (read.Snapshot is null) return (null, read.Error, null);
 

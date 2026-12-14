@@ -110,6 +110,10 @@ public partial class Database
     {
         if (fwVersionId <= 0) return;
 
+        // Сохранённый код может уже находиться на шкафу. До перестроения запоминаем адрес как
+        // кандидат: само наличие рассчитанного QR не доказывает печать или публикацию документа.
+        RememberInstructionQrCandidate(GetFwQrCode(fwVersionId));
+
         ExecuteNonQuery("""
             INSERT INTO fw_qr_codes(fw_version_id, sync_id, payload, kind, hole, source_path,
                                     fingerprint, built_at)
@@ -141,18 +145,24 @@ public partial class Database
         return result;
     }
 
-    public void DeleteFwQrCode(int fwVersionId) =>
-        ExecuteNonQuery("DELETE FROM fw_qr_codes WHERE fw_version_id = @id",
-            cmd => cmd.Parameters.AddWithValue("@id", fwVersionId));
+    public void DeleteFwQrCode(int fwVersionId)
+    {
+        RememberInstructionQrCandidate(GetFwQrCode(fwVersionId));
+        ExecuteNonQuery("DELETE FROM fw_qr_codes WHERE fw_version_id = @id", cmd => cmd.Parameters.AddWithValue("@id", fwVersionId));
+    }
 
     /// <summary>Убрать коды версий, которым они больше не положены — откаченных, архивных и тех,
     /// чьей записи в базе уже нет. Возврат — сколько строк унесено (для журнала прохода).
     ///
     /// Отдельным запросом, а не перебором в коде: условие «кому положено» одно и то же и здесь, и в
     /// <see cref="GetFwQrSubjects"/>, и разъехаться им нельзя.</summary>
-    public int PruneFwQrCodes() => ExecuteNonQuery("""
+    public int PruneFwQrCodes()
+    {
+        ImportKnownInstructionQrLinks();
+        return ExecuteNonQuery("""
         DELETE FROM fw_qr_codes WHERE fw_version_id NOT IN (
             SELECT id FROM fw_versions WHERE archived = 0 AND (status IS NULL OR status = 'active')
         )
         """);
+    }
 }
