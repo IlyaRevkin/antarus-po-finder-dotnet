@@ -264,7 +264,14 @@ public class FirmwareSandboxMatchPlanTests
             Assert.DoesNotContain(InstructionUnverifiedSource.Parse(System.Text.Json.JsonSerializer.Serialize(visible)),
                 x => x.VersionRaw == known);
         }
-        finally { SqliteConnection.ClearAllPools(); if (Directory.Exists(root)) Directory.Delete(root, true); }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            var safeRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath())) + Path.DirectorySeparatorChar;
+            var absolute = Path.GetFullPath(root);
+            if (!absolute.StartsWith(safeRoot, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Unsafe temporary path.");
+            if (Directory.Exists(absolute)) Directory.Delete(absolute, true);
+        }
     }
 
     [Fact]
