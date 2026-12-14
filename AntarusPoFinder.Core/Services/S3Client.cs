@@ -149,6 +149,22 @@ public sealed class S3Client
         catch (Exception ex) { return Result.Fail(Explain(ex)); }
     }
 
+    // События ручной выдачи разрешены только внутри выделенного каталога и не перезаписываются.
+    internal async Task<Result> PutManualIssueIfAbsentAsync(S3Settings s, string key, byte[] content, CancellationToken ct = default)
+    {
+        if (!s.CanPublish || IsSandbox() || !key.Contains("/tickets/remote-requests/", StringComparison.Ordinal) &&
+            !key.StartsWith("tickets/remote-requests/", StringComparison.Ordinal))
+            return Result.Fail("Запись запроса недоступна");
+        try
+        {
+            using var request = BuildRequest(s, HttpMethod.Put, key, content, "application/json", DateTimeOffset.UtcNow);
+            request.Headers.TryAddWithoutValidation("If-None-Match", "*");
+            using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+            return response.IsSuccessStatusCode ? Result.Success(PublicUrl(s, key)) : Result.Fail("Не удалось создать запрос");
+        }
+        catch (Exception ex) { return Result.Fail(Explain(ex)); }
+    }
+
     /// <summary>Неудачная ЗАПИСЬ в хранилище — единственное место, через которое проходят все до
     /// одной выкладки: инструкции, тикеты, резервные копии, слепки. Поэтому строка в журнал
     /// пишется здесь, а не в десятке вызывающих: «выложить не удалось» молча глотают почти все они

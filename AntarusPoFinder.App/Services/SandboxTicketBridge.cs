@@ -76,7 +76,9 @@ public static class SandboxTicketBridge
             {
                 // Тестовая база изолирована; подтверждаем приём состояния обычного тикета.
                 var previous = services.Db.GetTickets().FirstOrDefault(t => t.Id == request.TicketId);
-                if (!await TicketRemoteSync.RefreshAsync(request.TicketId, IsManualRequest(previous)))
+                // Просмотреть отозванный тикет можно: непрерывную проверку отзыва выполняем
+                // отдельно непосредственно перед каждым запуском RustDesk.
+                if (!await TicketRemoteSync.RefreshAsync(request.TicketId, IsManualRequest(previous), requireUnrevoked: false))
                     throw new InvalidOperationException("Не удалось обновить настоящий тикет. Проверьте синхронизацию и повторите.");
                 var existing = services.Db.GetTickets().FirstOrDefault(t => t.Id == request.TicketId);
                 if (existing is null || !TicketVisibility.Visible(new[] { existing }, services.Cfg.CurrentRole(), services.CurrentUserName).Any())
@@ -218,7 +220,7 @@ public static class SandboxTicketBridge
         {
             if (syncing) return;
             syncing = true;
-            try { await TicketRemoteSync.RefreshAsync(ticket.Id, IsManualRequest(ticket)); if (window.IsVisible) Refresh(); }
+            try { await TicketRemoteSync.RefreshAsync(ticket.Id, IsManualRequest(ticket), requireUnrevoked: false); if (window.IsVisible) Refresh(); }
             finally { syncing = false; }
         };
         syncTimer.Start();

@@ -67,6 +67,7 @@ namespace AntarusPoFinder.Core.Services;
 public static class TicketStorageSync
 {
     public const string RevocationFolder = RootFolder + "/remote-revocations";
+    public const string ManualIssueFolder = RootFolder + "/remote-requests";
     public const string RevocationContent = "revoked";
     public static string RevocationKeyFor(Ticket ticket)
     {
@@ -79,6 +80,36 @@ public static class TicketStorageSync
     {
         var value = System.Text.Encoding.UTF8.GetBytes(ticketId + "\n" + ciphertext);
         return RevocationFolder + "/grant-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(value)).ToLowerInvariant() + ".txt";
+    }
+    public sealed record ManualIssue(string TicketId, string Revision, string RequestId, string ExpiresAt, string RustDeskId);
+    public static string ManualIssueKeyFor(string ticketId, string revision)
+    {
+        var value = System.Text.Encoding.UTF8.GetBytes(ticketId + "\n" + revision);
+        return ManualIssueFolder + "/" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(value)).ToLowerInvariant() + ".json";
+    }
+    public static string ManualIssueJson(Ticket t) => JsonSerializer.Serialize(
+        new ManualIssue(t.Id, t.RemoteAccessUpdatedAt, t.ManualRequestId, t.RemoteAccessExpiresAt, t.RustDeskId), JsonOptions);
+
+    /// <summary>Восстановление поколения из неизменяемого события, если старый клиент стёр новое поле из снимка.</summary>
+    public static async Task<(Ticket Ticket, bool? Unrevoked)> ReconcileManualIssueAsync(ITicketStorage storage, Ticket ticket, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(ticket.RemoteAccessUpdatedAt) || !string.IsNullOrEmpty(ticket.RemoteAccessPassword))
+            return (ticket, null); // старый формат или парольный доступ
+        var (json, error) = await storage.GetAsync(ManualIssueKeyFor(ticket.Id, ticket.RemoteAccessUpdatedAt), ct);
+        if (error is not null || json is null) { ticket.ManualRequestId = ""; ticket.RemoteAccessExpiresAt = ""; return (ticket, false); }
+        ManualIssue? issue;
+        try { issue = JsonSerializer.Deserialize<ManualIssue>(json, JsonOptions); }
+        catch (JsonException) { issue = null; }
+        if (issue is null || issue.TicketId != ticket.Id || issue.Revision != ticket.RemoteAccessUpdatedAt ||
+            !Guid.TryParseExact(issue.RequestId, "N", out _) || string.IsNullOrWhiteSpace(issue.RustDeskId) ||
+            !issue.RustDeskId.All(char.IsAsciiDigit) || !DateTimeOffset.TryParse(issue.ExpiresAt, out _))
+        { ticket.ManualRequestId = ""; ticket.RemoteAccessExpiresAt = ""; return (ticket, false); }
+        ticket.ManualRequestId = issue.RequestId;
+        ticket.RemoteAccessExpiresAt = issue.ExpiresAt;
+        ticket.RustDeskId = issue.RustDeskId;
+        var valid = await IsManualRequestUnrevokedAsync(storage, ticket, ct);
+        if (!valid) { ticket.ManualRequestId = ""; ticket.RemoteAccessExpiresAt = ""; }
+        return (ticket, valid);
     }
     public static async Task<bool> IsGrantUnrevokedAsync(ITicketStorage storage, Ticket ticket, CancellationToken ct = default)
     {
@@ -295,6 +326,14 @@ public static class TicketStorageSync
             if (error is not null) return Result.Fail(error);
             db.MarkRemoteRevocationPublished(key);
         }
+        // Сначала неизменяемое событие, затем изменяемый снимок тикета. Старый клиент может
+        // стереть незнакомое поле из снимка, но не удалит событие с nonce и сроком.
+        foreach (var ticket in db.GetTickets().Where(t => Guid.TryParseExact(t.ManualRequestId, "N", out _) &&
+                     !string.IsNullOrEmpty(t.RemoteAccessUpdatedAt) && t.Status != TicketStatus.Closed))
+        {
+            var error = await storage.PutImmutableManualIssueAsync(ManualIssueKeyFor(ticket.Id, ticket.RemoteAccessUpdatedAt), ManualIssueJson(ticket), ct);
+            if (error is not null) return Result.Fail(error);
+        }
         // Публикуем отзыв до чтения устаревшего снимка старого клиента.
         foreach (var t in db.GetTickets().Where(t =>
             t.Text.StartsWith(RemoteAssist.TicketRemoteAccess.ManualRequestMarker, StringComparison.Ordinal) &&
@@ -344,7 +383,13 @@ public static class TicketStorageSync
             var ticket = TryParse(json);
             if (ticket is null) { failed++; continue; }
 
+            var reconciled = await ReconcileManualIssueAsync(storage, ticket, ct);
+            ticket = reconciled.Ticket;
+
             var changed = db.ApplyRemoteTicket(ticket);
+            if (reconciled.Unrevoked is not null)
+                changed |= db.ApplyManualIssueReconciliation(ticket.Id, ticket.RemoteAccessUpdatedAt,
+                    ticket.ManualRequestId, ticket.RemoteAccessExpiresAt);
             remoteAccessRevisions[key] = ticket.RemoteAccessUpdatedAt;
             if (string.IsNullOrEmpty(ticket.RustDeskId)) missingRemoteRustDeskIds.Add(key);
             if (string.IsNullOrEmpty(ticket.MachineName)) missingRemoteMachineNames.Add(key);
@@ -418,6 +463,8 @@ public interface ITicketStorage
 {
     Task<string?> PutImmutableRevocationAsync(string relativeKey, CancellationToken ct = default) =>
         Task.FromResult<string?>("Хранилище не поддерживает неизменяемые отзывы");
+    Task<string?> PutImmutableManualIssueAsync(string relativeKey, string json, CancellationToken ct = default) =>
+        Task.FromResult<string?>("Хранилище не поддерживает неизменяемые запросы");
     Task<TicketStorageListing> ListAsync(string relativePrefix, CancellationToken ct = default);
 
     /// <summary>Содержимое объекта или причина, по которой его не прочитать. Отсутствие объекта —

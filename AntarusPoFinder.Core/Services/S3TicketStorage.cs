@@ -111,4 +111,17 @@ public sealed class S3TicketStorage : ITicketStorage
         (existing, error) = await GetAsync(relativeKey, ct).ConfigureAwait(false);
         return error ?? (existing == TicketStorageSync.RevocationContent ? null : "Не удалось подтвердить отзыв");
     }
+
+    public async Task<string?> PutImmutableManualIssueAsync(string relativeKey, string json, CancellationToken ct = default)
+    {
+        if (!CanSync || !relativeKey.StartsWith(TicketStorageSync.ManualIssueFolder + "/", StringComparison.Ordinal))
+            return "Событие запроса недоступно";
+        var (existing, error) = await GetAsync(relativeKey, ct).ConfigureAwait(false);
+        if (error is not null) return error;
+        if (existing is not null) return existing == json ? null : "Конфликт события запроса";
+        var result = await _client.PutManualIssueIfAbsentAsync(_settings, Absolute(relativeKey), Encoding.UTF8.GetBytes(json), ct).ConfigureAwait(false);
+        if (result.Ok) return null;
+        (existing, error) = await GetAsync(relativeKey, ct).ConfigureAwait(false);
+        return error ?? (existing == json ? null : "Не удалось подтвердить событие запроса");
+    }
 }

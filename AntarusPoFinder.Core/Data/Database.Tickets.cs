@@ -252,6 +252,24 @@ public partial class Database
         return true;
     }
 
+    /// <summary>Применить подтверждённое неизменяемым событием поколение при той же ревизии.
+    /// Не менять более новый локальный доступ и не оживлять закрытый тикет.</summary>
+    public bool ApplyManualIssueReconciliation(string id, string revision, string requestId, string expiresAt)
+    {
+        if (string.IsNullOrEmpty(revision)) return false;
+        return ExecuteNonQuery("""
+            UPDATE tickets SET manual_request_id=@mr, remote_access_expires_at=@e
+            WHERE id=@id AND status<>'closed' AND remote_access_password='' AND remote_access_updated_at=@at
+              AND (manual_request_id<>@mr OR remote_access_expires_at<>@e)
+            """, cmd =>
+        {
+            cmd.Parameters.AddWithValue("@id", id);
+            cmd.Parameters.AddWithValue("@at", revision);
+            cmd.Parameters.AddWithValue("@mr", requestId ?? "");
+            cmd.Parameters.AddWithValue("@e", expiresAt ?? "");
+        }) > 0;
+    }
+
     // ── Sync bookkeeping ─────────────────────────────────────────────────────
 
     // ── Переписка по тикету ──────────────────────────────────────────────────

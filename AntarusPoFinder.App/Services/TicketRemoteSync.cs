@@ -50,7 +50,7 @@ public static class TicketRemoteSync
         catch { return false; }
     }
 
-    public static async Task<bool> RefreshAsync(string ticketId, bool manualRequest = false)
+    public static async Task<bool> RefreshAsync(string ticketId, bool manualRequest = false, bool requireUnrevoked = true)
     {
         if (FirmwareSandboxGuard.Active || !IsSafeId(ticketId)) return false;
         try
@@ -89,12 +89,17 @@ public static class TicketRemoteSync
                         var remote = json is null ? null : TicketStorageSync.TryParse(json);
                         if (error is null && remote is not null && remote.Id == ticketId)
                         {
+                            var reconciled = await TicketStorageSync.ReconcileManualIssueAsync(storage, remote, timeout.Token);
+                            remote = reconciled.Ticket;
                             db.ApplyRemoteTicket(remote);
+                            if (reconciled.Unrevoked is not null)
+                                db.ApplyManualIssueReconciliation(remote.Id, remote.RemoteAccessUpdatedAt,
+                                    remote.ManualRequestId, remote.RemoteAccessExpiresAt);
                             var candidate = db.GetTickets().FirstOrDefault(t => t.Id == ticketId);
                             if (candidate is null) return false;
-                            cloudOk = manualRequest
-                                ? await TicketStorageSync.IsManualRequestUnrevokedAsync(storage, candidate, timeout.Token)
-                                : await TicketStorageSync.IsGrantUnrevokedAsync(storage, candidate, timeout.Token);
+                            cloudOk = !requireUnrevoked || (manualRequest
+                                ? reconciled.Unrevoked ?? await TicketStorageSync.IsManualRequestUnrevokedAsync(storage, candidate, timeout.Token)
+                                : await TicketStorageSync.IsGrantUnrevokedAsync(storage, candidate, timeout.Token));
                         }
                     }
                     catch { /* нет подтверждённого приёма */ }

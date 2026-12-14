@@ -24,6 +24,56 @@ namespace AntarusPoFinder.Tests;
 public class TicketStorageSyncTests
 {
     [Fact]
+    public async Task OldClientStrippingNonceAtSameRevisionCannotLoseOrReviveManualRequest()
+    {
+        using var machines = new TwoMachines();
+        var storage = new FakeStorage();
+        var t = NewTicket("old-client-strips-nonce", "обычный баг");
+        t.Type = TicketType.FwBug; t.RustDeskId = "123456789"; t.CreatedByRole = TicketVisibility.Naladchik;
+        machines.DbA.InsertTicketIfMissing(t);
+        var requestId = Guid.NewGuid().ToString("N");
+        var expiry = DateTimeOffset.UtcNow.AddMinutes(25).ToString("O");
+        const string revision = "2090-01-01T10:01:00.000";
+        Assert.True(machines.DbA.ApplyTicketRemoteAccess(t.Id, t.RustDeskId, "", expiry, revision, requestId));
+        Assert.True((await TicketStorageSync.RunAsync(machines.DbA, storage)).Ok);
+        var key = TicketStorageSync.RelativeKeyFor(t);
+        var old = System.Text.Json.Nodes.JsonNode.Parse(storage.Objects[key])!.AsObject();
+        old.Remove("manualRequestId");
+        var oldClientJson = old.ToJsonString();
+        storage.Seed(key, oldClientJson);
+
+        Assert.True((await TicketStorageSync.RunAsync(machines.DbB, storage)).Ok);
+        var restored = Assert.Single(machines.DbB.GetTickets());
+        Assert.Equal(requestId, restored.ManualRequestId);
+        Assert.True(AntarusPoFinder.Core.Services.RemoteAssist.TicketRemoteAccess.CanRequestManualApproval(restored));
+
+        Assert.True(machines.DbA.ApplyTicketRemoteAccess(t.Id, t.RustDeskId, "", "", "2090-01-01T10:02:00.000"));
+        Assert.True((await TicketStorageSync.RunAsync(machines.DbA, storage)).Ok);
+        storage.Seed(key, oldClientJson); // устаревший клиент повторно стёр nonce и вернул состояние до отзыва
+        Assert.True((await TicketStorageSync.RunAsync(machines.DbB, storage)).Ok);
+        var revoked = Assert.Single(machines.DbB.GetTickets());
+        Assert.False(AntarusPoFinder.Core.Services.RemoteAssist.TicketRemoteAccess.CanRequestManualApproval(revoked));
+        Assert.False(await TicketStorageSync.IsManualRequestUnrevokedAsync(storage, restored));
+    }
+
+    [Fact]
+    public async Task MissingOrUnreadableIssueCannotEnableManualRequest()
+    {
+        var storage = new FakeStorage();
+        var t = NewTicket("missing-issue", "ordinary");
+        t.Type = TicketType.FwBug; t.RustDeskId = "123456789";
+        t.RemoteAccessUpdatedAt = "2026-12-01T10:01:00.000";
+        t.ManualRequestId = Guid.NewGuid().ToString("N");
+        t.RemoteAccessExpiresAt = DateTimeOffset.UtcNow.AddMinutes(25).ToString("O");
+        var issueKey = TicketStorageSync.ManualIssueKeyFor(t.Id, t.RemoteAccessUpdatedAt);
+        storage.UnreadableKeys.Add(issueKey);
+        var (result, confirmed) = await TicketStorageSync.ReconcileManualIssueAsync(storage, t);
+        Assert.False(confirmed);
+        Assert.Empty(result.ManualRequestId);
+        Assert.Empty(result.RemoteAccessExpiresAt);
+        Assert.False(AntarusPoFinder.Core.Services.RemoteAssist.TicketRemoteAccess.CanRequestManualApproval(result));
+    }
+    [Fact]
     public async Task ExistingTicketManualRequestCanBeRevokedAndReissuedWithoutRevivingOldGeneration()
     {
         using var machines = new TwoMachines();
@@ -391,6 +441,15 @@ public class TicketStorageSyncTests
             if (_objects.TryGetValue(relativeKey, out var existing))
                 return Task.FromResult<string?>(existing == TicketStorageSync.RevocationContent ? null : "conflict");
             Write(relativeKey, TicketStorageSync.RevocationContent);
+            return Task.FromResult<string?>(null);
+        }
+
+        public Task<string?> PutImmutableManualIssueAsync(string relativeKey, string json, CancellationToken ct = default)
+        {
+            if (PutError is not null) return Task.FromResult<string?>(PutError);
+            if (_objects.TryGetValue(relativeKey, out var existing))
+                return Task.FromResult<string?>(existing == json ? null : "conflict");
+            Write(relativeKey, json);
             return Task.FromResult<string?>(null);
         }
     }
@@ -834,16 +893,32 @@ public class TicketStorageKeyMappingTests
         private readonly string _body;
         public Recorder(string body = "") => _body = body;
         public List<(string Method, string Url)> Seen { get; } = new();
+        public List<string> Conditions { get; } = new();
 
         protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(
             System.Net.Http.HttpRequestMessage request, CancellationToken ct)
         {
             Seen.Add((request.Method.Method, request.RequestUri!.AbsoluteUri));
+            Conditions.Add(request.Headers.TryGetValues("If-None-Match", out var values) ? string.Join(",", values) : "");
             return Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
             {
                 Content = new System.Net.Http.StringContent(_body),
             });
         }
+    }
+
+    [Fact]
+    public async Task ManualIssueUsesAtomicCreateOnlyInsideDedicatedFolder()
+    {
+        var recorder = new Recorder();
+        var client = new S3Client(new System.Net.Http.HttpClient(recorder));
+        var s = Settings("antarus");
+        var ok = await client.PutManualIssueIfAbsentAsync(s, "antarus/tickets/remote-requests/test.json", System.Text.Encoding.UTF8.GetBytes("{}"));
+        Assert.True(ok.Ok);
+        Assert.Equal("*", Assert.Single(recorder.Conditions));
+        var denied = await client.PutManualIssueIfAbsentAsync(s, "antarus/elsewhere/test.json", System.Text.Encoding.UTF8.GetBytes("{}"));
+        Assert.False(denied.Ok);
+        Assert.Single(recorder.Seen);
     }
 
     [Fact]
