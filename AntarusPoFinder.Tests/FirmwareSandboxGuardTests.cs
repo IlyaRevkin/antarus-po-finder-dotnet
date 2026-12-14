@@ -9,6 +9,12 @@ namespace AntarusPoFinder.Tests;
 public class FirmwareSandboxGuardTests
 {
     [Fact]
+    public void SandboxNeverDeploysFromAStaleSnapshot()
+    {
+        Assert.False(FirmwareSandboxGuard.CanDeployToPlc(true));
+        Assert.True(FirmwareSandboxGuard.CanDeployToPlc(false));
+    }
+    [Fact]
     public void RefusesDatabaseWithPathsOutsideLocalMirror()
     {
         var root = Path.Combine(Path.GetTempPath(), "finder-sandbox-guard-" + Guid.NewGuid().ToString("N"));
@@ -24,7 +30,7 @@ public class FirmwareSandboxGuardTests
             using var command = db.CreateCommand();
             command.CommandText = "CREATE TABLE fw_versions(disk_path TEXT, local_path TEXT, io_map_path TEXT, instructions_path TEXT, hmi_path TEXT, modbus_map_path TEXT)";
             command.ExecuteNonQuery();
-            command.CommandText = "CREATE TABLE sandbox_suppressed_lines(subtype_id INTEGER, controller_id INTEGER, hw_version INTEGER)";
+            command.CommandText = "CREATE TABLE sandbox_suppressed_lines(subtype_id INTEGER, controller_id INTEGER, hw_version INTEGER, sw_version INTEGER, is_opc INTEGER, request_num TEXT, cabinet_sn TEXT, execution TEXT, config_name TEXT)";
             command.ExecuteNonQuery();
             command.CommandText = "INSERT INTO fw_versions VALUES($path,'','','','','')";
             command.Parameters.AddWithValue("$path", Path.Combine(po, "test"));

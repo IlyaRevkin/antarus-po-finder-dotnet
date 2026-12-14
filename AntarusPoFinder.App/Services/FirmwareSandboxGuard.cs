@@ -11,6 +11,9 @@ public static class FirmwareSandboxGuard
 {
     public static bool Active => Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX") == "1";
 
+    // Снимок статуса может устареть после построения тестовой копии.
+    public static bool CanDeployToPlc(bool sandbox) => !sandbox;
+
     /// <summary>Starts a second Finder process against an already prepared, isolated local mirror.</summary>
     public static void Start(string profile, string source)
     {
@@ -55,6 +58,9 @@ public static class FirmwareSandboxGuard
         cmd.CommandText = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='sandbox_suppressed_lines'";
         if (Convert.ToInt32(cmd.ExecuteScalar()) != 1)
             throw new InvalidOperationException("База копии ещё не подготовлена и не проверена.");
+        cmd.CommandText = "SELECT count(*) FROM pragma_table_info('sandbox_suppressed_lines') WHERE name IN ('sw_version','is_opc','request_num','cabinet_sn','execution','config_name')";
+        if (Convert.ToInt32(cmd.ExecuteScalar()) != 6)
+            throw new InvalidOperationException("Тестовый профиль создан старой версией. Подготовьте его заново для безопасного поиска.");
         cmd.CommandText = "SELECT disk_path, local_path, io_map_path, instructions_path, hmi_path, modbus_map_path FROM fw_versions";
         using var rows = cmd.ExecuteReader();
         while (rows.Read())

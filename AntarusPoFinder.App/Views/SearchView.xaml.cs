@@ -721,6 +721,7 @@ public partial class SearchView : UserControl
     {
         if (Services.FirmwareSandboxGuard.Active)
         {
+            ResultsPanel.Children.Add(new TextBlock { Text = "Тестовая копия: загрузка в ПЛК отключена, так как статус версии может измениться после создания снимка.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) });
             var report = Path.Combine(ConfigService.AppData, "sandbox-unverified.txt");
             if (File.Exists(report) && new FileInfo(report).Length > 0)
             {
@@ -3032,6 +3033,11 @@ public partial class SearchView : UserControl
     /// Доступность Automation проверяет сам диалог (LoaderDialog.EnsureAvailable) — до открытия окна.</summary>
     private void OpenLoader(FirmwareCard card)
     {
+        if (!FirmwareSandboxGuard.CanDeployToPlc(FirmwareSandboxGuard.Active))
+        {
+            AppMessageBox.Show("Загрузка в ПЛК из тестовой копии отключена: состояние версии может устареть после создания снимка.", "Тестовая копия", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
         var result = card.Result;
         // ИСПОЛНЕНИЕ, выбранное на карточке: в ПЛК уходит файл ИМЕННО ЕГО конфигурации. Если её в
         // этой версии нет — базовая сборка, и об этом уже написано на карточке (заливку это не

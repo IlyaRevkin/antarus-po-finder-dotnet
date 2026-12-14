@@ -61,13 +61,21 @@ public static class FirmwareTestContentMatch
         foreach (var dir in VersionLayout.FirmwareFolders(root))
         {
             if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0) throw new IOException("Ссылка в папке прошивки.");
-            var path = Path.Combine(dir, name);
-            if (!File.Exists(path) && !Directory.Exists(path)) continue;
-            var attributes = File.GetAttributes(path);
-            if ((attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("Ссылка вместо файла прошивки.");
-            found.Add(((attributes & FileAttributes.Directory) != 0 ? FileKind.Directory : FileKind.File, path));
+            foreach (var path in Directory.EnumerateFileSystemEntries(dir))
+            {
+                var attributes = File.GetAttributes(path);
+                if ((attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("Ссылка в папке прошивки.");
+                if ((attributes & FileAttributes.Directory) != 0 &&
+                    string.Equals(dir, root, StringComparison.OrdinalIgnoreCase) && VersionLayout.IsVersionOwnFolder(Path.GetFileName(path)))
+                    continue;
+                if ((attributes & FileAttributes.Directory) == 0 && VersionLayout.IsServiceFile(path)) continue;
+                found.Add(((attributes & FileAttributes.Directory) != 0 ? FileKind.Directory : FileKind.File, path));
+            }
         }
-        return found.Count switch { 0 => (FileKind.Missing, ""), 1 => found[0], _ => (FileKind.Ambiguous, "") };
+        if (found.Count == 0) return (FileKind.Missing, "");
+        if (found.Count != 1 || !string.Equals(Path.GetFileName(found[0].Path), name, StringComparison.OrdinalIgnoreCase))
+            return (FileKind.Ambiguous, "");
+        return found[0];
     }
 
     private static Result FindPrimaryCore(Scope scope, string testFolder, string testName,

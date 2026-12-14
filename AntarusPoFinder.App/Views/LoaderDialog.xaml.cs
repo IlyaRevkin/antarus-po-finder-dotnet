@@ -262,6 +262,11 @@ public partial class LoaderDialog : Window
         Window? owner, ConfigService cfg, LoaderJob job,
         IAppHost? host, LongOperationRegistry? registry, Action<bool>? onFinished)
     {
+        if (job.Operation == LoaderOperation.Deploy && !Services.FirmwareSandboxGuard.CanDeployToPlc(Services.FirmwareSandboxGuard.Active))
+        {
+            AppMessageBox.Show("Загрузка в ПЛК из тестовой копии отключена: состояние версии может устареть после создания снимка.", "Тестовая копия", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
         if (!EnsureAvailable(owner, cfg)) return false;
 
         // Право на операцию берём ДО всех вопросов: спрашивать про форматирование, чтобы потом

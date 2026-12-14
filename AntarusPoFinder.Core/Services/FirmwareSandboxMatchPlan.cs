@@ -78,6 +78,10 @@ public static class FirmwareSandboxMatchPlan
                 match = new(FirmwareTestContentMatch.MatchKind.Unknown, null, "Не удалось проверить все исполнения и конфигурации.");
             else
                 match = new(FirmwareTestContentMatch.MatchKind.Unknown, null, "Полное совпадение не найдено.");
+            // Одинаковое содержимое встречается в разных релизах. Без доказанной карты
+            // перенумерации не переносим статус между разными именами версии.
+            if (match.Record is not null && !string.Equals(candidate.Version.Raw?.Trim(), match.Record.VersionRaw?.Trim(), StringComparison.OrdinalIgnoreCase))
+                match = new(FirmwareTestContentMatch.MatchKind.Unknown, null, "Номер исходной версии отличается; перенумерация не подтверждена.");
             result.Add(new(candidate, match));
             if (result.Count % 20 == 0 || result.Count == scan.Candidates.Count) progress?.Invoke(result.Count, scan.Candidates.Count);
         }

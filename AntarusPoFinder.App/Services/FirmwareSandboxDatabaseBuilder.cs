@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using AntarusPoFinder.Core.Data;
+using AntarusPoFinder.Core.Domain;
 using AntarusPoFinder.Core.Services;
 using Microsoft.Data.Sqlite;
 
@@ -117,15 +118,28 @@ public static class FirmwareSandboxDatabaseBuilder
                 cmd.Parameters["$uploaded"].Value = item.Uploaded; cmd.ExecuteNonQuery();
             }
             cmd.Parameters.Clear();
-            cmd.CommandText = "CREATE TABLE sandbox_suppressed_lines(subtype_id INTEGER NOT NULL, controller_id INTEGER NOT NULL, hw_version INTEGER NOT NULL)";
+            cmd.CommandText = "CREATE TABLE sandbox_suppressed_lines(subtype_id INTEGER NOT NULL, controller_id INTEGER NOT NULL, hw_version INTEGER NOT NULL, sw_version INTEGER NOT NULL, is_opc INTEGER NOT NULL, request_num TEXT NOT NULL, cabinet_sn TEXT NOT NULL, execution TEXT, config_name TEXT)";
             cmd.ExecuteNonQuery();
-            cmd.CommandText = "INSERT INTO sandbox_suppressed_lines VALUES($s,$c,$h)";
+            cmd.CommandText = "INSERT INTO sandbox_suppressed_lines VALUES($s,$c,$h,$sw,$opc,$request,$serial,$execution,$config)";
             cmd.Parameters.AddWithValue("$s", 0); cmd.Parameters.AddWithValue("$c", 0); cmd.Parameters.AddWithValue("$h", 0);
-            foreach (var entry in plan.Entries.Where(x => x.Match.Kind != FirmwareTestContentMatch.MatchKind.Verified))
+            cmd.Parameters.AddWithValue("$sw", 0); cmd.Parameters.AddWithValue("$opc", 0);
+            cmd.Parameters.AddWithValue("$request", ""); cmd.Parameters.AddWithValue("$serial", "");
+            cmd.Parameters.AddWithValue("$execution", DBNull.Value); cmd.Parameters.AddWithValue("$config", DBNull.Value);
+            foreach (var entry in plan.Entries.Where(x => x.Match.Kind != FirmwareTestContentMatch.MatchKind.Verified &&
+                !(x.Match.Kind == FirmwareTestContentMatch.MatchKind.PrimaryOnly && x.Match.Record?.Status == FwStatus.Disabled)))
             {
                 cmd.Parameters["$s"].Value = entry.Candidate.Target.SubtypeId;
                 cmd.Parameters["$c"].Value = entry.Candidate.Target.ControllerId;
                 cmd.Parameters["$h"].Value = entry.Candidate.Version.HwVersion;
+                cmd.Parameters["$sw"].Value = entry.Candidate.Version.SwVersion;
+                cmd.Parameters["$opc"].Value = entry.Candidate.IsOpc ? 1 : 0;
+                var (request, serial) = entry.Candidate.IsOpc
+                    ? entry.Candidate.OpcMarkers ?? FirmwareNaming.ParseOpcMarkers(entry.Candidate.Filename) : ("", "");
+                cmd.Parameters["$request"].Value = request.Trim(); cmd.Parameters["$serial"].Value = serial.Trim();
+                // Непроверенное исполнение неизвестно: блокируем все исполнения только
+                // внутри данного ОПЦ/шкафа. Подтверждённая область не влияет на соседние.
+                cmd.Parameters["$execution"].Value = (object?)entry.Match.Record?.Execution ?? DBNull.Value;
+                cmd.Parameters["$config"].Value = (object?)entry.Match.Record?.ConfigName ?? DBNull.Value;
                 cmd.ExecuteNonQuery();
             }
         }

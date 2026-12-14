@@ -113,7 +113,7 @@ public class FirmwareSandboxMatchPlanTests
             using (var raw = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = temp.Path, Pooling = false }.ToString()))
             {
                 raw.Open(); using var cmd = raw.CreateCommand();
-                cmd.CommandText = "CREATE TABLE sandbox_suppressed_lines(subtype_id INTEGER,controller_id INTEGER,hw_version INTEGER)";
+                cmd.CommandText = "CREATE TABLE sandbox_suppressed_lines(subtype_id INTEGER,controller_id INTEGER,hw_version INTEGER,sw_version INTEGER,is_opc INTEGER,request_num TEXT,cabinet_sn TEXT,execution TEXT,config_name TEXT)";
                 cmd.ExecuteNonQuery();
             }
             Environment.SetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX", "1");
@@ -129,10 +129,90 @@ public class FirmwareSandboxMatchPlanTests
             using (var raw = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = temp.Path, Pooling = false }.ToString()))
             {
                 raw.Open(); using var cmd = raw.CreateCommand();
-                cmd.CommandText = "INSERT INTO sandbox_suppressed_lines SELECT subtype_id,controller_id,hw_version FROM fw_versions LIMIT 1"; cmd.ExecuteNonQuery();
+                cmd.CommandText = "INSERT INTO sandbox_suppressed_lines SELECT subtype_id,controller_id,hw_version,sw_version,is_opc,request_num,cabinet_sn,execution,config_name FROM fw_versions ORDER BY sw_version DESC LIMIT 1"; cmd.ExecuteNonQuery();
             }
             using (var search = new Database(temp.Path))
                 Assert.Empty(SearchService.Search(search, "КНС SMH4"));
+        }
+        finally { Environment.SetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX", old); }
+    }
+
+    [Fact]
+    public void SandboxSuppressionRespectsVersionOpcAndExecution()
+    {
+        using var temp = new TempDb();
+        var old = Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX");
+        try
+        {
+            using (var setup = new Database(temp.Path))
+            {
+                var group = setup.GetAllEquipmentGroups().First(g => g.Name == "НГР");
+                var sub = setup.GetSubtypesForGroup(group.Id!.Value).First(s => s.Name == "КНС");
+                var mod = setup.GetAllModifications().First(m => m.ControllerName == "SMH4");
+                foreach (var (opc, execution, version) in new[] { (false, "A", 2), (false, "B", 2), (true, "", 2) })
+                    setup.AddFwVersion(new FwVersionRecord { SubtypeId = sub.Id.Value, ControllerId = mod.ControllerId,
+                        HwVersion = mod.HwVersion, SwVersion = version, VersionRaw = "2.1.0004.0002", IsOpc = opc,
+                        RequestNum = opc ? "123" : "", Execution = execution, Status = FwStatus.Active });
+            }
+            using (var raw = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = temp.Path, Pooling = false }.ToString()))
+            {
+                raw.Open(); using var cmd = raw.CreateCommand();
+                cmd.CommandText = "CREATE TABLE sandbox_suppressed_lines(subtype_id INTEGER,controller_id INTEGER,hw_version INTEGER,sw_version INTEGER,is_opc INTEGER,request_num TEXT,cabinet_sn TEXT,execution TEXT,config_name TEXT)";
+                cmd.ExecuteNonQuery();
+                // Непроверенная старая версия не скрывает новую и ОПЦ.
+                cmd.CommandText = "INSERT INTO sandbox_suppressed_lines SELECT subtype_id,controller_id,hw_version,1,0,'','',NULL,NULL FROM fw_versions LIMIT 1";
+                cmd.ExecuteNonQuery();
+            }
+            Environment.SetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX", "1");
+            using (var db = new Database(temp.Path))
+                Assert.Equal(3, db.SearchFwVersions(Array.Empty<string>(), showAllVersions: true).Count);
+            using (var raw = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = temp.Path, Pooling = false }.ToString()))
+            {
+                raw.Open(); using var cmd = raw.CreateCommand();
+                cmd.CommandText = "UPDATE sandbox_suppressed_lines SET sw_version=2,execution='A',config_name=''"; cmd.ExecuteNonQuery();
+            }
+            using (var db = new Database(temp.Path))
+            {
+                var visible = db.SearchFwVersions(Array.Empty<string>(), showAllVersions: true);
+                Assert.Equal(2, visible.Count);
+                Assert.Contains(visible, r => r.Row.IsOpc);
+                Assert.Contains(visible, r => r.Row.Execution == "B");
+            }
+        }
+        finally { Environment.SetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX", old); }
+    }
+
+    [Fact]
+    public void DisabledCurrentInOneConfigurationDoesNotHideAnotherConfiguration()
+    {
+        using var temp = new TempDb();
+        var old = Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX");
+        try
+        {
+            using (var setup = new Database(temp.Path))
+            {
+                var group = setup.GetAllEquipmentGroups().First(g => g.Name == "НГР");
+                var sub = setup.GetSubtypesForGroup(group.Id!.Value).First(s => s.Name == "КНС");
+                var mod = setup.GetAllModifications().First(m => m.ControllerName == "SMH4");
+                foreach (var (config, status) in new[] { ("A", FwStatus.Disabled), ("B", FwStatus.Active) })
+                {
+                    var id = setup.AddFwVersion(new FwVersionRecord { SubtypeId = sub.Id.Value, ControllerId = mod.ControllerId,
+                        HwVersion = mod.HwVersion, SwVersion = 2, VersionRaw = "2.1.0004.0002",
+                        Execution = "E", ConfigName = config, Status = status });
+                    if (status == FwStatus.Active) setup.MarkFwVersionReleased(id);
+                }
+            }
+            using (var raw = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = temp.Path, Pooling = false }.ToString()))
+            {
+                raw.Open(); using var cmd = raw.CreateCommand();
+                cmd.CommandText = "CREATE TABLE sandbox_suppressed_lines(subtype_id INTEGER,controller_id INTEGER,hw_version INTEGER,sw_version INTEGER,is_opc INTEGER,request_num TEXT,cabinet_sn TEXT,execution TEXT,config_name TEXT)";
+                cmd.ExecuteNonQuery();
+            }
+            Environment.SetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX", "1");
+            using var db = new Database(temp.Path);
+            var visible = db.SearchFwVersions(new[] { "КНС" }, showAllVersions: false);
+            Assert.Contains(visible, x => x.Row.ConfigName == "B");
+            Assert.DoesNotContain(visible, x => x.Row.ConfigName == "A");
         }
         finally { Environment.SetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX", old); }
     }
@@ -174,12 +254,19 @@ public class FirmwareSandboxMatchPlanTests
                 $"{entry.Match.Reason}; candidate HW={entry.Candidate.Version.HwVersion}; source HW={mod.HwVersion}");
             Assert.Equal(FwStatus.Disabled, entry.Match.Record!.Status);
             Assert.Equal(FwStatus.Disabled, db.GetFwVersionById(id)!.Status);
+            var renumbered = Path.Combine(po, "НГР", "КНС", "SMH4", "2.1.004.0002.20260101_0001");
+            Directory.Move(mirror, renumbered);
+            var renamedMatch = Assert.Single(FirmwareSandboxMatchPlan.Create(db, po).Entries).Match;
+            Assert.Equal(FirmwareTestContentMatch.MatchKind.Unknown, renamedMatch.Kind);
+            Assert.Null(renamedMatch.Record);
+            Directory.Move(renumbered, mirror);
             var duplicate = Path.Combine(po, "НГР", "КНС", "SMH4", "2.1.004.0002.20260101_0001");
             Directory.CreateDirectory(duplicate);
             File.WriteAllText(Path.Combine(duplicate, "same.psl"), "contents");
             var repeated = FirmwareSandboxMatchPlan.Create(db, po).Entries;
             Assert.Equal(2, repeated.Count);
-            Assert.All(repeated, e => Assert.Equal(FirmwareTestContentMatch.MatchKind.Ambiguous, e.Match.Kind));
+            Assert.Equal(FirmwareTestContentMatch.MatchKind.Verified, repeated.Single(e => e.Candidate.VersionDir == mirror).Match.Kind);
+            Assert.Equal(FirmwareTestContentMatch.MatchKind.Unknown, repeated.Single(e => e.Candidate.VersionDir == duplicate).Match.Kind);
             File.Delete(Path.Combine(duplicate, "same.psl"));
             Directory.Delete(duplicate);
             File.WriteAllText(Path.Combine(sourceOther, "same.psl"), "contents");

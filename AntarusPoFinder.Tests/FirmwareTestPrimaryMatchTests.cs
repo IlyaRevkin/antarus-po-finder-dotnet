@@ -10,6 +10,27 @@ public class FirmwareTestPrimaryMatchTests
 {
     private static readonly FirmwareTestContentMatch.Scope Scope = new(13, 4, 1321, false, "", "", "", "");
 
+    [Theory]
+    [InlineData("second.psl", false)]
+    [InlineData("common.lfs", true)]
+    public void MultiplePossibleFilesNeverConfirmAStatus(string extra, bool inRoot)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "finder-primary-ambiguous-" + Guid.NewGuid().ToString("N"));
+        var old = Path.Combine(root, "old"); var mirror = Path.Combine(root, "new");
+        Directory.CreateDirectory(Path.Combine(old, "Прошивка")); Directory.CreateDirectory(Path.Combine(mirror, "Прошивка"));
+        try
+        {
+            File.WriteAllText(Path.Combine(old, "Прошивка", "a.psl"), "same");
+            File.WriteAllText(Path.Combine(mirror, "Прошивка", "a.psl"), "same");
+            File.WriteAllText(Path.Combine(inRoot ? mirror : Path.Combine(mirror, "Прошивка"), extra), "other");
+            var row = new FwVersionRecord { Id = 1, SubtypeId = 13, ControllerId = 4, HwVersion = 1321, Filename = "a.psl", Status = FwStatus.Disabled };
+            var found = new FirmwareTestContentMatch.Session().FindPrimary(Scope, mirror, "a.psl", new[] { new FirmwareTestContentMatch.Candidate(row, old, false) });
+            Assert.Equal(FirmwareTestContentMatch.MatchKind.Unknown, found.Kind);
+            Assert.Null(found.Record);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     [Fact]
     public void SamePrimaryWithChangedChangelogAndExternalHmiIsNotAFullMatch()
     {
