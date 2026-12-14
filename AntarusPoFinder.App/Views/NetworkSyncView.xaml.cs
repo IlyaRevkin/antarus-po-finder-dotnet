@@ -168,9 +168,12 @@ public partial class NetworkSyncView : UserControl
     private async void SandboxLaunch_Click(object sender, RoutedEventArgs e)
     {
         if (!AppIdentity.IsBeta || Services.FirmwareSandboxGuard.Active) return;
-        var picker = new Microsoft.Win32.OpenFolderDialog { Title = "Выберите локальную копию папки new\\ПО" };
-        if (picker.ShowDialog() != true) return;
-        var po = picker.FolderName;
+        var po = LoadSandboxPath();
+        if (string.IsNullOrWhiteSpace(po) || !Directory.Exists(po))
+        {
+            po = ChooseSandboxPath();
+            if (string.IsNullOrEmpty(po)) return;
+        }
         var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "AntarusFinderTestProfiles", Guid.NewGuid().ToString("N"));
         SandboxLaunchButton.IsEnabled = false;
@@ -188,6 +191,36 @@ public partial class NetworkSyncView : UserControl
             AppMessageBox.Show(ex.Message, "Локальная тестовая копия", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally { SandboxLaunchButton.IsEnabled = true; }
+    }
+
+    private static string SandboxPathFile => Path.Combine(ConfigService.AppData, "sandbox-local-po-path.txt");
+
+    private static string LoadSandboxPath()
+    {
+        try { return File.Exists(SandboxPathFile) ? File.ReadAllText(SandboxPathFile).Trim() : ""; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ""; }
+    }
+
+    private string ChooseSandboxPath()
+    {
+        var picker = new Microsoft.Win32.OpenFolderDialog { Title = "Выберите локальную копию папки new\\ПО" };
+        if (picker.ShowDialog() != true) return "";
+        try
+        {
+            Directory.CreateDirectory(ConfigService.AppData);
+            File.WriteAllText(SandboxPathFile, picker.FolderName);
+            SandboxLaunchStatus.Text = "Выбрана локальная копия: " + picker.FolderName;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SandboxLaunchStatus.Text = "Путь не удалось запомнить; он будет использован только сейчас.";
+        }
+        return picker.FolderName;
+    }
+
+    private void SandboxChoose_Click(object sender, RoutedEventArgs e)
+    {
+        if (AppIdentity.IsBeta && !Services.FirmwareSandboxGuard.Active) ChooseSandboxPath();
     }
 
     private static string TestFirmwarePathFile => Path.Combine(ConfigService.AppData, "test-firmware-path.txt");
