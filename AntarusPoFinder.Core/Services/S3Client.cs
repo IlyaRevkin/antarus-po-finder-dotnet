@@ -35,6 +35,14 @@ namespace AntarusPoFinder.Core.Services;
 /// привязанное к потоку. Добавляя сюда новый запрос — добавляйте и <c>ConfigureAwait(false)</c>.</summary>
 public sealed class S3Client
 {
+    private static bool IsSandbox() => string.Equals(Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX"), "1", StringComparison.Ordinal);
+    public static bool SandboxWriteAllowed(S3Settings settings, string key, bool sandbox)
+    {
+        if (!sandbox) return true;
+        var root = settings.KeyFor("").TrimEnd('/');
+        return settings.CanPublish && (root == "new" || root.EndsWith("/new", StringComparison.Ordinal))
+            && key.StartsWith(root + "/", StringComparison.Ordinal);
+    }
     private readonly HttpClient _http;
 
     /// <summary>Время на один запрос. Файл инструкции — это сканы и pdf на десятки мегабайт, а
@@ -71,6 +79,7 @@ public sealed class S3Client
         CancellationToken ct = default)
     {
         if (!s.CanPublish) return Result.Fail("Хранилище на хостинге не настроено");
+        if (!SandboxWriteAllowed(s, key, IsSandbox())) return Result.Fail("Тестовый режим: запись вне префикса new запрещена");
 
         byte[] content;
         try { content = await File.ReadAllBytesAsync(filePath, ct).ConfigureAwait(false); }
@@ -85,6 +94,7 @@ public sealed class S3Client
         CancellationToken ct = default)
     {
         if (!s.CanPublish) return Result.Fail("Хранилище на хостинге не настроено");
+        if (!SandboxWriteAllowed(s, key, IsSandbox())) return Result.Fail("Тестовый режим: запись вне префикса new запрещена");
 
         try
         {
@@ -391,6 +401,7 @@ public sealed class S3Client
     /// цель «в бакете этого нет» достигнута.</summary>
     public async Task<Result> DeleteAsync(S3Settings s, string key, CancellationToken ct = default)
     {
+        if (!SandboxWriteAllowed(s, key, IsSandbox())) return Result.Fail("Тестовый режим: удаление вне префикса new запрещено");
         if (!s.HasAddress) return Result.Fail("не задан адрес хранилища или бакет");
         if (!s.HasCredentials) return Result.Fail("не заданы ключи доступа");
         if (string.IsNullOrWhiteSpace(key)) return Result.Fail("не указан ключ объекта");

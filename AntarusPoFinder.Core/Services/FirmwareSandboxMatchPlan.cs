@@ -67,6 +67,17 @@ public static class FirmwareSandboxMatchPlan
             result.Add(new(candidate, match));
             if (result.Count % 20 == 0 || result.Count == scan.Candidates.Count) progress?.Invoke(result.Count, scan.Candidates.Count);
         }
+        // Одна исходная запись не может доказать идентичность сразу нескольких папок новой
+        // структуры. Иначе разные версии получили бы один SyncId и общий постоянный QR.
+        var reused = result.Where(e => e.Match.Kind == FirmwareTestContentMatch.MatchKind.Verified && e.Match.Record?.Id is not null)
+            .GroupBy(e => e.Match.Record!.Id!.Value).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+        for (var i = 0; i < result.Count; i++)
+        {
+            var entry = result[i];
+            if (entry.Match.Record?.Id is int sourceId && reused.Contains(sourceId))
+                result[i] = new Entry(entry.Candidate, new FirmwareTestContentMatch.Result(
+                    FirmwareTestContentMatch.MatchKind.Ambiguous, null, "Одна исходная версия совпала с несколькими папками."));
+        }
         return new Plan(result, audit.Issues.Select(i => $"{i.Reason}: {i.Path}").ToArray());
     }
 

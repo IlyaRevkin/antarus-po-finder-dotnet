@@ -793,6 +793,22 @@ public partial class SearchView : UserControl
                 catch (Exception ex) { AppMessageBox.Show(ex.Message, "Тестовая копия", MessageBoxButton.OK, MessageBoxImage.Warning); }
             };
             panel.Children.Add(open);
+            var qr = new Button { Content = "QR тестовой версии", HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, 0, 0, 12), Padding = new Thickness(10, 4, 10, 4) };
+            qr.Click += (_, _) =>
+            {
+                try
+                {
+                    var root = Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SOURCE") ?? "";
+                    var id = FirmwareBinaryQr.SandboxId(root, item.Folder, item.IsOpc, item.Filename, "");
+                    FirmwareBinaryQrWindow.ShowFor(Window.GetWindow(this), _services, id, result.Name, result.VersionRaw, provisional: true);
+                }
+                catch (ArgumentException ex)
+                {
+                    AppMessageBox.Show(ex.Message, "QR тестовой версии", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            };
+            panel.Children.Add(qr);
             ResultsPanel.Children.Add(panel);
         }
         if (items.Count > 300) ResultsPanel.Children.Add(new TextBlock { Text = "Показаны первые 300 непроверенных версий. Уточните запрос.", TextWrapping = TextWrapping.Wrap });
@@ -990,6 +1006,7 @@ public partial class SearchView : UserControl
             card.OpenInstructionPdfRequested += (s, e) => { _ = OpenInstructionPdfAsync(((FirmwareCard)s!).Result); };
             card.PrintInstructionRequested += (s, e) => { _ = PrintInstructionAsync(((FirmwareCard)s!).Result); };
             card.InstructionLabelRequested += (s, _) => ShowInstructionLabel(((FirmwareCard)s!).Result);
+            card.FirmwareBinaryQrRequested += (s, _) => ShowFirmwareBinaryQr(((FirmwareCard)s!).Result);
             card.ExtraFilesRequested += (s, _) => OpenExtraFiles(((FirmwareCard)s!).Result);
             card.HistoryRequested += (s, _) => ShowHistory(((FirmwareCard)s!).Result);
             card.CopyNameRequested += (s, _) => CopyName(((FirmwareCard)s!).Result);
@@ -3243,6 +3260,37 @@ public partial class SearchView : UserControl
     /// есть: ссылку открывают телефоном, и docx на телефоне бесполезен. Пересборкой PDF из docx тут
     /// НЕ занимаемся (в отличие от «Печать инструкции»): печать этикетки не должна на минуту
     /// подвешивать оператора запуском Word — берём то, что на диске уже лежит.</summary>
+    private void ShowFirmwareBinaryQr(HierarchyResult result)
+    {
+        var syncId = _services.Db.GetFwVersionSyncId(result.FwVersionId);
+        var provisional = false;
+        if (Services.FirmwareSandboxGuard.Active && Guid.TryParse(syncId, out var known))
+        {
+            try
+            {
+                var testRoot = Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SOURCE") ?? "";
+                var candidate = FirmwareBinaryQr.SandboxId(testRoot, result.FirmwareDir, result.IsOpc, result.Execution, result.ConfigName);
+                provisional = Guid.TryParse(candidate, out var derived) && known == derived;
+            }
+            catch (ArgumentException) { provisional = true; }
+        }
+        if ((!Guid.TryParse(syncId, out var id) || id == Guid.Empty) && Services.FirmwareSandboxGuard.Active)
+        {
+            try
+            {
+                var root = Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SOURCE") ?? "";
+                syncId = FirmwareBinaryQr.SandboxId(root, result.FirmwareDir, result.IsOpc, result.Execution, result.ConfigName);
+                provisional = true;
+            }
+            catch (ArgumentException ex)
+            {
+                AppMessageBox.Show(ex.Message, "QR тестовой версии", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+        }
+        FirmwareBinaryQrWindow.ShowFor(Window.GetWindow(this), _services, syncId, result.Name, result.VersionRaw, provisional);
+    }
+
     private void ShowInstructionLabel(HierarchyResult result)
     {
         var instructionFolder = InstructionFolder(result, ResolvedNetworkDir(result));

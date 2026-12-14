@@ -123,6 +123,14 @@ public class FirmwareSandboxMatchPlanTests
                 $"{entry.Match.Reason}; candidate HW={entry.Candidate.Version.HwVersion}; source HW={mod.HwVersion}");
             Assert.Equal(FwStatus.Disabled, entry.Match.Record!.Status);
             Assert.Equal(FwStatus.Disabled, db.GetFwVersionById(id)!.Status);
+            var duplicate = Path.Combine(po, "НГР", "КНС", "SMH4", "2.1.004.0002.20260101_0001");
+            Directory.CreateDirectory(duplicate);
+            File.WriteAllText(Path.Combine(duplicate, "same.psl"), "contents");
+            var repeated = FirmwareSandboxMatchPlan.Create(db, po).Entries;
+            Assert.Equal(2, repeated.Count);
+            Assert.All(repeated, e => Assert.Equal(FirmwareTestContentMatch.MatchKind.Ambiguous, e.Match.Kind));
+            File.Delete(Path.Combine(duplicate, "same.psl"));
+            Directory.Delete(duplicate);
             File.WriteAllText(Path.Combine(sourceOther, "same.psl"), "contents");
             Assert.Equal(FirmwareTestContentMatch.MatchKind.Ambiguous, Assert.Single(FirmwareSandboxMatchPlan.Create(db, po).Entries).Match.Kind);
             File.WriteAllText(Path.Combine(sourceOther, "same.psl"), "other execution");
@@ -141,6 +149,7 @@ public class FirmwareSandboxMatchPlanTests
             {
                 var preparedRow = Assert.Single(sandbox.GetAllFwVersionsWithNames(includeArchived: true));
                 Assert.Equal(FwStatus.Disabled, preparedRow.Status);
+                Assert.Equal(db.GetFwVersionSyncId(id), preparedRow.SyncId);
                 Assert.True(preparedRow.ManualCurrent);
                 Assert.Equal(mirror, preparedRow.DiskPath);
                 Assert.Equal(newDoc, preparedRow.InstructionsPath);

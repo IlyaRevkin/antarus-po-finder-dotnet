@@ -85,7 +85,9 @@ public static class FirmwareSandboxDatabaseBuilder
                 row.InstructionsPath = VerifiedDocument(po, row.InstructionsPath, warnings, "Инструкция");
                 row.ModbusMapPath = VerifiedDocument(po, row.ModbusMapPath, warnings, "Карта Modbus");
                 row.LocalPath = row.HmiPath = "";
-                row.SyncId = row.CopyOf = "";
+                if (!Guid.TryParse(row.SyncId, out var syncId) || syncId == Guid.Empty)
+                    row.SyncId = FirmwareBinaryQr.SandboxId(po, row.DiskPath, row.IsOpc, row.Execution, row.ConfigName);
+                row.CopyOf = "";
                 row.AuthorId = null;
                 var id = db.AddFwVersion(row);
                 if (wasReleased) db.MarkFwVersionReleased(id);

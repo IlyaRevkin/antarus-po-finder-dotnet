@@ -16,6 +16,35 @@ namespace AntarusPoFinder.Tests;
 
 public partial class ViewsRenderTests
 {
+    [Theory]
+    [InlineData("dark")]
+    [InlineData("light")]
+    public void FirmwareQrWindowUsesThemeAndBlocksProvisionalPublication(string theme)
+    {
+        Ui.Run(() =>
+        {
+            using var temp = new TempDb();
+            using var db = new Database(temp.Path);
+            var cfg = new ConfigService(db);
+            cfg.SetInstructionBaseUrl("https://files.example");
+            var services = new AppServices(db, cfg, new HierarchyService(db));
+            var previous = ThemeManager.Current;
+            try
+            {
+                ThemeManager.Apply(theme);
+                var ctor = typeof(FirmwareBinaryQrWindow).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic).Single();
+                var window = (FirmwareBinaryQrWindow)ctor.Invoke(new object[] { services, Guid.NewGuid().ToString(), "КНС", "1.0", true });
+                Assert.Same(window.FindResource("BgBrush"), window.Background);
+                Assert.Same(window.FindResource("TextBrush"), window.Foreground);
+                Render((System.Windows.FrameworkElement)window.Content);
+                var panel = (StackPanel)((ScrollViewer)window.Content).Content;
+                Assert.Contains(panel.Children.OfType<TextBlock>(), t => t.Text.Contains("НЕ ПЕЧАТАТЬ"));
+                Assert.False(panel.Children.OfType<Button>().Single().IsEnabled);
+            }
+            finally { ThemeManager.Apply(previous); }
+        });
+    }
+
     [Fact]
     public void SandboxUnverifiedCardShowsReasonAndDisablesFirmwareActions()
     {

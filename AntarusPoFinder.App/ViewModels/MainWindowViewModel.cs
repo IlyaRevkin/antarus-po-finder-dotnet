@@ -26,6 +26,8 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
     private DispatcherTimer? _whatsNewCheckTimer;
     private DispatcherTimer? _fwUpdateCheckTimer;
     private DispatcherTimer? _qrSweepTimer;
+    private DispatcherTimer? _sandboxFirmwareQrTimer;
+    private int _sandboxFirmwareQrRunning;
     private DispatcherTimer? _localCleanupTimer;
     private DispatcherTimer? _configCheckTimer;
     private DispatcherTimer? _configPullRepeatTimer;
@@ -323,6 +325,36 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         RefreshPendingChangesBanner();
 
         if (startBackgroundServices && !Services.FirmwareSandboxGuard.Active) StartTimers();
+        if (startBackgroundServices && Services.FirmwareSandboxGuard.Active)
+        {
+            StartSandboxFirmwareQrPublication();
+            _sandboxFirmwareQrTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(10) };
+            _sandboxFirmwareQrTimer.Tick += (_, _) => StartSandboxFirmwareQrPublication();
+            _sandboxFirmwareQrTimer.Start();
+        }
+    }
+
+    private void StartSandboxFirmwareQrPublication()
+    {
+        var root = System.Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SOURCE") ?? "";
+        var settings = _services.InstructionS3();
+        if (!settings.CanPublish || string.IsNullOrWhiteSpace(root)) return;
+        if (System.Threading.Interlocked.Exchange(ref _sandboxFirmwareQrRunning, 1) != 0) return;
+        var records = _services.Db.GetFwVersions(includeArchived: true, includeRolledBack: true);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var store = new FirmwareBinaryQrS3Store(settings);
+                var ledger = new FirmwareBinaryQrLedger(System.IO.Path.Combine(ConfigService.AppData, "firmware-qr-published.json"));
+                foreach (var record in records)
+                {
+                    try { await FirmwareBinaryQrAutoPublish.RunAsync(settings, record, root, true, store, ledger); }
+                    catch (System.Exception ex) { AppLog.Warn(AppLog.AreaStore, "QR файла прошивки: " + ex.Message); }
+                }
+            }
+            finally { System.Threading.Interlocked.Exchange(ref _sandboxFirmwareQrRunning, 0); }
+        });
     }
 
     // ── Navigation ────────────────────────────────────────────────────────────
