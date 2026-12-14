@@ -50,6 +50,26 @@ public static class FirmwareTestContentMatch
     }
 
     private enum FileKind { Missing, File, Directory, Ambiguous }
+
+    /// <summary>Совпадение всего каталога не доказывает, что выбран именно тот же основной
+    /// файл: сканер может взять первый из нескольких. Сохраняем статус только если с обеих
+    /// сторон единственный объект прошивки имеет одно и то же имя и тип.</summary>
+    public static bool SameUnambiguousPrimary(string testFolder, string testName, string sourceFolder, string sourceName)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(testName) || string.IsNullOrWhiteSpace(sourceName) ||
+                !string.Equals(testName.Trim(), sourceName.Trim(), StringComparison.OrdinalIgnoreCase)) return false;
+            var test = PrimaryFile(testFolder, testName);
+            var source = PrimaryFile(sourceFolder, sourceName);
+            return test.Kind is FileKind.File or FileKind.Directory && source.Kind == test.Kind;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
     private static (FileKind Kind, string Path) PrimaryFile(string folder, string name)
     {
         if (string.IsNullOrWhiteSpace(folder) || string.IsNullOrWhiteSpace(name) ||

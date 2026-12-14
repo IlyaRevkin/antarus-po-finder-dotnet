@@ -78,6 +78,12 @@ public static class FirmwareSandboxMatchPlan
                 match = new(FirmwareTestContentMatch.MatchKind.Unknown, null, "Не удалось проверить все исполнения и конфигурации.");
             else
                 match = new(FirmwareTestContentMatch.MatchKind.Unknown, null, "Полное совпадение не найдено.");
+            // Полный каталог может совпадать, хотя в нём несколько прошивок, а сканер
+            // выбрал иной файл, чем запись базы. Совпадение набора не даёт ему чужой статус.
+            if (match.Kind == FirmwareTestContentMatch.MatchKind.Verified && match.Record is not null &&
+                !FirmwareTestContentMatch.SameUnambiguousPrimary(candidate.VersionDir, candidate.Filename,
+                    match.Record.DiskPath, match.Record.Filename))
+                match = new(FirmwareTestContentMatch.MatchKind.Unknown, null, "Основной файл не определён однозначно или отличается от записи.");
             // Одинаковое содержимое встречается в разных релизах. Без доказанной карты
             // перенумерации не переносим статус между разными именами версии.
             if (match.Record is not null && !string.Equals(candidate.Version.Raw?.Trim(), match.Record.VersionRaw?.Trim(), StringComparison.OrdinalIgnoreCase))

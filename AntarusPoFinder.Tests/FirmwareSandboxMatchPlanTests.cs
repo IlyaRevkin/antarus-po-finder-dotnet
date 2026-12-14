@@ -254,6 +254,15 @@ public class FirmwareSandboxMatchPlanTests
                 $"{entry.Match.Reason}; candidate HW={entry.Candidate.Version.HwVersion}; source HW={mod.HwVersion}");
             Assert.Equal(FwStatus.Disabled, entry.Match.Record!.Status);
             Assert.Equal(FwStatus.Disabled, db.GetFwVersionById(id)!.Status);
+            // Одинаковый каталог с двумя файлами не подтверждает, какой из них относится
+            // к записи базы: сканер не должен присвоить статус первому попавшемуся файлу.
+            File.WriteAllText(Path.Combine(source, "second.psl"), "different firmware");
+            File.WriteAllText(Path.Combine(mirror, "second.psl"), "different firmware");
+            var multiplePrimary = Assert.Single(FirmwareSandboxMatchPlan.Create(db, po).Entries).Match;
+            Assert.Equal(FirmwareTestContentMatch.MatchKind.Unknown, multiplePrimary.Kind);
+            Assert.Null(multiplePrimary.Record);
+            File.Delete(Path.Combine(source, "second.psl"));
+            File.Delete(Path.Combine(mirror, "second.psl"));
             var renumbered = Path.Combine(po, "НГР", "КНС", "SMH4", "2.1.004.0002.20260101_0001");
             Directory.Move(mirror, renumbered);
             var renamedMatch = Assert.Single(FirmwareSandboxMatchPlan.Create(db, po).Entries).Match;
