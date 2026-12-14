@@ -698,7 +698,9 @@ ApplyScopeHint();
         var meta = new TicketExportService.Meta(
             AppUpdateService.CurrentVersionText, Environment.MachineName, _services.CurrentUserName,
             RolesConfig.RoleLabel(_services.Cfg.CurrentRole()), scopeLabel, at);
-        var withAttachments = options.WithAttachments && shareAvailable;
+        // В произвольном вложении или архиве может оказаться прошивка. Для S3 выгружаем
+        // только текст тикетов; локальная выгрузка по-прежнему поддерживает вложения.
+        var withAttachments = options.WithAttachments && shareAvailable && !toStorage;
 
         // Вложения читаются с сетевой шары — на десятке скриншотов это заметные секунды, а окно всё
         // это время не должно висеть замороженным.
@@ -711,6 +713,8 @@ ApplyScopeHint();
 
             var summary = $"Выгружено тикетов: {result.Tickets}" +
                           (result.Attachments > 0 ? $", вложений: {result.Attachments}" : "");
+            if (toStorage && options.WithAttachments)
+                summary += "\nВложения не отправлены в S3: они могут содержать файлы прошивок. Их можно сохранить локальной выгрузкой.";
             if (result.Warnings.Count > 0)
                 summary += "\n\nНе попало в архив:\n" + string.Join("\n", result.Warnings);
 

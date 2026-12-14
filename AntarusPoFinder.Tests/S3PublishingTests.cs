@@ -177,8 +177,33 @@ public class S3PublishingTests
         }
     }
 
+    private static void WritePdf(string path)
+    {
+        using var doc = new PdfSharp.Pdf.PdfDocument();
+        doc.AddPage();
+        doc.Save(path);
+    }
+
     private static InstructionPublisher PublisherOver(FakeStorage storage, S3Settings? settings = null) =>
         new(settings ?? Settings(), new S3Client(new HttpClient(storage)));
+
+    [Fact]
+    public void Publish_RejectsFirmwareAndDisguisedFilesWithoutSendingThem()
+    {
+        using var root = new TempRoot();
+        var folder = Path.Combine(root.Path, "Инструкция");
+        Directory.CreateDirectory(folder);
+        var firmware = Path.Combine(folder, "программа.psl");
+        var disguised = Path.Combine(folder, "прошивка.pdf");
+        File.WriteAllBytes(firmware, new byte[] { 1, 2, 3, 4 });
+        File.WriteAllText(disguised, "%PDF-firmware-not-a-document");
+        var storage = new FakeStorage(); var warnings = new List<string>();
+        Assert.Null(PublisherOver(storage).Publish(firmware, firmware, root.Path, warnings));
+        Assert.Null(PublisherOver(storage).Publish(disguised, disguised, root.Path, warnings));
+        Assert.Null(PublisherOver(storage).Publish(folder, folder, root.Path, warnings));
+        Assert.Empty(storage.Puts);
+        Assert.NotEmpty(warnings);
+    }
 
     [Fact]
     public void Publish_SendsTheFile_AndReturnsTheAddressForTheQrCode()
@@ -187,7 +212,7 @@ public class S3PublishingTests
         var folder = Path.Combine(first.Path, "ПО", "ПЖ", "SMH5", "Инструкция");
         Directory.CreateDirectory(folder);
         var file = Path.Combine(folder, "инструкция_2.1.pdf");
-        File.WriteAllText(file, "документ");
+        WritePdf(file);
 
         var storage = new FakeStorage();
         var warnings = new List<string>();
@@ -213,7 +238,7 @@ public class S3PublishingTests
 
         var actual = Path.Combine(third.Path, "ПО", "Инструкция", "и.pdf");
         Directory.CreateDirectory(Path.GetDirectoryName(actual)!);
-        File.WriteAllText(actual, "документ");
+        WritePdf(actual);
         var onFirstDisk = Path.Combine(first.Path, "ПО", "Инструкция", "и.pdf");
 
         var storage = new FakeStorage();
@@ -226,7 +251,7 @@ public class S3PublishingTests
     /// <summary>Инструкция папкой (постраничные сканы) выкладывается пофайлово с сохранением
     /// вложенности: каталогов у бакета нет, «папка» в нём — это общий префикс ключа.</summary>
     [Fact]
-    public void Publish_Folder_SendsEveryFileKeepingTheNesting()
+    public void Publish_Folder_RejectsNonPdfFiles()
     {
         using var first = new TempRoot();
         var folder = Path.Combine(first.Path, "ПО", "Инструкция", "сканы");
@@ -238,11 +263,9 @@ public class S3PublishingTests
         var warnings = new List<string>();
         var url = PublisherOver(storage).Publish(folder, folder, first.Path, warnings);
 
-        Assert.Empty(warnings);
-        Assert.Equal(2, storage.Puts.Count);
-        Assert.Contains(storage.Puts, p => p.Url.EndsWith("/01.png", StringComparison.Ordinal));
-        Assert.Contains(storage.Puts, p => p.Url.Contains("/str/02.png", StringComparison.Ordinal));
-        Assert.NotNull(url);
+        Assert.Equal(2, warnings.Count);
+        Assert.Empty(storage.Puts);
+        Assert.Null(url);
     }
 
     /// <summary>Случайно выбранная папка на тысячу файлов не должна превращать загрузку версии в
@@ -272,7 +295,7 @@ public class S3PublishingTests
     {
         using var first = new TempRoot();
         var file = Path.Combine(first.Path, "и.pdf");
-        File.WriteAllText(file, "документ");
+        WritePdf(file);
 
         var storage = new FakeStorage(HttpStatusCode.Forbidden,
             "<Error><Code>SignatureDoesNotMatch</Code><Message>…</Message></Error>");
@@ -290,7 +313,7 @@ public class S3PublishingTests
         using var first = new TempRoot();
         using var elsewhere = new TempRoot();
         var file = Path.Combine(elsewhere.Path, "и.pdf");
-        File.WriteAllText(file, "документ");
+        WritePdf(file);
 
         var storage = new FakeStorage();
         var warnings = new List<string>();
@@ -394,7 +417,7 @@ public class S3PublishingTests
         using var source = new TempRoot();
 
         var src = Path.Combine(source.Path, "исходник.pdf");
-        File.WriteAllText(src, "документ");
+        WritePdf(src);
         var folder = Path.Combine(first.Path, "ПО", "ПЖ", "SMH5", "Инструкция");
 
         var storage = new FakeStorage();
@@ -422,7 +445,7 @@ public class S3PublishingTests
         using var source = new TempRoot();
 
         var src = Path.Combine(source.Path, "исходник.pdf");
-        File.WriteAllText(src, "документ");
+        WritePdf(src);
         var folder = Path.Combine(first.Path, "ПО", "Инструкция");
         var warnings = new List<string>();
 
@@ -443,7 +466,7 @@ public class S3PublishingTests
         using var source = new TempRoot();
 
         var src = Path.Combine(source.Path, "исходник.pdf");
-        File.WriteAllText(src, "документ");
+        WritePdf(src);
         var folder = Path.Combine(first.Path, "ПО", "Инструкция");
         var warnings = new List<string>();
 
@@ -638,7 +661,7 @@ public class S3PublishingTests
         var folder = Path.Combine(first.Path, "ПО", "ПЖ", "SMH5", "Инструкция");
         Directory.CreateDirectory(folder);
         var file = Path.Combine(folder, "инструкция_2.1.pdf");
-        File.WriteAllText(file, new string('x', 64 * 1024));
+        WritePdf(file);
 
         var publisher = new InstructionPublisher(Settings(), new S3Client(new HttpClient(new SlowStorage())));
         var warnings = new List<string>();

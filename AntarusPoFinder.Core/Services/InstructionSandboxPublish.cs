@@ -29,7 +29,7 @@ public static class InstructionSandboxPublish
             bytes = await File.ReadAllBytesAsync(pdfPath).ConfigureAwait(false);
         }
         catch (Exception ex) { return S3Client.Result.Fail("Не удалось прочитать PDF: " + ex.Message); }
-        if (bytes.Length < 5 || Encoding.ASCII.GetString(bytes, 0, 5) != "%PDF-") return S3Client.Result.Fail("Выбранный файл не похож на PDF.");
+        if (!InstructionPdfPolicy.IsAllowed(bytes)) return S3Client.Result.Fail("Допускается только проверенный PDF без встроенных файлов.");
         if (settings.HardSizeLimit && bytes.Length > settings.MaxFileBytes) return S3Client.Result.Fail("PDF превышает допустимый размер хранилища.");
         var key = settings.KeyFor(InstructionPublisher.AsPublishedName(relative));
         return await (client ?? new S3Client()).PutSandboxBytesIfAbsentAsync(settings, key, bytes, "application/pdf").ConfigureAwait(false);

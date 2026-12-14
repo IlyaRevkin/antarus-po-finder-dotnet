@@ -1025,7 +1025,6 @@ public partial class HostingView : UserControl
     private void SetFilesBusy(bool busy)
     {
         FilesDeleteBtn.IsEnabled = !busy && IsAdministrator;
-        FilesUploadBtn.IsEnabled = !busy && IsAdministrator;
         FilesFlatCheck.IsEnabled = !busy;
         FilesStopBtn.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -1236,125 +1235,6 @@ public partial class HostingView : UserControl
         }
 
         var summary = $"Удалено {deleted}" + (failed > 0 ? $", не удалось {failed} (подробности в журнале)" : "");
-        AppendLog(summary);
-        _host.ShowStatus($"Хранилище: {summary}", category: NotificationCategory.HostingExchange);
-        await LoadFilesAsync();
-        FilesSummaryText.Text = summary + ". " + FilesSummaryText.Text;
-    }
-
-    // ── Ручная укладка файла в хранилище ──────────────────────────────────────
-    // Возможность подправить руками что угодно — файл или привязки, удалить, загрузить (13.08.2026).
-    // Удаление тут было с самого начала, а положить файл обратно было нечем: любая
-    // ошибка правилась только через сторонний S3-клиент, которого на рабочей машине нет.
-    //
-    // Программа НЕ считает такой файл документом какой-либо версии: она узнаёт свои объекты по ключу,
-    // а ключ считается от пути на диске (см. HostingSyncService.Plan). Об этом сказано прямо в
-    // подтверждении — иначе положенный руками файл выглядел бы как выложенная инструкция.
-
-    private void FilesUpload_Click(object sender, RoutedEventArgs e)
-    {
-        if (!IsAdministrator)
-        {
-            AppMessageBox.Show("Класть файлы в общее хранилище может только администратор.", "Хранилище",
-                MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-
-        var dialog = new Microsoft.Win32.OpenFileDialog
-        {
-            Title = "Выбрать файл для хранилища",
-            Multiselect = true,
-            Filter = "Все файлы (*.*)|*.*",
-        };
-        if (dialog.ShowDialog() == true) _ = UploadFilesAsync(dialog.FileNames);
-    }
-
-    private void FilesGrid_DragOver(object sender, DragEventArgs e)
-    {
-        e.Effects = IsAdministrator && e.Data.GetDataPresent(DataFormats.FileDrop)
-            ? DragDropEffects.Copy
-            : DragDropEffects.None;
-        e.Handled = true;
-    }
-
-    private void FilesGrid_Drop(object sender, DragEventArgs e)
-    {
-        if (!IsAdministrator) return;
-        if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } paths)
-            _ = UploadFilesAsync(paths);
-    }
-
-    private async Task UploadFilesAsync(IReadOnlyList<string> paths)
-    {
-        var files = paths.Where(p => { try { return File.Exists(p); } catch (Exception) { return false; } }).ToList();
-        if (files.Count == 0)
-        {
-            FilesSummaryText.Text = "Класть в хранилище можно только файлы — папку целиком перетащить нельзя.";
-            return;
-        }
-        if (_filesCancel is not null) return;
-
-        var settings = _services.InstructionS3();
-        if (_services.IsInstructionTestProfile() && !_filesPrefix.StartsWith(RootPrefix(), StringComparison.Ordinal))
-        {
-            FilesSummaryText.Text = "Тестовый режим: загрузка за пределы new запрещена.";
-            return;
-        }
-        var where = _filesPrefix.Length == 0 ? "корень бакета" : _filesPrefix;
-        var sample = string.Join("\n• ", files.Select(Path.GetFileName).Take(8));
-        var reply = AppMessageBox.Show(
-            $"Положить в хранилище файлов: {files.Count}?\n\n• {sample}" +
-            (files.Count > 8 ? $"\n• …и ещё {files.Count - 8}" : "") +
-            $"\n\nАдрес: {settings.Bucket} · {where}\n\n" +
-            "Файл с таким же именем по этому адресу будет заменён. Документом какой-либо версии " +
-            "программа его не считает: свои объекты она узнаёт по адресу, который повторяет путь файла " +
-            "на диске прошивок.",
-            "Загрузка в хранилище", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
-        if (reply != MessageBoxResult.Yes) return;
-
-        _filesCancel = new CancellationTokenSource();
-        SetFilesBusy(true);
-        var client = new S3Client();
-        int done = 0, failed = 0;
-        try
-        {
-            AppendLog($"— Загрузка в хранилище: {files.Count} файлов в {where} —");
-            foreach (var path in files)
-            {
-                if (_filesCancel.Token.IsCancellationRequested) break;
-                var key = _filesPrefix + Path.GetFileName(path);
-                var result = await client.PutFileAsync(settings, key, path, _filesCancel.Token);
-                if (result.Ok)
-                {
-                    done++;
-                    // Наблюдение «лежит на хостинге» правится и здесь: если этим файлом закрыли дыру
-                    // по правильному адресу, карточка обязана это увидеть, не дожидаясь проверки.
-                    _services.Db.SaveHostingCheck(key, present: true, result.Url ?? "");
-                }
-                else
-                {
-                    failed++;
-                    AppendLog($"{key}: не удалось положить — {result.Error}");
-                }
-                FilesSummaryText.Text = $"Кладём… {done + failed} из {files.Count}";
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            AppendLog("Загрузка остановлена вручную.");
-        }
-        catch (Exception ex)
-        {
-            AppendLog($"Загрузка сорвалась: {ex.Message}");
-        }
-        finally
-        {
-            _filesCancel.Dispose();
-            _filesCancel = null;
-            SetFilesBusy(false);
-        }
-
-        var summary = $"Положено {done}" + (failed > 0 ? $", не удалось {failed} (подробности в журнале)" : "");
         AppendLog(summary);
         _host.ShowStatus($"Хранилище: {summary}", category: NotificationCategory.HostingExchange);
         await LoadFilesAsync();

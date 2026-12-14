@@ -320,8 +320,6 @@
                          на вкладку, после любой своей операции и раз в 20 секунд, пока вкладка открыта
                          (см. _filesTimer). Кнопка, которую надо не забыть нажать, чтобы увидеть правду,
                          — это ровно то, на что и жаловались. -->
-                    <Button x:Name="FilesUploadBtn" Content="Загрузить файл…" Margin="0,0,8,8" Click="FilesUpload_Click"
-                            ToolTip="Положить файл в хранилище по текущему адресу. Файлы можно и просто перетащить на таблицу."/>
                     <Button x:Name="FilesDeleteBtn" Content="Удалить из хранилища" Style="{StaticResource DangerButton}"
                             Margin="0,0,8,8" Click="FilesDelete_Click"
                             ToolTip="Удаление из бакета безвозвратно: корзины у хранилища нет. Файл на диске при этом остаётся — уедет обратно кнопкой «Выложить недостающее»."/>
@@ -344,13 +342,10 @@
                 <TextBlock Grid.Row="2" x:Name="FilesPathText" Style="{StaticResource MutedText}" TextWrapping="Wrap"
                            Margin="0,0,0,8"/>
 
-                <!-- AllowDrop — файл можно просто перетащить на таблицу, и он ляжет по текущему адресу:
-                     тот же жест, каким его положили бы в папку проводника. -->
                 <DataGrid Grid.Row="3" x:Name="FilesGrid" Margin="0,0,0,10"
                           Style="{StaticResource RoomyDataGrid}"
                           VirtualizingPanel.ScrollUnit="Pixel"
                           CanUserResizeColumns="True"
-                          AllowDrop="True" Drop="FilesGrid_Drop" DragOver="FilesGrid_DragOver"
                           PreviewKeyDown="FilesGrid_PreviewKeyDown"
                           SelectionMode="Extended" MouseDoubleClick="FilesGrid_MouseDoubleClick">
                     <DataGrid.ContextMenu>
@@ -360,7 +355,6 @@
                             <MenuItem Header="Показать QR" Click="FilesShowQr_Click"/>
                             <MenuItem Header="Скопировать ключ объекта" Click="FilesCopyKey_Click"/>
                             <Separator/>
-                            <MenuItem Header="Загрузить файл сюда…" Click="FilesUpload_Click"/>
                             <MenuItem Header="Чей это документ" Click="FilesWhose_Click"/>
                             <MenuItem Header="Удалить из хранилища" Click="FilesDelete_Click"/>
                         </ContextMenu>

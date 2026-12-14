@@ -214,7 +214,6 @@ public partial class FirmwareCard : UserControl
     /// <summary>Показать окно «QR и этикетка» — наклейка со ссылкой на инструкцию этой версии.
     /// Печатается на принтер этикеток из Настройки → Печать, а не на общий принтер документов.</summary>
     public event EventHandler? InstructionLabelRequested;
-    public event EventHandler? FirmwareBinaryQrRequested;
     /// <summary>Показать доп. материалы версии — файлы, которые не укладываются ни в карту, ни в
     /// инструкцию (краткое руководство для наладчика, специфика работы объекта, прошивка ПЛК
     /// поставщика). Что именно с ними делать, решает SearchView: один файл открывается сразу,
@@ -644,9 +643,6 @@ public partial class FirmwareCard : UserControl
             ActionsPanel.Children.Add(qrBtn);
         }
 
-        var binaryQr = MakeActionButton("QR файла прошивки", (_, _) => FirmwareBinaryQrRequested?.Invoke(this, EventArgs.Empty));
-        binaryQr.ToolTip = "Ссылка на файл этой версии; QR инструкции остаётся отдельным";
-        ActionsPanel.Children.Add(binaryQr);
 
         // ОТДЕЛЬНАЯ КНОПКА «ТЕГИ». Тикет: теги правят чаще всего остального, а
         // лежали они за «Ещё» → «Модерация прошивки» — два нажатия и чужое по смыслу название.

@@ -190,7 +190,11 @@ public sealed class InstructionPublisher : IInstructionPublisher, IInstructionUn
     private string? Put(string filePath, string key, List<string> warnings)
     {
         if (!SizeAllowed(filePath, warnings)) return null;
-
+        if (!InstructionPdfPolicy.IsAllowedFile(filePath))
+        {
+            warnings.Add($"«{Path.GetFileName(filePath)}»: в S3 допускается только проверенный PDF без встроенных файлов; документ не отправлен.");
+            return null;
+        }
         var result = _client.PutFileAsync(_settings, key, filePath, CancellationToken.None)
             .GetAwaiter().GetResult();
 

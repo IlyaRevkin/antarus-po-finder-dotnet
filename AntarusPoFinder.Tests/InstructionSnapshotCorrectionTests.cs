@@ -27,7 +27,15 @@ public class InstructionSnapshotCorrectionTests
             Items[key] = new(bytes, "new"); return Task.FromResult(true);
         }
     }
-    private static byte[] Pdf(string text) => Encoding.UTF8.GetBytes("%PDF-" + text);
+    private static readonly Dictionary<string, byte[]> Pdfs = new();
+    private static byte[] Pdf(string text)
+    {
+        if (Pdfs.TryGetValue(text, out var existing)) return existing;
+        using var doc = new PdfSharp.Pdf.PdfDocument();
+        doc.Info.Title = text; doc.AddPage();
+        using var stream = new System.IO.MemoryStream(); doc.Save(stream, false);
+        return Pdfs[text] = stream.ToArray();
+    }
 
     [Fact]
     public async Task SavesAndVerifiesPriorVersionBeforeUpdatingStableAddress()

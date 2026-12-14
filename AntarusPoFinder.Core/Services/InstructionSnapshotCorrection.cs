@@ -38,15 +38,15 @@ public static class InstructionSnapshotCorrection
     public static async Task<Outcome> CorrectAsync(IStore store, string key, byte[] replacement, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(store);
-        if (string.IsNullOrWhiteSpace(key) || replacement is null || replacement.Length < 5 ||
-            !replacement.AsSpan(0, 5).SequenceEqual("%PDF-"u8)) return new(false, "Выберите корректный PDF.", null);
+        if (string.IsNullOrWhiteSpace(key) || replacement is null || !InstructionPdfPolicy.IsAllowed(replacement))
+            return new(false, "Выберите проверенный PDF без встроенных файлов.", null);
         string? backup = null;
         var backupVerified = false;
         try
         {
             var old = await store.ReadAsync(key, ct).ConfigureAwait(false);
             if (old is null || string.IsNullOrWhiteSpace(old.Revision)) return new(false, "Нет исходного объекта или его ETag.", null);
-            if (old.Bytes.Length < 5 || !old.Bytes.AsSpan(0, 5).SequenceEqual("%PDF-"u8)) return new(false, "По старой ссылке лежит не PDF; объект не изменён.", null);
+            if (!InstructionPdfPolicy.IsAllowed(old.Bytes)) return new(false, "По старой ссылке лежит непроверенный PDF или файл с вложениями; объект не изменён.", null);
             if (old.Bytes.SequenceEqual(replacement)) return new(true, null, null);
             backup = key + ".history/" + DateTimeOffset.UtcNow.ToString("yyyyMMdd'T'HHmmssfff'Z'", System.Globalization.CultureInfo.InvariantCulture)
                 + "-" + Guid.NewGuid().ToString("N") + ".pdf";

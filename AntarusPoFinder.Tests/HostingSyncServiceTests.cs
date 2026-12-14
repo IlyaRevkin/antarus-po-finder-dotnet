@@ -86,7 +86,8 @@ public class HostingSyncServiceTests
         if (instructionFile is not null)
         {
             stored = Path.Combine(instructions, instructionFile);
-            File.WriteAllText(stored, "документ");
+            if (Path.GetExtension(stored).Equals(".pdf", StringComparison.OrdinalIgnoreCase)) WritePdf(stored);
+            else File.WriteAllText(stored, "документ");
         }
 
         db.AddFwVersion(new FwVersionRecord
@@ -297,14 +298,16 @@ public class HostingSyncServiceTests
 
     /// <summary>Рисовальщик заглушек для этого класса: кладёт настоящий файл, чтобы выкладчику было
     /// что отправить.</summary>
+    private static void WritePdf(string path) { using var pdf = new PdfSharp.Pdf.PdfDocument(); pdf.AddPage(); pdf.Save(path); }
+
     private sealed class FakeStubWriter : IInstructionStubWriter
     {
         public List<StubKind> Kinds { get; } = new();
-        public void Write(string path, string text) => File.WriteAllText(path, text);
+        public void Write(string path, string text) => WritePdf(path);
         public void Write(string path, StubKind kind, string? versionRaw)
         {
             Kinds.Add(kind);
-            File.WriteAllText(path, "заглушка");
+            WritePdf(path);
         }
     }
 

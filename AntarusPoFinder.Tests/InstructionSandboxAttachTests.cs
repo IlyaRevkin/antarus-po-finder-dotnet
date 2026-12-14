@@ -33,7 +33,7 @@ public class InstructionSandboxAttachTests
         var temp = Path.Combine(Path.GetTempPath(), "antarus-publish-" + Guid.NewGuid().ToString("N"));
         var po = Path.Combine(temp, "ПО"); Directory.CreateDirectory(po);
         var docx = Path.Combine(po, "instruction.docx"); var pdf = Path.Combine(temp, "instruction.pdf");
-        File.WriteAllText(docx, "docx"); File.WriteAllText(pdf, "%PDF-1.7\n");
+        File.WriteAllText(docx, "docx"); using (var document = new PdfSharp.Pdf.PdfDocument()) { document.AddPage(); document.Save(pdf); }
         var oldSandbox = Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX");
         var oldSource = Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SOURCE");
         try
