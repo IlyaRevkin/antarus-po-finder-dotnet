@@ -209,11 +209,15 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0" x:Name="ReasonText" TextTrimming="CharacterEllipsis"
                                VerticalAlignment="Center" Margin="0,0,12,0"/>
                     <TextBlock Grid.Column="1" x:Name="AuthorText" Style="{StaticResource MutedText}"
                                TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    <Button Grid.Column="2" x:Name="RevisionReasonBtn" Content="История и пояснения…"
+                            Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Visibility="Collapsed"
+                            Click="RevisionReason_Click"/>
                 </Grid>
 
                 <!-- ⚠️ GridLinesVisibility=Horizontal ЛОКАЛЬНО, поверх WrappingDataGrid (там All).

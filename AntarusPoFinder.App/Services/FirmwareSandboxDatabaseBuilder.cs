@@ -108,6 +108,14 @@ public static class FirmwareSandboxDatabaseBuilder
                 cmd.ExecuteNonQuery();
             }
         }
+        var parameters = FirmwareSandboxParamImport.Import(destination, root);
+        warnings.AddRange(parameters.Warnings.Select(w => "Параметры: " + w));
+        using (var stream = new FileStream(Path.Combine(profile, "sandbox-parameters.txt"), FileMode.CreateNew, FileAccess.Write, FileShare.Read))
+        using (var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false)))
+        {
+            writer.WriteLine($"Импортировано таблиц: {parameters.Documents}; только пояснения: {parameters.NotesOnly}.");
+            foreach (var warning in parameters.Warnings) writer.WriteLine(warning);
+        }
         using (var stream = new FileStream(Path.Combine(profile, "sandbox-unverified.txt"), FileMode.CreateNew, FileAccess.Write, FileShare.Read))
         using (var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false)))
             foreach (var warning in warnings) writer.WriteLine(warning);

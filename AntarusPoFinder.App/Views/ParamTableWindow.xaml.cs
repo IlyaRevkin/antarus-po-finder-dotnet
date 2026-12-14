@@ -225,6 +225,7 @@ public partial class ParamTableWindow : Window
         ReasonText.Text = _standalone
             ? "Свободных таблиц пока нет."
             : "У этого файла параметров таблицы ещё нет.";
+        RevisionReasonBtn.Visibility = Visibility.Collapsed;
         AuthorText.Text = ParamTableEditing.CanEdit(_services.Cfg.CurrentRole())
             ? (_standalone
                 ? "«Новая таблица…» заведёт пустую — строки набиваются руками. «Из файла…» разберёт накопленный txt."
@@ -280,6 +281,7 @@ public partial class ParamTableWindow : Window
         ReasonText.Text = selected.Source.Reason.Length > 0
             ? "Зачем: " + selected.Source.Reason
             : "Зачем правили — не записано.";
+        RevisionReasonBtn.Visibility = selected.Source.Reason.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         AuthorText.Text = string.Join(" · ", new[]
         {
             "Ревизия " + ParamTableNumbering.Label(selected.Source),
@@ -297,6 +299,22 @@ public partial class ParamTableWindow : Window
         ApplicabilityCombo.SelectedItem = applicabilities.Contains(wanted ?? "") ? wanted : applicabilities[0];
 
         ShowRows();
+    }
+
+    private void RevisionReason_Click(object sender, RoutedEventArgs e)
+    {
+        if (RevisionsList.SelectedItem is not RevisionVm selected || string.IsNullOrWhiteSpace(selected.Source.Reason)) return;
+        var text = new TextBox
+        {
+            Text = selected.Source.Reason,
+            IsReadOnly = true,
+            TextWrapping = TextWrapping.Wrap,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Margin = new Thickness(12),
+        };
+        new Window { Owner = this, Title = "История и пояснения", Width = 680, Height = 480,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = text }.ShowDialog();
     }
 
     private void Applicability_Changed(object sender, SelectionChangedEventArgs e) => ShowRows();
