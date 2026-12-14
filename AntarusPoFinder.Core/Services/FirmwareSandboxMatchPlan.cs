@@ -43,8 +43,11 @@ public static class FirmwareSandboxMatchPlan
                 string.Equals(r.CabinetSn.Trim(), serial.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
             FirmwareTestContentMatch.Result match;
             var matches = new List<FwVersionRecord>();
+            var primaryMatches = new List<FwVersionRecord>();
             var incomplete = false;
             var ambiguous = false;
+            var primaryIncomplete = false;
+            var primaryAmbiguous = false;
             foreach (var group in possible.GroupBy(r => (Execution: r.Execution.Trim().ToUpperInvariant(), Config: r.ConfigName.Trim().ToUpperInvariant())))
             {
                 var candidates = group.Select(r => new FirmwareTestContentMatch.Candidate(r, r.DiskPath,
@@ -55,13 +58,24 @@ public static class FirmwareSandboxMatchPlan
                     matches.Add(resultForScope.Record);
                 else if (resultForScope.Kind == FirmwareTestContentMatch.MatchKind.Ambiguous) ambiguous = true;
                 else if (resultForScope.Reason != "Полное совпадение не найдено.") incomplete = true;
+                var primary = comparison.FindPrimary(checkedScope, candidate.VersionDir, candidate.Filename, candidates);
+                if (primary.Kind == FirmwareTestContentMatch.MatchKind.PrimaryOnly && primary.Record is not null)
+                    primaryMatches.Add(primary.Record);
+                else if (primary.Kind == FirmwareTestContentMatch.MatchKind.Ambiguous) primaryAmbiguous = true;
+                else if (primary.Reason != "Совпадение главного файла не найдено.") primaryIncomplete = true;
             }
             if (ambiguous || matches.Count > 1)
                 match = new(FirmwareTestContentMatch.MatchKind.Ambiguous, null, "Совпало несколько исполнений или конфигураций.");
-            else if (incomplete)
-                match = new(FirmwareTestContentMatch.MatchKind.Unknown, null, "Не удалось проверить все исполнения и конфигурации.");
             else if (matches.Count == 1)
-                match = new(FirmwareTestContentMatch.MatchKind.Verified, matches[0], "Полное совпадение единственной записи.");
+                match = incomplete
+                    ? new(FirmwareTestContentMatch.MatchKind.Unknown, null, "Не удалось проверить все исполнения и конфигурации.")
+                    : new(FirmwareTestContentMatch.MatchKind.Verified, matches[0], "Полное совпадение единственной записи.");
+            else if (primaryAmbiguous || primaryMatches.Count > 1)
+                match = new(FirmwareTestContentMatch.MatchKind.Ambiguous, null, "Главный файл совпал с несколькими исходными записями или исполнениями.");
+            else if (!primaryIncomplete && primaryMatches.Count == 1)
+                match = new(FirmwareTestContentMatch.MatchKind.PrimaryOnly, primaryMatches[0], "Совпал главный файл; сопутствующий комплект не подтверждён.");
+            else if (incomplete || primaryIncomplete)
+                match = new(FirmwareTestContentMatch.MatchKind.Unknown, null, "Не удалось проверить все исполнения и конфигурации.");
             else
                 match = new(FirmwareTestContentMatch.MatchKind.Unknown, null, "Полное совпадение не найдено.");
             result.Add(new(candidate, match));
@@ -69,7 +83,7 @@ public static class FirmwareSandboxMatchPlan
         }
         // Одна исходная запись не может доказать идентичность сразу нескольких папок новой
         // структуры. Иначе разные версии получили бы один SyncId и общий постоянный QR.
-        var reused = result.Where(e => e.Match.Kind == FirmwareTestContentMatch.MatchKind.Verified && e.Match.Record?.Id is not null)
+        var reused = result.Where(e => (e.Match.Kind is FirmwareTestContentMatch.MatchKind.Verified or FirmwareTestContentMatch.MatchKind.PrimaryOnly) && e.Match.Record?.Id is not null)
             .GroupBy(e => e.Match.Record!.Id!.Value).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
         for (var i = 0; i < result.Count; i++)
         {

@@ -62,12 +62,16 @@ public static class FirmwareSandboxDatabaseBuilder
             foreach (var entry in plan.Entries)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (entry.Match.Kind != FirmwareTestContentMatch.MatchKind.Verified || entry.Match.Record is null)
+                var disabledPrimary = entry.Match.Kind == FirmwareTestContentMatch.MatchKind.PrimaryOnly &&
+                    entry.Match.Record?.Status == FwStatus.Disabled;
+                if ((entry.Match.Kind != FirmwareTestContentMatch.MatchKind.Verified && !disabledPrimary) || entry.Match.Record is null)
                 {
                     warnings.Add($"{entry.Candidate.VersionDir}: {entry.Match.Reason}");
                     continue;
                 }
                 var row = entry.Match.Record;
+                if (disabledPrimary)
+                    warnings.Add($"{entry.Candidate.VersionDir}: выключенная версия определена по главному файлу; комплект и связанные данные требуют проверки.");
                 var wasReleased = row.Released;
                 var wasCurrent = row.ManualCurrent;
                 var wasArchived = row.Archived;
@@ -94,7 +98,7 @@ public static class FirmwareSandboxDatabaseBuilder
                 // Штатный SetFwVersionManualCurrent отвергает выключенную версию, но в этой
                 // копии её исходная отметка должна сохраниться, чтобы поиск не подменил её старой.
                 metadata.Add((id, wasCurrent, wasArchived, uploadedAt));
-                verified++;
+                if (!disabledPrimary) verified++;
             }
             var cfg = new ConfigService(db);
             cfg.SetRootPath(root); cfg.SetSecondDiskPath(""); cfg.SetS3Publish(false); cfg.SetBackupToS3(false);
@@ -138,7 +142,8 @@ public static class FirmwareSandboxDatabaseBuilder
             foreach (var warning in warnings) writer.WriteLine(warning);
         // Подтверждённые версии заблокированной линии не становятся «непроверенными» карточками:
         // иначе выключенная текущая или более старая версия вернётся в обычную выдачу.
-        var visible = plan.Entries.Where(x => x.Match.Kind != FirmwareTestContentMatch.MatchKind.Verified)
+        var visible = plan.Entries.Where(x => x.Match.Kind != FirmwareTestContentMatch.MatchKind.Verified &&
+            !(x.Match.Kind == FirmwareTestContentMatch.MatchKind.PrimaryOnly && x.Match.Record?.Status == FwStatus.Disabled))
             .Select(x => new FirmwareSandboxUnverified(x.Candidate.Target.GroupName, x.Candidate.Target.SubtypeName,
                 x.Candidate.Target.ControllerName, x.Candidate.Version.Raw, x.Candidate.VersionDir,
                 x.Candidate.Filename, x.Candidate.Changelog?.Description ?? "",

@@ -15,6 +15,57 @@ namespace AntarusPoFinder.Tests;
 public class FirmwareSandboxMatchPlanTests
 {
     [Fact]
+    public void MatchingDisabledPrimaryWithDifferentDocumentationStaysDisabledAndCannotFallBack()
+    {
+        using var temp = new TempDb();
+        using var db = new Database(temp.Path);
+        var group = db.GetAllEquipmentGroups().First(g => g.Name == "НГР");
+        var sub = db.GetSubtypesForGroup(group.Id!.Value).First(s => s.Name == "КНС");
+        var mod = db.GetAllModifications().First(m => m.ControllerName == "SMH4");
+        var root = Path.Combine(Path.GetTempPath(), "finder-primary-builder-" + Guid.NewGuid().ToString("N"));
+        var source = Path.Combine(root, "old"); var po = Path.Combine(root, "new", "ПО");
+        var mirror = Path.Combine(po, "НГР", "КНС", "SMH4", "2.1.0004.0002");
+        Directory.CreateDirectory(source); Directory.CreateDirectory(mirror);
+        try
+        {
+            File.WriteAllText(Path.Combine(source, "same.psl"), "same firmware");
+            File.WriteAllText(Path.Combine(mirror, "same.psl"), "same firmware");
+            File.WriteAllText(Path.Combine(source, "CHANGELOG.md"), "old log");
+            File.WriteAllText(Path.Combine(mirror, "CHANGELOG.md"), "new log");
+            var sourceId = db.AddFwVersion(new FwVersionRecord { SubtypeId = sub.Id.Value,
+                ControllerId = mod.ControllerId, EqPrefix = group.Prefix, SubPrefix = sub.Prefix,
+                HwVersion = mod.HwVersion, SwVersion = 2, VersionRaw = "2.1.0004.0002",
+                Filename = "same.psl", DiskPath = source, HmiPath = Path.Combine(root, "external-hmi"), Status = FwStatus.Disabled });
+            var plan = FirmwareSandboxMatchPlan.Create(db, po);
+            var entry = Assert.Single(plan.Entries);
+            Assert.Equal(FirmwareTestContentMatch.MatchKind.PrimaryOnly, entry.Match.Kind);
+            Assert.Equal(FwStatus.Disabled, entry.Match.Record!.Status);
+            var prepared = FirmwareSandboxDatabaseBuilder.Create(temp.Path, Path.Combine(root, "profile"), po);
+            Assert.Equal(0, prepared.Verified); // Совпадение одного файла не подтверждает комплект.
+            using var sandbox = new Database(prepared.DatabasePath);
+            var copied = Assert.Single(sandbox.GetAllFwVersionsWithNames(includeArchived: true));
+            Assert.Equal(FwStatus.Disabled, copied.Status);
+            Assert.Equal(db.GetFwVersionSyncId(sourceId), copied.SyncId);
+            Assert.Equal("", copied.HmiPath);
+            var unverified = System.Text.Json.JsonSerializer.Deserialize<FirmwareSandboxUnverified[]>(
+                File.ReadAllText(Path.Combine(root, "profile", "sandbox-unverified.json")))!;
+            Assert.DoesNotContain(unverified, item => item.Folder == mirror);
+
+            // Совпадение главного файла не позволяет считать активный комплект готовым к загрузке.
+            Assert.True(db.EnableFwVersion(sourceId));
+            var activeProfile = Path.Combine(root, "profile-active-partial");
+            var active = FirmwareSandboxDatabaseBuilder.Create(temp.Path, activeProfile, po);
+            Assert.Equal(0, active.Verified);
+            using var activeDb = new Database(active.DatabasePath);
+            Assert.Empty(activeDb.GetAllFwVersionsWithNames(includeArchived: true));
+            var pending = System.Text.Json.JsonSerializer.Deserialize<FirmwareSandboxUnverified[]>(
+                File.ReadAllText(Path.Combine(activeProfile, "sandbox-unverified.json")))!;
+            Assert.Contains(pending, item => item.Folder == mirror && item.Reason.Contains("комплект не подтверждён"));
+        }
+        finally { SqliteConnection.ClearAllPools(); Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public void SandboxForcesRootAndBlocksLiveIntegrationsEvenWhenSettingsChange()
     {
         using var temp = new TempDb(); using var db = new Database(temp.Path);

@@ -13,7 +13,7 @@ public static class FirmwareTestContentMatch
     public sealed record Scope(int SubtypeId, int ControllerId, int HwVersion, bool IsOpc,
         string RequestNum, string CabinetSn, string Execution, string ConfigName);
     public sealed record Candidate(FwVersionRecord Record, string Folder, bool HasExternalAttachments);
-    public enum MatchKind { Verified, Unknown, Ambiguous }
+    public enum MatchKind { Verified, PrimaryOnly, Unknown, Ambiguous }
     public sealed record Result(MatchKind Kind, FwVersionRecord? Record, string Reason);
 
     public static Result Find(Scope scope, string testFolder, IEnumerable<Candidate> candidates) =>
@@ -23,6 +23,7 @@ public static class FirmwareTestContentMatch
     public sealed class Session
     {
         private readonly Dictionary<string, Dictionary<string, string>> _cache = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> _fileHashes = new(StringComparer.OrdinalIgnoreCase);
         private Dictionary<string, string> CachedManifest(string folder)
         {
             var path = Path.GetFullPath(folder);
@@ -33,6 +34,76 @@ public static class FirmwareTestContentMatch
         }
         public Result Find(Scope scope, string testFolder, IEnumerable<Candidate> candidates) =>
             FindCore(scope, testFolder, candidates, CachedManifest);
+
+        private string HashFile(string path)
+        {
+            if (_fileHashes.TryGetValue(path, out var hash)) return hash;
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            hash = Convert.ToHexString(SHA256.HashData(stream));
+            _fileHashes.Add(path, hash);
+            return hash;
+        }
+
+        /// <summary>Сравнение только главного файла не подтверждает комплект и не разрешает заливку.</summary>
+        public Result FindPrimary(Scope scope, string testFolder, string testName, IEnumerable<Candidate> candidates) =>
+            FindPrimaryCore(scope, testFolder, testName, candidates, HashFile);
+    }
+
+    private enum FileKind { Missing, File, Directory, Ambiguous }
+    private static (FileKind Kind, string Path) PrimaryFile(string folder, string name)
+    {
+        if (string.IsNullOrWhiteSpace(folder) || string.IsNullOrWhiteSpace(name) ||
+            !string.Equals(Path.GetFileName(name), name, StringComparison.Ordinal))
+            throw new IOException("Не указан безопасный главный файл.");
+        var root = Path.GetFullPath(folder);
+        if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0) throw new IOException("Ссылка в папке версии.");
+        var found = new List<(FileKind Kind, string Path)>();
+        foreach (var dir in VersionLayout.FirmwareFolders(root))
+        {
+            if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0) throw new IOException("Ссылка в папке прошивки.");
+            var path = Path.Combine(dir, name);
+            if (!File.Exists(path) && !Directory.Exists(path)) continue;
+            var attributes = File.GetAttributes(path);
+            if ((attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("Ссылка вместо файла прошивки.");
+            found.Add(((attributes & FileAttributes.Directory) != 0 ? FileKind.Directory : FileKind.File, path));
+        }
+        return found.Count switch { 0 => (FileKind.Missing, ""), 1 => found[0], _ => (FileKind.Ambiguous, "") };
+    }
+
+    private static Result FindPrimaryCore(Scope scope, string testFolder, string testName,
+        IEnumerable<Candidate> candidates, Func<string, string> hashFile)
+    {
+        try
+        {
+            var test = PrimaryFile(testFolder, testName);
+            if (test.Kind != FileKind.File) return new(MatchKind.Unknown, null, "Главный файл тестовой версии не определён однозначно.");
+            var targetHash = hashFile(test.Path);
+            var matches = new List<FwVersionRecord>();
+            var incomplete = false;
+            foreach (var item in candidates.Where(c => SameScope(scope, c.Record)))
+            {
+                try
+                {
+                    var source = PrimaryFile(item.Folder, item.Record.Filename);
+                    if (source.Kind is FileKind.Missing or FileKind.Ambiguous) { incomplete = true; continue; }
+                    // Проект-каталог может содержать тот же код: без разбора его состава
+                    // нельзя доказать уникальность отдельного файла.
+                    if (source.Kind == FileKind.Directory) { incomplete = true; continue; }
+                    if (hashFile(source.Path) == targetHash) matches.Add(item.Record);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { incomplete = true; }
+            }
+            if (matches.Count > 1) return new(MatchKind.Ambiguous, null, "Главный файл совпал с несколькими исходными записями.");
+            if (incomplete) return new(MatchKind.Unknown, null, "Не удалось проверить все главные файлы в области.");
+            if (matches.Count != 1) return new(MatchKind.Unknown, null, "Совпадение главного файла не найдено.");
+            if (matches[0].Status?.Trim() is not (FwStatus.Active or FwStatus.Disabled or FwStatus.RolledBack))
+                return new(MatchKind.Unknown, null, "Статус исходной записи не подтверждён.");
+            return new(MatchKind.PrimaryOnly, matches[0], "Совпал главный файл; сопутствующий комплект не подтверждён.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return new(MatchKind.Unknown, null, "Не удалось безопасно проверить главный файл.");
+        }
     }
 
     private static Result FindCore(Scope scope, string testFolder, IEnumerable<Candidate> candidates,
