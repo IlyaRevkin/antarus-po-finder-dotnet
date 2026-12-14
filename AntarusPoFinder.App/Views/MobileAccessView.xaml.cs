@@ -34,6 +34,8 @@ public partial class MobileAccessView : UserControl
     /// слушатель на том же порту просто не поднялся бы.</summary>
     private static MobileAccessServer? _server;
     private static SchematicWebServer? _schematicServer;
+    private bool _schematicSettingsLoaded;
+    private static string SchematicSettingsPath => Path.Combine(ConfigService.AppData, "schematic-web-settings.json");
 
     public MobileAccessView(AppServices services, IAppHost host)
     {
@@ -41,12 +43,39 @@ public partial class MobileAccessView : UserControl
         _services = services;
         _host = host;
         Loaded += (_, _) => Load();
+        Unloaded += (_, _) => SaveSchematicSettings();
     }
 
     private void Load()
     {
+        if (!_schematicSettingsLoaded)
+        {
+            var settings = SchematicWebLocalSettings.Load(SchematicSettingsPath);
+            SchematicAddress.Text = settings.Address;
+            SchematicPort.Text = settings.Port.ToString();
+            SchematicAllowed.Text = string.Join(System.Environment.NewLine, settings.Allowed);
+            _schematicSettingsLoaded = true;
+        }
         EnabledCheck.IsChecked = _services.Cfg.MobileAccessEnabled();
         Apply(_services.Cfg.MobileAccessEnabled());
+    }
+
+    private void SchematicSettings_LostFocus(object sender, RoutedEventArgs e) => SaveSchematicSettings();
+
+    private void SaveSchematicSettings()
+    {
+        if (!_schematicSettingsLoaded || !int.TryParse(SchematicPort.Text, out var port) || port is < 1 or > 65535 ||
+            string.IsNullOrWhiteSpace(SchematicAddress.Text)) return;
+        try
+        {
+            var allowed = SchematicAllowed.Text.Split(new[] { '\r', '\n' }, System.StringSplitOptions.RemoveEmptyEntries)
+                .Select(x => x.Trim()).Where(x => x.Length > 0).ToArray();
+            new SchematicWebLocalSettings(SchematicAddress.Text.Trim(), port, allowed).Save(SchematicSettingsPath);
+        }
+        catch (System.Exception ex) when (ex is System.ArgumentException or System.IO.IOException or System.UnauthorizedAccessException)
+        {
+            SchematicState.Text = "Не удалось сохранить локальные настройки поиска схем.";
+        }
     }
 
     private void Enabled_Changed(object sender, RoutedEventArgs e)
@@ -65,6 +94,7 @@ public partial class MobileAccessView : UserControl
         if (System.Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX") == "1") { SchematicState.Text = "В тестовом профиле сетевой сервер отключён."; return; }
         if (_schematicServer is not null) { SchematicState.Text = "Сервер уже запущен. Для изменения списка сначала остановите его."; return; }
         if (!int.TryParse(SchematicPort.Text, out var port) || port is < 1 or > 65535) { SchematicState.Text = "Укажите корректный порт."; return; }
+        SaveSchematicSettings();
         try
         {
             var allowed = SchematicAllowed.Text.Split(new[] { '\r', '\n' }, System.StringSplitOptions.RemoveEmptyEntries);

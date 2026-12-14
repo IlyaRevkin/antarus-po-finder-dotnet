@@ -7,6 +7,29 @@ namespace AntarusPoFinder.Tests;
 public class SchematicWebSecurityTests
 {
     [Fact]
+    public void SettingsPersistLocallyWithoutPasswordOrAutostart()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "schematic-settings-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var path = Path.Combine(root, "settings.json");
+            var before = new SchematicWebLocalSettings("10.0.67.61", 8766, new[] { @"ELITA\designer", @"ELITA\engineer" });
+            before.Save(path);
+            var after = SchematicWebLocalSettings.Load(path);
+            Assert.Equal(before.Address, after.Address);
+            Assert.Equal(before.Port, after.Port);
+            Assert.Equal(before.Allowed, after.Allowed);
+            var json = File.ReadAllText(path);
+            Assert.DoesNotContain("password", json, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("enabled", json, StringComparison.OrdinalIgnoreCase);
+            File.WriteAllText(path, "{ broken");
+            Assert.Empty(SchematicWebLocalSettings.Load(path).Allowed);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public void RequiresPasswordAndDomainAccountInExplicitAllowListBeforeAdCheck()
     {
         var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { @"ANTARUS\designer" };
