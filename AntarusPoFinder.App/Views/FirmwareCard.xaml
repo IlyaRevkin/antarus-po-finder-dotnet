@@ -198,7 +198,8 @@
             <TextBox x:Name="SourceNameLabel" IsReadOnly="True" BorderThickness="0" Padding="0"
                      Background="Transparent" Foreground="{DynamicResource TextMutedBrush}"
                      FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"
-                     IsReadOnlyCaretVisible="False" Cursor="IBeam"/>
+                     IsReadOnlyCaretVisible="False" Cursor="Hand"
+                     PreviewMouseLeftButtonDown="SourceName_Click"/>
 
             <!-- Кто загрузил прошивку. Имя хранится строкой (fw_versions.author_name): ссылка на
                  локальную таблицу users у коллеги не значит ничего. Пусто у старых записей —

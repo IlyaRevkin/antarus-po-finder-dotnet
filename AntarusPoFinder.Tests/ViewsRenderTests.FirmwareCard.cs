@@ -127,7 +127,9 @@ public partial class ViewsRenderTests
                 buttons.Count(b => Equals(b.Content, "▾") || Equals(b.Content, "ПЛК ▾")));
             Assert.Equal(compact, FirmwareMenuButtons(card).Any(b => Equals(b.Content, "Изменить теги…")));
             Assert.Contains(FirmwareMenuButtons(card), b => Equals(b.Content, "Модерация прошивки"));
-            Assert.Equal(compact ? Visibility.Collapsed : Visibility.Visible, card.SourceNameLabel.Visibility);
+            Assert.Equal(Visibility.Visible, card.SourceNameLabel.Visibility);
+            Assert.StartsWith("Исходное название: ", card.SourceNameLabel.Text);
+            Assert.DoesNotContain("HW:", card.CompatibilityLabel.Text);
             Assert.Equal(compact ? Visibility.Visible : Visibility.Collapsed, card.CompatibilityLabel.Visibility);
             Assert.Equal(compact ? Visibility.Visible : Visibility.Collapsed, card.ReplacementLabel.Visibility);
             Assert.Equal(Visibility.Visible, card.TagsPendingLabel.Visibility);

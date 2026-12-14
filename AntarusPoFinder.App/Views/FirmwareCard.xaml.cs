@@ -493,7 +493,7 @@ public partial class FirmwareCard : UserControl
 
         // Та же строка, что и в шапке: это поле читают рядом с кнопкой «Копировать», и расходиться
         // с тем, что реально копируется, ему нельзя.
-        SoftwareNameLabel.Text = $"{result.Name} {versionText}".Trim();
+        SoftwareNameLabel.Text = "Название в структуре Finder: " + $"{result.Name} {versionText}".Trim();
 
         var sourceName = result.SourceName ?? "";
         // ИСХОДНОЕ НАЗВАНИЕ ОСТАЁТСЯ ОТДЕЛЬНОЙ СТРОКОЙ, а не прячется под значок «i», — в отличие
@@ -501,12 +501,11 @@ public partial class FirmwareCard : UserControl
         // прошивки заливают за программиста, и единственное, по чему наладчик узнаёт нужную сборку, —
         // это имя, которое ему назвал программист. Прятать ответ на главный вопрос под значок нельзя.
         bool showSource = !string.IsNullOrWhiteSpace(sourceName);
-        SourceNameLabel.Visibility = showSource && !_compact ? Visibility.Visible : Visibility.Collapsed;
+        SourceNameLabel.Visibility = showSource ? Visibility.Visible : Visibility.Collapsed;
         if (showSource)
         {
             SourceNameLabel.Text = $"Исходное название: {sourceName}";
-            SourceNameLabel.ToolTip = "Имя файла, под которым прошивку принесли на загрузку. На диске "
-                + "файл лежит переименованным в номер версии.";
+            SourceNameLabel.ToolTip = "Нажмите, чтобы скопировать исходное название файла.";
         }
 
         // ⚠️ АВТОР ОТДЕЛЬНОЙ СТРОКОЙ НА КАРТОЧКЕ НЕ ПОКАЗЫВАЕТСЯ — он уехал под значок «i»
@@ -782,7 +781,6 @@ public partial class FirmwareCard : UserControl
 
         var compatibility = new List<string>();
         if (!string.IsNullOrWhiteSpace(result.Controller)) compatibility.Add($"Контроллер: {result.Controller}");
-        if (FwVersionNumber.Parse(result.VersionRaw) is { } version) compatibility.Add($"HW: {version.HwVersion:D4}");
         CompatibilityLabel.Text = string.Join(FwCardMeta.Separator, compatibility);
         CompatibilityLabel.Visibility = _compact && compatibility.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         ReplacementLabel.Text = string.IsNullOrWhiteSpace(flags.ReplacementNote) ? "" : $"Файл заменён: {flags.ReplacementNote}";
@@ -1388,6 +1386,22 @@ public partial class FirmwareCard : UserControl
     {
         e.Handled = true;
         FwBugRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void SourceName_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        var source = Result?.SourceName;
+        if (string.IsNullOrWhiteSpace(source)) return;
+        try
+        {
+            Clipboard.SetText(source);
+            SourceNameLabel.ToolTip = "Исходное название скопировано";
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            SourceNameLabel.ToolTip = "Не удалось скопировать: буфер обмена занят";
+        }
+        e.Handled = true;
     }
 
     private void Copy_Click(object sender, RoutedEventArgs e)
