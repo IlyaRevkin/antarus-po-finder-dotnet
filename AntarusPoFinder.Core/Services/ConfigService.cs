@@ -392,14 +392,27 @@ public partial class ConfigService
     /// конфиг, который в этом ключе как раз и должен побеждать.</summary>
     public void MarkEditedHere(IEnumerable<string> keys) => _db.MarkSettingsEditedLocally(keys, DateTime.Now);
 
-    public FileShareDataSource SharedDataSource() => new(Get("root_path"));
+    private static bool IsFirmwareSandbox => Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX") == "1";
+    public FileShareDataSource SharedDataSource() => new(IsFirmwareSandbox
+        ? Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(
+            Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SOURCE") ?? throw new InvalidOperationException("Не задан путь локальной копии."))))!
+        : Get("root_path"));
 
     // Старые потребители продолжают получать тот же путь; выбор источника теперь имеет своё имя.
     public string RootPath() => SharedDataSource().RootPath;
-    public void SetRootPath(string path) => Set("root_path", path);
+    public void SetRootPath(string path)
+    {
+        if (IsFirmwareSandbox && !string.Equals(Path.GetFullPath(path), RootPath(), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("В тестовой копии нельзя менять корень на другую папку.");
+        Set("root_path", path);
+    }
 
-    public string SecondDiskPath() => Get("second_disk_path");
-    public void SetSecondDiskPath(string path) => Set("second_disk_path", path);
+    public string SecondDiskPath() => IsFirmwareSandbox ? "" : Get("second_disk_path");
+    public void SetSecondDiskPath(string path)
+    {
+        if (IsFirmwareSandbox && !string.IsNullOrWhiteSpace(path)) throw new InvalidOperationException("В тестовой копии второй диск отключён.");
+        Set("second_disk_path", path);
+    }
 
     // ── Хранилище на хостинге (S3) ───────────────────────────────────────────────────────────
 
@@ -574,7 +587,7 @@ public partial class ConfigService
     public string SmtpFrom() => Get("smtp_from");
     public void SetSmtpFrom(string v) => Set("smtp_from", (v ?? "").Trim());
 
-    public bool EmailEnabled() => Get("email_enabled").Equals("true", StringComparison.OrdinalIgnoreCase);
+    public bool EmailEnabled() => !IsFirmwareSandbox && Get("email_enabled").Equals("true", StringComparison.OrdinalIgnoreCase);
     public void SetEmailEnabled(bool v) => Set("email_enabled", v ? "true" : "false");
 
     /// <summary>Пароль почтового ящика — тем же способом и по той же причине, что и секрет хранилища
@@ -722,7 +735,7 @@ public partial class ConfigService
         AccessKey: S3AccessKey(),
         SecretKey: S3SecretKey(),
         WebUrl: InstructionBaseUrl(),
-        Enabled: S3Publish())
+        Enabled: S3Publish() && !string.Equals(Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX"), "1", StringComparison.Ordinal))
     {
         Translit = Translit(),
         MaxFileBytes = HostingMaxFileBytes(),
@@ -768,7 +781,7 @@ public partial class ConfigService
     /// функция, которую надо сперва найти и включить, в день аварии оказывается выключенной. Стоит
     /// она при этом ничего: папка по умолчанию локальная (см. <see cref="BackupFolder"/>), выкладка
     /// в хранилище без пароля не включается вовсе.</summary>
-    public bool BackupEnabled() => !Get("backup_enabled").Equals("false", StringComparison.OrdinalIgnoreCase);
+    public bool BackupEnabled() => !IsFirmwareSandbox && !Get("backup_enabled").Equals("false", StringComparison.OrdinalIgnoreCase);
     public void SetBackupEnabled(bool value) => Set("backup_enabled", value ? "true" : "false");
 
     /// <summary>Папка для копий. Пустая настройка — НЕ «никуда не класть», а подпапка Backups в
@@ -1011,7 +1024,7 @@ public partial class ConfigService
     /// <summary>Если включено (по умолчанию) — найденное при запуске обновление ставится без
     /// подтверждения. Если выключено — показывается плашка с кнопкой «Обновить», которую нажимает
     /// пользователь.</summary>
-    public bool AppAutoUpdate() => Get("app_auto_update").Equals("true", StringComparison.OrdinalIgnoreCase);
+    public bool AppAutoUpdate() => !IsFirmwareSandbox && Get("app_auto_update").Equals("true", StringComparison.OrdinalIgnoreCase);
     public void SetAppAutoUpdate(bool value) => Set("app_auto_update", value ? "true" : "false");
 
     /// <summary>Если включено (по умолчанию) — поиск по прошивкам/параметрам/схемам, не нашедший
@@ -1228,7 +1241,7 @@ public partial class ConfigService
 
     /// <summary>Снимать ли слепок диска и отправлять ли журнал приложения самостоятельно.</summary>
     public bool AutoDiagnosticsEnabled() =>
-        !Get(DiskSnapshotSchedule.EnabledKey).Equals("false", StringComparison.OrdinalIgnoreCase);
+        !IsFirmwareSandbox && !Get(DiskSnapshotSchedule.EnabledKey).Equals("false", StringComparison.OrdinalIgnoreCase);
 
     public void SetAutoDiagnosticsEnabled(bool value) =>
         Set(DiskSnapshotSchedule.EnabledKey, value ? "true" : "false");
@@ -1388,7 +1401,7 @@ public partial class ConfigService
     /// <summary>Базовый адрес службы обмена (antarus-sync на сервере конторы), например
     /// https://ant-srv:8443. Пустой адрес — штатное состояние «служба не настроена»: обмен идёт
     /// через сетевую папку, как раньше.</summary>
-    public string ServerUrl() => Get("server_url");
+    public string ServerUrl() => IsFirmwareSandbox ? "" : Get("server_url");
     public void SetServerUrl(string url) => Set("server_url", url.Trim().TrimEnd('/'));
 
     /// <summary>Ключ доступа этой машины к службе обмена (заголовок X-Antarus-Key).
@@ -1436,7 +1449,7 @@ public partial class ConfigService
     /// Настройки → Подключение. В окне входа адрес доступен только для чтения: до проверки личности
     /// нельзя выбирать, кому доверить проверку. Политика доезжает до всех машин
     /// (нет в ConfigSyncService.SkipSettingsKeys).</summary>
-    public string AdHttpUrl() => Get("ad_http_url");
+    public string AdHttpUrl() => IsFirmwareSandbox ? "" : Get("ad_http_url");
     public void SetAdHttpUrl(string url) => Set("ad_http_url", url.Trim());
 
     /// <summary>Пароль программиста — пустая строка означает «пароль не задан»
@@ -1686,7 +1699,7 @@ public partial class ConfigService
     /// here (AdLastLogin below). A machine that explicitly saved "false" keeps it (fallback doesn't
     /// override an explicit value); the administrator escape password is always available in the
     /// gate, so a fresh machine with an unreachable domain is never locked out.</summary>
-    public bool AdRequireLogin() => Get("ad_require_login").Equals("true", StringComparison.OrdinalIgnoreCase);
+    public bool AdRequireLogin() => !IsFirmwareSandbox && Get("ad_require_login").Equals("true", StringComparison.OrdinalIgnoreCase);
     public void SetAdRequireLogin(bool value) => Set("ad_require_login", value ? "true" : "false");
 
     /// <summary>Default "remember me" period (days) offered in the AD login UI — used whenever the

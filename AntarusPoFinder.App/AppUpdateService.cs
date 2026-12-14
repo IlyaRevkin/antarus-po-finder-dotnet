@@ -567,7 +567,9 @@ public static class AppUpdateService
     /// администратор сам туда кладёт файлы) размер файлом не проверяется вовсе, а SHA256 сверяется,
     /// только если рядом реально лежит файл &lt;exe&gt;.sha256 — см. VerifyFolderSha256IfPresent.</summary>
     public static Task InstallAndRestartAsync(UpdateRelease release, LongOperationRegistry operations) =>
-        AppRestartGuard.RunAsync(operations, () => PrepareReleaseAsync(release), InstallAndRestart);
+        Services.FirmwareSandboxGuard.Active
+            ? Task.FromException(new InvalidOperationException("Обновление приложения отключено в локальной тестовой копии."))
+            : AppRestartGuard.RunAsync(operations, () => PrepareReleaseAsync(release), InstallAndRestart);
 
     private static async Task<string> PrepareReleaseAsync(UpdateRelease release)
     {

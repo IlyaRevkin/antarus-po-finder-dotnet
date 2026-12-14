@@ -1,0 +1,170 @@
+using System;
+using System.IO;
+using System.Linq;
+using AntarusPoFinder.Core.Data;
+using AntarusPoFinder.Core.Domain;
+using AntarusPoFinder.Core.Services;
+using AntarusPoFinder.Tests.TestHelpers;
+using AntarusPoFinder.App.Services;
+using Xunit;
+using Microsoft.Data.Sqlite;
+
+namespace AntarusPoFinder.Tests;
+
+[Collection("Firmware sandbox environment")]
+public class FirmwareSandboxMatchPlanTests
+{
+    [Fact]
+    public void SandboxForcesRootAndBlocksLiveIntegrationsEvenWhenSettingsChange()
+    {
+        using var temp = new TempDb(); using var db = new Database(temp.Path);
+        var oldSandbox = Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX");
+        var oldSource = Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SOURCE");
+        var root = Path.Combine(Path.GetTempPath(), "finder-sandbox-root-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Environment.SetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX", "1");
+            Environment.SetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SOURCE", Path.Combine(root, "ПО"));
+            var cfg = new ConfigService(db);
+            cfg.Set("root_path", Path.Combine(root, "external"));
+            cfg.SetS3Publish(true); cfg.SetEmailEnabled(true); cfg.SetAppAutoUpdate(true);
+            cfg.SetServerUrl("https://example.test"); cfg.Set("second_disk_path", Path.Combine(root, "external"));
+            Assert.Equal(root, cfg.RootPath());
+            Assert.Empty(cfg.SecondDiskPath()); Assert.Empty(cfg.ServerUrl());
+            Assert.False(cfg.S3().Enabled); Assert.False(cfg.EmailEnabled()); Assert.False(cfg.AppAutoUpdate());
+            Assert.Throws<InvalidOperationException>(() => cfg.SetRootPath(Path.Combine(root, "external")));
+            Assert.Throws<InvalidOperationException>(() => cfg.SetSecondDiskPath(Path.Combine(root, "external")));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX", oldSandbox);
+            Environment.SetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SOURCE", oldSource);
+        }
+    }
+
+    [Fact]
+    public void SandboxSearchDoesNotFallbackFromDisabledCurrentOrUnverifiedLine()
+    {
+        using var temp = new TempDb();
+        var old = Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX");
+        try
+        {
+            using (var setup = new Database(temp.Path))
+            {
+                var group = setup.GetAllEquipmentGroups().First(g => g.Name == "НГР");
+                var sub = setup.GetSubtypesForGroup(group.Id!.Value).First(s => s.Name == "КНС");
+                var mod = setup.GetAllModifications().First(m => m.ControllerName == "SMH4");
+                setup.AddFwVersion(new FwVersionRecord { SubtypeId = sub.Id!.Value, ControllerId = mod.ControllerId,
+                    HwVersion = mod.HwVersion, SwVersion = 1, VersionRaw = "2.1.004.0001", Status = FwStatus.Active });
+                setup.AddFwVersion(new FwVersionRecord { SubtypeId = sub.Id.Value, ControllerId = mod.ControllerId,
+                    HwVersion = mod.HwVersion, SwVersion = 2, VersionRaw = "2.1.004.0002", Status = FwStatus.Disabled });
+            }
+            using (var raw = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = temp.Path, Pooling = false }.ToString()))
+            {
+                raw.Open(); using var cmd = raw.CreateCommand();
+                cmd.CommandText = "CREATE TABLE sandbox_suppressed_lines(subtype_id INTEGER,controller_id INTEGER,hw_version INTEGER)";
+                cmd.ExecuteNonQuery();
+            }
+            Environment.SetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX", "1");
+            using (var search = new Database(temp.Path))
+                Assert.Empty(SearchService.Search(search, "КНС SMH4"));
+            using (var raw = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = temp.Path, Pooling = false }.ToString()))
+            {
+                raw.Open(); using var cmd = raw.CreateCommand();
+                cmd.CommandText = "UPDATE fw_versions SET status='active' WHERE sw_version=2"; cmd.ExecuteNonQuery();
+            }
+            using (var search = new Database(temp.Path))
+                Assert.NotEmpty(SearchService.Search(search, "КНС SMH4"));
+            using (var raw = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = temp.Path, Pooling = false }.ToString()))
+            {
+                raw.Open(); using var cmd = raw.CreateCommand();
+                cmd.CommandText = "INSERT INTO sandbox_suppressed_lines SELECT subtype_id,controller_id,hw_version FROM fw_versions LIMIT 1"; cmd.ExecuteNonQuery();
+            }
+            using (var search = new Database(temp.Path))
+                Assert.Empty(SearchService.Search(search, "КНС SMH4"));
+        }
+        finally { Environment.SetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX", old); }
+    }
+
+    [Fact]
+    public void ScansMirrorAndReadsStatusFromMatchingSnapshotWithoutChangingIt()
+    {
+        using var temp = new TempDb();
+        using var db = new Database(temp.Path);
+        var group = db.GetAllEquipmentGroups().First(g => g.Name == "НГР");
+        var sub = db.GetSubtypesForGroup(group.Id!.Value).First(s => s.Name == "КНС");
+        var mod = db.GetAllModifications().First(m => m.ControllerName == "SMH4");
+        const string version = "2.1.004.0001.20260101_0000";
+        var root = Path.Combine(Path.GetTempPath(), "finder-match-plan-" + Guid.NewGuid().ToString("N"));
+        var source = Path.Combine(root, "old");
+        var sourceOther = Path.Combine(root, "old-other-execution");
+        var po = Path.Combine(root, "new", "ПО");
+        var mirror = Path.Combine(po, "НГР", "КНС", "SMH4", version);
+        var oldDoc = Path.Combine(root, "old-docs", "ПО", "docs", "readme.pdf");
+        var newDoc = Path.Combine(po, "docs", "readme.pdf");
+        Directory.CreateDirectory(source); Directory.CreateDirectory(sourceOther); Directory.CreateDirectory(mirror);
+        Directory.CreateDirectory(Path.GetDirectoryName(oldDoc)!); Directory.CreateDirectory(Path.GetDirectoryName(newDoc)!);
+        File.WriteAllText(oldDoc, "original documentation"); File.WriteAllText(newDoc, "new documentation");
+        File.WriteAllText(Path.Combine(source, "same.psl"), "contents");
+        File.WriteAllText(Path.Combine(sourceOther, "same.psl"), "other execution");
+        File.WriteAllText(Path.Combine(mirror, "same.psl"), "contents");
+        try
+        {
+            var id = db.AddFwVersion(new FwVersionRecord { SubtypeId = sub.Id.Value,
+                ControllerId = mod.ControllerId, EqPrefix = group.Prefix, SubPrefix = sub.Prefix,
+                HwVersion = mod.HwVersion, SwVersion = 1, VersionRaw = version,
+                Filename = "same.psl", DiskPath = source, InstructionsPath = oldDoc, Status = FwStatus.Disabled });
+            db.AddFwVersion(new FwVersionRecord { SubtypeId = sub.Id.Value, ControllerId = mod.ControllerId,
+                HwVersion = mod.HwVersion, SwVersion = 2, VersionRaw = "2.1.004.0002",
+                Filename = "same.psl", DiskPath = sourceOther, Execution = "другое", Status = FwStatus.Active });
+            var plan = FirmwareSandboxMatchPlan.Create(db, po);
+            var entry = Assert.Single(plan.Entries);
+            Assert.True(entry.Match.Kind == FirmwareTestContentMatch.MatchKind.Verified,
+                $"{entry.Match.Reason}; candidate HW={entry.Candidate.Version.HwVersion}; source HW={mod.HwVersion}");
+            Assert.Equal(FwStatus.Disabled, entry.Match.Record!.Status);
+            Assert.Equal(FwStatus.Disabled, db.GetFwVersionById(id)!.Status);
+            File.WriteAllText(Path.Combine(sourceOther, "same.psl"), "contents");
+            Assert.Equal(FirmwareTestContentMatch.MatchKind.Ambiguous, Assert.Single(FirmwareSandboxMatchPlan.Create(db, po).Entries).Match.Kind);
+            File.WriteAllText(Path.Combine(sourceOther, "same.psl"), "other execution");
+            using (var raw = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = temp.Path, Pooling = false }.ToString()))
+            {
+                raw.Open(); using var cmd = raw.CreateCommand();
+                cmd.CommandText = "UPDATE fw_versions SET manual_current=1 WHERE id=$id; CREATE TABLE test_paths(id INTEGER PRIMARY KEY, disk_path TEXT); INSERT INTO test_paths(disk_path) VALUES($path)";
+                cmd.Parameters.AddWithValue("$id", id);
+                cmd.Parameters.AddWithValue("$path", Path.Combine(root, "outside", "file")); cmd.ExecuteNonQuery();
+            }
+            var profile = Path.Combine(root, "profile");
+            var prepared = FirmwareSandboxDatabaseBuilder.Create(temp.Path, profile, po);
+            Assert.Equal(1, prepared.Verified);
+            FirmwareSandboxGuard.Validate(profile, po);
+            using (var sandbox = new Database(prepared.DatabasePath))
+            {
+                var preparedRow = Assert.Single(sandbox.GetAllFwVersionsWithNames(includeArchived: true));
+                Assert.Equal(FwStatus.Disabled, preparedRow.Status);
+                Assert.True(preparedRow.ManualCurrent);
+                Assert.Equal(mirror, preparedRow.DiskPath);
+                Assert.Equal(newDoc, preparedRow.InstructionsPath);
+            }
+            using (var raw = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = prepared.DatabasePath, Pooling = false }.ToString()))
+            {
+                raw.Open(); using var cmd = raw.CreateCommand(); cmd.CommandText = "SELECT disk_path FROM test_paths";
+                Assert.Equal("", cmd.ExecuteScalar());
+            }
+            Assert.Equal(source, db.GetFwVersionById(id)!.DiskPath);
+            File.WriteAllText(Path.Combine(source, "same.psl"), "other");
+            Assert.Equal(FirmwareTestContentMatch.MatchKind.Unknown, Assert.Single(FirmwareSandboxMatchPlan.Create(db, po).Entries).Match.Kind);
+            var unknownProfile = Path.Combine(root, "profile-unverified");
+            var unknownResult = FirmwareSandboxDatabaseBuilder.Create(temp.Path, unknownProfile, po);
+            Assert.Equal(0, unknownResult.Verified);
+            var unknownRows = System.Text.Json.JsonSerializer.Deserialize<FirmwareSandboxUnverified[]>(
+                File.ReadAllText(Path.Combine(unknownProfile, "sandbox-unverified.json")))!;
+            var shown = Assert.Single(FirmwareSandboxUnverified.Search(unknownRows, "КНС SMH4"));
+            Assert.Equal(mirror, shown.Folder);
+            Assert.Empty(FirmwareSandboxUnverified.Search(unknownRows, "несуществующая"));
+        }
+        finally { SqliteConnection.ClearAllPools(); Directory.Delete(root, true); }
+    }
+}
+
+[CollectionDefinition("Firmware sandbox environment", DisableParallelization = true)]
+public class FirmwareSandboxEnvironmentCollection { }

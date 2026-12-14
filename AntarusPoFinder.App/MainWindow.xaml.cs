@@ -47,6 +47,8 @@ public partial class MainWindow : Window
     public MainWindow(AppServices services)
     {
         InitializeComponent();
+        if (Services.FirmwareSandboxGuard.Active)
+            Title = "Antarus ПО Finder — локальная тестовая копия new/ПО";
         _services = services;
         _vm = new MainWindowViewModel(services);
         DataContext = _vm;
@@ -54,7 +56,9 @@ public partial class MainWindow : Window
         // Постоянно видимая версия приложения в сайдбаре — тот же источник (и то же 3-компонентное
         // форматирование), что и строка "Текущая версия: …" в Настройках → Общие → Обновление
         // приложения (см. AppUpdateService.CurrentVersionText), так что оба места не могут разойтись.
-        SidebarVersionText.Text = $"v{AppUpdateService.CurrentVersionText}";
+        SidebarVersionText.Text = Services.FirmwareSandboxGuard.Active
+            ? $"v{AppUpdateService.CurrentVersionText} · локальная копия NEW"
+            : $"v{AppUpdateService.CurrentVersionText}";
 
         // Отметиться в общем списке подключений: кто эта машина, под кем работают, какая версия и
         // какой канал. Отсюда же берётся подпись снимка конфига — по ней остальные решают, доверять

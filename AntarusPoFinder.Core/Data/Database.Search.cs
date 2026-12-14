@@ -106,7 +106,34 @@ public partial class Database
         JOIN equipment_groups   eg ON es.group_id    = eg.id
         JOIN controller_models  cm ON fv.controller_id = cm.id
         WHERE fv.archived = 0 AND (fv.status IS NULL OR fv.status = 'active') AND {NotDeleted("fv")}
+              {SandboxSearchRestriction()}
         ORDER BY fv.id DESC
+        """;
+
+    // В изолированной копии непроверенная линия и выключенная текущая версия не должны
+    // превращаться в выдачу предыдущей версии. Основную БД это условие не меняет.
+    private static string SandboxSearchRestriction() =>
+        Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX") != "1" ? "" : """
+        AND NOT EXISTS (SELECT 1 FROM sandbox_suppressed_lines u
+            WHERE u.subtype_id=fv.subtype_id AND u.controller_id=fv.controller_id AND u.hw_version=fv.hw_version)
+        AND NOT EXISTS (
+            SELECT 1 FROM fw_versions d
+            WHERE d.subtype_id=fv.subtype_id AND d.controller_id=fv.controller_id AND d.hw_version=fv.hw_version
+              AND IFNULL(d.execution,'')=IFNULL(fv.execution,'') AND d.is_opc=fv.is_opc
+              AND IFNULL(d.request_num,'')=IFNULL(fv.request_num,'') AND IFNULL(d.cabinet_sn,'')=IFNULL(fv.cabinet_sn,'')
+              AND d.archived=0 AND d.status='disabled' AND IFNULL(d.deleted_at,'')=''
+              AND (d.manual_current=1 OR (
+                  NOT EXISTS (SELECT 1 FROM fw_versions m WHERE m.subtype_id=d.subtype_id AND m.controller_id=d.controller_id
+                      AND m.hw_version=d.hw_version AND IFNULL(m.execution,'')=IFNULL(d.execution,'') AND m.is_opc=d.is_opc
+                      AND IFNULL(m.request_num,'')=IFNULL(d.request_num,'') AND IFNULL(m.cabinet_sn,'')=IFNULL(d.cabinet_sn,'')
+                      AND m.archived=0 AND IFNULL(m.deleted_at,'')='' AND IFNULL(m.status,'active')!='rolled_back' AND m.manual_current=1)
+                  AND NOT EXISTS (SELECT 1 FROM fw_versions n WHERE n.subtype_id=d.subtype_id AND n.controller_id=d.controller_id
+                      AND n.hw_version=d.hw_version AND IFNULL(n.execution,'')=IFNULL(d.execution,'') AND n.is_opc=d.is_opc
+                      AND IFNULL(n.request_num,'')=IFNULL(d.request_num,'') AND IFNULL(n.cabinet_sn,'')=IFNULL(d.cabinet_sn,'')
+                      AND n.archived=0 AND IFNULL(n.deleted_at,'')='' AND IFNULL(n.status,'active')!='rolled_back'
+                      AND (n.sw_version>d.sw_version OR (n.sw_version=d.sw_version AND n.dt_str>d.dt_str)))
+              ))
+        )
         """;
 
     /// <summary>Таблицы, изменение которых видно поиску. Проверка по тексту запроса — намеренно
@@ -342,7 +369,7 @@ public partial class Database
 
         foreach (var row in rows)
         {
-            var fields = new[] { row.GroupName, row.SubtypeName, row.SubtypeFolder, row.CtrlName };
+            var fields = new[] { row.GroupName, row.SubtypeName, row.SubtypeFolder, row.CtrlName, row.VersionRaw, row.Filename };
             var tags = TagString.Parse(row.Tags);
             var launchTypes = row.LaunchTypes ?? new List<string>();
 
@@ -506,6 +533,8 @@ public partial class Database
             Append(row.SubtypeName);
             Append(row.SubtypeFolder);
             Append(row.CtrlName);
+            Append(row.VersionRaw);
+            Append(row.Filename);
             foreach (var tag in TagString.Parse(row.Tags)) Append(tag);
             foreach (var lt in row.LaunchTypes ?? new List<string>()) Append(lt);
             Append(row.AttachmentsText);
@@ -549,7 +578,7 @@ public partial class Database
     /// местом, чтобы обычный и точный поиск считали соседство слов одинаково.</summary>
     private static string BuildOrderedHaystack(FwVersionRecord row, IReadOnlyList<string> tags)
     {
-        var parts = new List<string?> { row.GroupName, row.SubtypeName, row.SubtypeFolder, row.CtrlName };
+        var parts = new List<string?> { row.GroupName, row.SubtypeName, row.SubtypeFolder, row.CtrlName, row.VersionRaw, row.Filename };
         parts.AddRange(tags);
         parts.AddRange(row.LaunchTypes ?? new List<string>());
         // Доп. материалы — в общем стоге наравне с остальным: в кавычках («точное совпадение») ищут
@@ -898,6 +927,8 @@ public partial class Database
         ("подтип", r.SubtypeName),
         ("папка подтипа", r.SubtypeFolder),
         ("контроллер", r.CtrlName),
+        ("номер версии", r.VersionRaw),
+        ("имя файла", r.Filename),
         ("теги", r.Tags),
         ("исполнение", r.Execution),
         ("исходное название", r.SourceName),

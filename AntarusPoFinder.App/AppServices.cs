@@ -9,6 +9,26 @@ namespace AntarusPoFinder.App;
 /// injection instead of a God-object reference.</summary>
 public class AppServices
 {
+    private FirmwareTestIndex? _firmwareTestIndex;
+    public event EventHandler? FirmwareTestProfileChanged;
+    public FirmwareTestIndex? FirmwareTestIndex => _firmwareTestIndex;
+    public string? FirmwareTestProfilePath => _firmwareTestIndex?.Folder;
+
+    public async System.Threading.Tasks.Task EnableFirmwareTestProfileAsync(string path)
+    {
+        if (!AntarusPoFinder.Core.Domain.AppIdentity.IsBeta)
+            throw new InvalidOperationException("Тестовый диск доступен только в бета-версии.");
+        var index = await FirmwareTestIndex.CreateAsync(Hierarchy, path,
+            System.IO.Path.Combine(ConfigService.AppData, "test-firmware-index"));
+        _firmwareTestIndex = index;
+        FirmwareTestProfileChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void DisableFirmwareTestProfile()
+    {
+        _firmwareTestIndex = null;
+        FirmwareTestProfileChanged?.Invoke(this, EventArgs.Empty);
+    }
     private Services.TicketRemoteAccessController? _remoteAccess;
     public Services.TicketRemoteAccessController RemoteAccess => _remoteAccess ??= new(this);
     public Database Db { get; }

@@ -21,9 +21,30 @@
                 <TextBox Grid.Column="0" x:Name="RootPathInput" Height="34" Margin="0,0,8,0"
                          LostFocus="RootPath_LostFocus" KeyDown="RootPath_KeyDown"
                          ToolTip="Общий диск с папкой «ПО». Сохраняется сам — по уходу из поля или по Enter."/>
-                <Button Grid.Column="1" Content="…" Style="{StaticResource SecondaryButton}" Width="34" Click="BrowseRoot_Click"
+                <Button x:Name="RootPathBrowse" Grid.Column="1" Content="…" Style="{StaticResource SecondaryButton}" Width="34" Click="BrowseRoot_Click"
                         ToolTip="Выбрать папку — сохранится сразу"/>
             </Grid>
+
+            <Border x:Name="TestFirmwareSection" Style="{StaticResource CardBorder}" Margin="0,0,0,16" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock Text="ТЕСТОВАЯ ПАПКА ПРОШИВОК (БЕТА)" Style="{StaticResource MutedText}" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                    <TextBlock Text="Выберите папку new\ПО, чтобы проверить новую структуру. Путь запоминается на этом компьютере; после закрытия программы тестовый режим нужно включить заново."
+                               Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                    <CheckBox x:Name="TestFirmwareEnabled" Content="Использовать тестовую папку прошивок" Click="TestFirmwareEnabled_Click" Margin="0,0,0,10"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBox x:Name="TestFirmwarePath" Grid.Column="0" Height="34" Margin="0,0,8,0" LostFocus="TestFirmwarePath_LostFocus" KeyDown="TestFirmwarePath_KeyDown"/>
+                        <Button x:Name="TestFirmwareBrowse" Grid.Column="1" Content="…" Width="34" Style="{StaticResource SecondaryButton}" Click="BrowseTestFirmware_Click" ToolTip="Выбрать папку с тестовыми прошивками"/>
+                    </Grid>
+                    <TextBlock x:Name="TestFirmwareStatus" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                    <Separator Margin="0,12,0,12"/>
+                    <TextBlock Text="Полный тест в отдельном окне использует заранее подготовленную локальную копию new\ПО и отдельную базу. Общие файлы не изменяются. Подготовка может занять время."
+                               Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                    <Button x:Name="SandboxLaunchButton" Content="Открыть полную тестовую копию…" Style="{StaticResource SecondaryButton}"
+                            HorizontalAlignment="Left" Click="SandboxLaunch_Click"/>
+                    <TextBlock x:Name="SandboxLaunchStatus" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                </StackPanel>
+            </Border>
 
             <TextBlock Text="ВТОРОЙ ДИСК (ШКАФЫ И ЭЛЕКТРОСХЕМЫ)" Style="{StaticResource MutedText}" FontWeight="SemiBold" Margin="0,0,0,6"/>
             <Grid Margin="0,0,0,16">
@@ -34,7 +55,7 @@
                 <TextBox Grid.Column="0" x:Name="SecondDiskInput" Height="34" Margin="0,0,8,0"
                          LostFocus="SecondDisk_LostFocus" KeyDown="SecondDisk_KeyDown"
                          ToolTip="Папка со шкафами и электросхемами — по ней ищет режим «Схемы»"/>
-                <Button Grid.Column="1" Content="…" Style="{StaticResource SecondaryButton}" Width="34" Click="BrowseSecondDisk_Click"
+                <Button x:Name="SecondDiskBrowse" Grid.Column="1" Content="…" Style="{StaticResource SecondaryButton}" Width="34" Click="BrowseSecondDisk_Click"
                         ToolTip="Выбрать папку — сохранится сразу"/>
             </Grid>
 

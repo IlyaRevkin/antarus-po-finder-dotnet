@@ -1,0 +1,170 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using AntarusPoFinder.Core.Data;
+using AntarusPoFinder.Core.Services;
+using Microsoft.Data.Sqlite;
+
+namespace AntarusPoFinder.App.Services;
+
+/// <summary>Создаёт новую БД песочницы. Оригинальный снимок и дерево ПО не изменяются.</summary>
+public static class FirmwareSandboxDatabaseBuilder
+{
+    public sealed record Outcome(string DatabasePath, int Verified, IReadOnlyList<string> Unverified);
+
+    public static Outcome Create(string snapshotPath, string destinationProfile, string localPo,
+        CancellationToken cancellationToken = default, Action<int, int>? progress = null)
+    {
+        var source = Path.GetFullPath(snapshotPath);
+        var profile = Path.TrimEndingDirectorySeparator(Path.GetFullPath(destinationProfile));
+        var po = Path.TrimEndingDirectorySeparator(Path.GetFullPath(localPo));
+        if (!File.Exists(source)) throw new FileNotFoundException("Не найден снимок базы.", source);
+        if (!Directory.Exists(po) || !string.Equals(Path.GetFileName(po), "ПО", StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Не найдена локальная копия ПО.");
+        var root = Path.GetDirectoryName(po) ?? throw new IOException("Не найден корень копии.");
+        RequireLocal(profile); RequireLocal(po);
+        if (Inside(profile, root) || Inside(root, profile)) throw new IOException("Профиль должен быть вне дерева копии.");
+        Directory.CreateDirectory(profile);
+        var destination = Path.Combine(profile, "po_finder.db");
+        if (File.Exists(destination)) throw new IOException("База профиля уже существует; выберите новый профиль.");
+        using (var from = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = source, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString()))
+        using (var to = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = destination, Mode = SqliteOpenMode.ReadWriteCreate, Pooling = false }.ToString()))
+        {
+            from.Open(); to.Open(); from.BackupDatabase(to);
+        }
+
+        FirmwareSandboxMatchPlan.Plan plan;
+        using (var snapshot = new Database(destination)) plan = FirmwareSandboxMatchPlan.Create(snapshot, po, cancellationToken, progress);
+        cancellationToken.ThrowIfCancellationRequested();
+        PurgeFirmwareAndQueues(destination);
+        var warnings = new List<string>(plan.Errors);
+        var verified = 0;
+        var metadata = new List<(int Id, bool Current, bool Archived, string Uploaded)>();
+        using (var db = new Database(destination))
+        {
+            foreach (var entry in plan.Entries)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (entry.Match.Kind != FirmwareTestContentMatch.MatchKind.Verified || entry.Match.Record is null)
+                {
+                    warnings.Add($"{entry.Candidate.VersionDir}: {entry.Match.Reason}");
+                    continue;
+                }
+                var row = entry.Match.Record;
+                var wasReleased = row.Released;
+                var wasCurrent = row.ManualCurrent;
+                var wasArchived = row.Archived;
+                var uploadedAt = row.UploadDate;
+                row.Id = null;
+                row.DiskPath = entry.Candidate.VersionDir;
+                row.Filename = entry.Candidate.Filename;
+                row.EqPrefix = entry.Candidate.Version.EqPrefix;
+                row.SubPrefix = entry.Candidate.Version.SubPrefix;
+                row.HwVersion = entry.Candidate.Version.HwVersion;
+                row.SwVersion = entry.Candidate.Version.SwVersion;
+                row.DtStr = entry.Candidate.Version.DtStr;
+                row.VersionRaw = entry.Candidate.Version.Raw;
+                row.IoMapPath = FirmwareTestPath.ExistingPath(po, row.IoMapPath) ?? "";
+                row.InstructionsPath = FirmwareTestPath.ExistingPath(po, row.InstructionsPath) ?? "";
+                row.ModbusMapPath = FirmwareTestPath.ExistingPath(po, row.ModbusMapPath) ?? "";
+                row.LocalPath = row.HmiPath = "";
+                row.SyncId = row.CopyOf = "";
+                row.AuthorId = null;
+                var id = db.AddFwVersion(row);
+                if (wasReleased) db.MarkFwVersionReleased(id);
+                // Штатный SetFwVersionManualCurrent отвергает выключенную версию, но в этой
+                // копии её исходная отметка должна сохраниться, чтобы поиск не подменил её старой.
+                metadata.Add((id, wasCurrent, wasArchived, uploadedAt));
+                verified++;
+            }
+            var cfg = new ConfigService(db);
+            cfg.SetRootPath(root); cfg.SetSecondDiskPath(""); cfg.SetS3Publish(false); cfg.SetBackupToS3(false);
+            cfg.SetBackupEnabled(false); cfg.SetEmailEnabled(false); cfg.SetAutoDiagnosticsEnabled(false); cfg.SetAppAutoUpdate(false);
+        }
+        using (var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = destination, Pooling = false }.ToString()))
+        {
+            db.Open(); using var cmd = db.CreateCommand();
+            cmd.CommandText = "UPDATE fw_versions SET manual_current=$current, archived=$archived, upload_date=$uploaded WHERE id=$id";
+            cmd.Parameters.AddWithValue("$id", 0); cmd.Parameters.AddWithValue("$current", 0);
+            cmd.Parameters.AddWithValue("$archived", 0); cmd.Parameters.AddWithValue("$uploaded", "");
+            foreach (var item in metadata)
+            {
+                cmd.Parameters["$id"].Value = item.Id; cmd.Parameters["$current"].Value = item.Current ? 1 : 0;
+                cmd.Parameters["$archived"].Value = item.Archived ? 1 : 0;
+                cmd.Parameters["$uploaded"].Value = item.Uploaded; cmd.ExecuteNonQuery();
+            }
+            cmd.Parameters.Clear();
+            cmd.CommandText = "CREATE TABLE sandbox_suppressed_lines(subtype_id INTEGER NOT NULL, controller_id INTEGER NOT NULL, hw_version INTEGER NOT NULL)";
+            cmd.ExecuteNonQuery();
+            cmd.CommandText = "INSERT INTO sandbox_suppressed_lines VALUES($s,$c,$h)";
+            cmd.Parameters.AddWithValue("$s", 0); cmd.Parameters.AddWithValue("$c", 0); cmd.Parameters.AddWithValue("$h", 0);
+            foreach (var entry in plan.Entries.Where(x => x.Match.Kind != FirmwareTestContentMatch.MatchKind.Verified))
+            {
+                cmd.Parameters["$s"].Value = entry.Candidate.Target.SubtypeId;
+                cmd.Parameters["$c"].Value = entry.Candidate.Target.ControllerId;
+                cmd.Parameters["$h"].Value = entry.Candidate.Version.HwVersion;
+                cmd.ExecuteNonQuery();
+            }
+        }
+        using (var stream = new FileStream(Path.Combine(profile, "sandbox-unverified.txt"), FileMode.CreateNew, FileAccess.Write, FileShare.Read))
+        using (var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false)))
+            foreach (var warning in warnings) writer.WriteLine(warning);
+        var suppressed = plan.Entries.Where(x => x.Match.Kind != FirmwareTestContentMatch.MatchKind.Verified)
+            .Select(x => (x.Candidate.Target.SubtypeId, x.Candidate.Target.ControllerId, x.Candidate.Version.HwVersion)).ToHashSet();
+        var visible = plan.Entries.Where(x => suppressed.Contains((x.Candidate.Target.SubtypeId,
+                x.Candidate.Target.ControllerId, x.Candidate.Version.HwVersion)))
+            .Select(x => new FirmwareSandboxUnverified(x.Candidate.Target.GroupName, x.Candidate.Target.SubtypeName,
+                x.Candidate.Target.ControllerName, x.Candidate.Version.Raw, x.Candidate.VersionDir,
+                x.Candidate.Filename, x.Candidate.Changelog?.Description ?? "",
+                string.Join(" ", x.Candidate.Changelog?.Tags ?? new()), x.Candidate.IsOpc,
+                x.Match.Kind == FirmwareTestContentMatch.MatchKind.Verified
+                    ? "В этой линии есть версии с неподтверждённым статусом." : x.Match.Reason)).ToArray();
+        using (var stream = new FileStream(Path.Combine(profile, "sandbox-unverified.json"), FileMode.CreateNew, FileAccess.Write, FileShare.Read))
+            System.Text.Json.JsonSerializer.Serialize(stream, visible);
+        FirmwareSandboxPaths.Sanitize(destination, root, profile);
+        return new(destination, verified, warnings);
+    }
+
+    private static void PurgeFirmwareAndQueues(string path)
+    {
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+        db.Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "PRAGMA foreign_keys=OFF"; cmd.ExecuteNonQuery();
+        using var transaction = db.BeginTransaction(); cmd.Transaction = transaction;
+        var names = new List<string>();
+        cmd.CommandText = "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'";
+        using (var reader = cmd.ExecuteReader()) while (reader.Read()) names.Add(reader.GetString(0));
+        foreach (var name in names)
+        {
+            var quoted = "\"" + name.Replace("\"", "\"\"") + "\"";
+            var clear = name is "fw_search_usage" or "fw_usage_shared" or "fw_usage_confirm_feedback" or
+                "sync_pending_changes" or "ticket_outbox" or "ticket_storage_seen" or "ticket_sync_applied" or
+                "tickets" or "ticket_comments" or "hierarchy_pending_conflicts" or "hierarchy_tombstones" or
+                "notifications" or "app_sessions" or "sync_participants" or "hosting_checks";
+            if (!clear)
+            {
+                cmd.CommandText = "PRAGMA foreign_key_list(" + quoted + ")";
+                using var foreign = cmd.ExecuteReader();
+                while (foreign.Read()) if (string.Equals(foreign.GetString(2), "fw_versions", StringComparison.OrdinalIgnoreCase)) { clear = true; break; }
+            }
+            if (clear) { cmd.CommandText = "DELETE FROM " + quoted; cmd.ExecuteNonQuery(); }
+        }
+        cmd.CommandText = "DELETE FROM fw_versions"; cmd.ExecuteNonQuery();
+        transaction.Commit();
+    }
+
+    private static void RequireLocal(string path)
+    {
+        if (new Uri(path).IsUnc) throw new IOException("Профиль и копия должны быть локальными.");
+        var drive = Path.GetPathRoot(path);
+        if (string.IsNullOrEmpty(drive) || new DriveInfo(drive).DriveType is DriveType.Network or DriveType.Unknown or DriveType.NoRootDirectory)
+            throw new IOException("Профиль и копия должны быть на доступном локальном диске.");
+        for (var item = new DirectoryInfo(path); item is not null; item = item.Parent)
+            if (item.Exists && (item.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("Путь содержит ссылку.");
+    }
+    private static bool Inside(string path, string folder) => path.Equals(folder, StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWith(Path.TrimEndingDirectorySeparator(folder) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+}

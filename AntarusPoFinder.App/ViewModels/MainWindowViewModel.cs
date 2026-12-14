@@ -322,7 +322,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         // первого фонового тика (RefreshPendingChangesBanner сам зовёт RefreshSyncStatus).
         RefreshPendingChangesBanner();
 
-        if (startBackgroundServices) StartTimers();
+        if (startBackgroundServices && !Services.FirmwareSandboxGuard.Active) StartTimers();
     }
 
     // ── Navigation ────────────────────────────────────────────────────────────
@@ -2612,8 +2612,9 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
     public void ReloadSidebarApps()
     {
         QuickApps.Clear();
-        foreach (var app in _services.Cfg.QuickApps())
-            QuickApps.Add(new QuickAppItem(app.Name, app.Path));
+        if (!Services.FirmwareSandboxGuard.Active)
+            foreach (var app in _services.Cfg.QuickApps())
+                QuickApps.Add(new QuickAppItem(app.Name, app.Path));
 
         var mode = _services.Cfg.QuickAppsDisplayMode();
         var onTop = mode is "top" or "top_labeled";
@@ -2648,6 +2649,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
     {
         _configPushTimer?.Stop();
         _configPushTimer = null;
+        if (Services.FirmwareSandboxGuard.Active) return;
         if (!Core.Services.AppSessions.IsAdmin(CurrentRole)) return;
 
         var minutes = _services.Cfg.ConfigPushIntervalMin();

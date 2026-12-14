@@ -1,0 +1,81 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using AntarusPoFinder.Core.Data;
+using AntarusPoFinder.Core.Domain;
+
+namespace AntarusPoFinder.Core.Services;
+
+/// <summary>План сопоставления копии с реальными записями снимка БД. Ничего не изменяет.</summary>
+public static class FirmwareSandboxMatchPlan
+{
+    public sealed record Entry(FwDiskCandidate Candidate, FirmwareTestContentMatch.Result Match);
+    public sealed record Plan(IReadOnlyList<Entry> Entries, IReadOnlyList<string> Errors);
+
+    public static Plan Create(Database snapshot, string localPo, CancellationToken cancellationToken = default,
+        Action<int, int>? progress = null)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(localPo));
+        var hierarchy = new HierarchyService(snapshot);
+        var plan = FirmwareTestScan.CreatePlan(hierarchy, root);
+        var audit = FirmwareTestTreeAudit.Inspect(root, plan, cancellationToken);
+        if (!audit.Complete) throw new IOException("Не удалось полностью проверить локальную копию ПО.");
+        var scan = HierarchyService.ScanFwDisk(plan);
+        if (scan.Errors.Count != 0) throw new IOException("Ошибка чтения локальной копии: " + scan.Errors[0]);
+        var source = snapshot.GetAllFwVersionsWithNames(includeArchived: true);
+        var result = new List<Entry>();
+        var comparison = new FirmwareTestContentMatch.Session();
+        progress?.Invoke(0, scan.Candidates.Count);
+        foreach (var candidate in scan.Candidates)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var (request, serial) = candidate.IsOpc
+                ? candidate.OpcMarkers ?? FirmwareNaming.ParseOpcMarkers(candidate.Filename)
+                : ("", "");
+            var scope = new FirmwareTestContentMatch.Scope(candidate.Target.SubtypeId, candidate.Target.ControllerId,
+                candidate.Version.HwVersion, candidate.IsOpc, request, serial, "", "");
+            var possible = source.Where(r => r.SubtypeId == scope.SubtypeId && r.ControllerId == scope.ControllerId &&
+                r.HwVersion == scope.HwVersion && r.IsOpc == scope.IsOpc &&
+                string.Equals(r.RequestNum.Trim(), request.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(r.CabinetSn.Trim(), serial.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
+            FirmwareTestContentMatch.Result match;
+            var matches = new List<FwVersionRecord>();
+            var incomplete = false;
+            var ambiguous = false;
+            foreach (var group in possible.GroupBy(r => (Execution: r.Execution.Trim().ToUpperInvariant(), Config: r.ConfigName.Trim().ToUpperInvariant())))
+            {
+                var candidates = group.Select(r => new FirmwareTestContentMatch.Candidate(r, r.DiskPath,
+                    HasExternalReferences(snapshot, r))).ToArray();
+                var checkedScope = scope with { Execution = group.Key.Execution, ConfigName = group.Key.Config };
+                var resultForScope = comparison.Find(checkedScope, candidate.VersionDir, candidates);
+                if (resultForScope.Kind == FirmwareTestContentMatch.MatchKind.Verified && resultForScope.Record is not null)
+                    matches.Add(resultForScope.Record);
+                else if (resultForScope.Kind == FirmwareTestContentMatch.MatchKind.Ambiguous) ambiguous = true;
+                else if (resultForScope.Reason != "Полное совпадение не найдено.") incomplete = true;
+            }
+            if (ambiguous || matches.Count > 1)
+                match = new(FirmwareTestContentMatch.MatchKind.Ambiguous, null, "Совпало несколько исполнений или конфигураций.");
+            else if (incomplete)
+                match = new(FirmwareTestContentMatch.MatchKind.Unknown, null, "Не удалось проверить все исполнения и конфигурации.");
+            else if (matches.Count == 1)
+                match = new(FirmwareTestContentMatch.MatchKind.Verified, matches[0], "Полное совпадение единственной записи.");
+            else
+                match = new(FirmwareTestContentMatch.MatchKind.Unknown, null, "Полное совпадение не найдено.");
+            result.Add(new(candidate, match));
+            if (result.Count % 20 == 0 || result.Count == scan.Candidates.Count) progress?.Invoke(result.Count, scan.Candidates.Count);
+        }
+        return new Plan(result, audit.Issues.Select(i => $"{i.Reason}: {i.Path}").ToArray());
+    }
+
+    private static bool HasExternalReferences(Database db, FwVersionRecord record)
+    {
+        // Пока внешние документы и файлы из соседних папок не сопоставлены, статус нельзя переносить.
+        if (record.Id is int id && db.CountFwAttachments(id) > 0) return true;
+        // Карты и инструкции не являются файлом ПЛК и не определяют его статус. В тестовой БД
+        // их пути отдельно привязываются только к существующим файлам зеркала.
+        return !string.IsNullOrWhiteSpace(record.HmiPath);
+    }
+}

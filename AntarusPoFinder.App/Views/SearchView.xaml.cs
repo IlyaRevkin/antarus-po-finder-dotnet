@@ -57,6 +57,15 @@ public partial class SearchView : UserControl
         InitializeComponent();
         _services = services;
         _host = host;
+        _services.FirmwareTestProfileChanged += (_, _) =>
+        {
+            // Сразу убрать старые карточки: после переключения они ведут в другой профиль.
+            _searchGeneration++;
+            ResultsPanel.Children.Clear();
+            ClearSchemaResults();
+            StatusLabel.Text = _services.FirmwareTestIndex is null ? "Обычная папка прошивок" : "Тестовая папка прошивок";
+            if (_services.FirmwareTestIndex is not null && FwModeRadio.IsChecked == true) PerformSearch();
+        };
         // Галочка «показывать все версии» запоминается на этой машине: её включают под свою работу
         // (модерация — «видеть, что есть и что надо подгрузить»), а не на один запрос. Ставится
         // ПОСЛЕ присваивания _services: обработчик Checked тут же попробует сохранить значение.
@@ -627,7 +636,8 @@ public partial class SearchView : UserControl
         // «покажи всё такое» (все прошивки НГР на SMH5, все с типом пуска ПЧ и т.п.). Только для
         // прошивок: у параметров и схем фильтров нет.
         var filtersOnly = string.IsNullOrEmpty(query) && FwModeRadio.IsChecked == true && !ActiveFilters().IsEmpty;
-        if (string.IsNullOrEmpty(query) && !filtersOnly) return;
+        if (string.IsNullOrEmpty(query) && !filtersOnly &&
+            !(_services.FirmwareTestIndex is not null && FwModeRadio.IsChecked == true)) return;
 
         // Новая выдача — карточки прошлой сейчас будут выброшены, значит незавершённая
         // автосинхронизация по ним больше не актуальна (см. AutoSyncMissingAsync).
@@ -706,8 +716,96 @@ public partial class SearchView : UserControl
         return confirmed;
     }
 
+    private void AddSandboxWarnings()
+    {
+        if (Services.FirmwareSandboxGuard.Active)
+        {
+            var report = Path.Combine(ConfigService.AppData, "sandbox-unverified.txt");
+            if (File.Exists(report) && new FileInfo(report).Length > 0)
+            {
+                var button = new Button { Content = "Показать непроверенные версии локальной копии",
+                    HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 10), Padding = new Thickness(10, 4, 10, 4) };
+                button.Click += (_, _) =>
+                {
+                    try
+                    {
+                        var viewer = new TextBox { IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
+                            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Text = File.ReadAllText(report) };
+                        new Window { Title = "Непроверенные версии локальной копии", Width = 800, Height = 600,
+                            WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = Window.GetWindow(this), Content = viewer }.ShowDialog();
+                    }
+                    catch (Exception ex) { AppMessageBox.Show(ex.Message, "Непроверенные версии", MessageBoxButton.OK, MessageBoxImage.Warning); }
+                };
+                ResultsPanel.Children.Add(button);
+            }
+        }
+    }
+
+    private IReadOnlyList<FirmwareSandboxUnverified> FindSandboxUnverified(string query)
+    {
+        if (!Services.FirmwareSandboxGuard.Active) return Array.Empty<FirmwareSandboxUnverified>();
+        try
+        {
+            var path = Path.Combine(ConfigService.AppData, "sandbox-unverified.json");
+            var items = System.Text.Json.JsonSerializer.Deserialize<FirmwareSandboxUnverified[]>(File.ReadAllText(path))
+                ?? Array.Empty<FirmwareSandboxUnverified>();
+            return FirmwareSandboxUnverified.Search(items, query);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            AppMessageBox.Show($"Не удалось прочитать список непроверенных версий: {ex.Message}",
+                "Локальная тестовая копия", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return Array.Empty<FirmwareSandboxUnverified>();
+        }
+    }
+
+    private void AddSandboxUnverifiedCards(IReadOnlyList<FirmwareSandboxUnverified> items)
+    {
+        if (items.Count == 0) return;
+        ResultsPanel.Children.Add(new TextBlock { Text = $"Непроверенные версии: {items.Count}. Загрузка и изменение отключены до подтверждения статуса.",
+            FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 8) });
+        foreach (var item in items.Take(300))
+        {
+            var result = new HierarchyResult { Name = $"{item.Subtype} {item.Controller}", SubtypeName = item.Subtype,
+                Controller = item.Controller, EquipmentType = item.Group, FirmwareDir = item.Folder,
+                VersionRaw = item.Version, Description = item.Description, Tags = item.Tags, IsOpc = item.IsOpc };
+            var card = new FirmwareCard(_services.Cfg);
+            card.Configure(result, new FirmwareCardFlags());
+            // У штатной карточки нет подписанных обработчиков: все её действия дополнительно
+            // выключены, чтобы непроверенная версия не попала в загрузчик или рабочую БД.
+            card.IsEnabled = false;
+            var panel = new StackPanel();
+            panel.Children.Add(new TextBlock { Text = $"Статус не подтверждён: {item.Reason}",
+                TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 5) });
+            panel.Children.Add(card);
+            var open = new Button { Content = "Открыть папку локальной копии", HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, 5, 0, 12), Padding = new Thickness(10, 4, 10, 4) };
+            open.Click += (_, _) =>
+            {
+                var root = Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SOURCE") ?? "";
+                var folder = FirmwareTestPath.ExistingPath(root, item.Folder);
+                if (folder is null || !Directory.Exists(folder))
+                {
+                    AppMessageBox.Show("Локальная папка недоступна или содержит ссылку.", "Тестовая копия", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                try { Process.Start(new ProcessStartInfo("explorer.exe", folder) { UseShellExecute = true }); }
+                catch (Exception ex) { AppMessageBox.Show(ex.Message, "Тестовая копия", MessageBoxButton.OK, MessageBoxImage.Warning); }
+            };
+            panel.Children.Add(open);
+            ResultsPanel.Children.Add(panel);
+        }
+        if (items.Count > 300) ResultsPanel.Children.Add(new TextBlock { Text = "Показаны первые 300 непроверенных версий. Уточните запрос.", TextWrapping = TextWrapping.Wrap });
+    }
+
     private void PerformFirmwareSearch(string query)
     {
+        AddSandboxWarnings();
+        if (_services.FirmwareTestIndex is { } testIndex)
+        {
+            PerformTestFirmwareSearch(testIndex, query);
+            return;
+        }
         var exact = ExactWordCheck.IsChecked == true;
         var filters = ActiveFilters();
         // Просьба «покажи и спрятанное словом» действует на ОДИН поиск — тот, который она же и
@@ -725,10 +823,22 @@ public partial class SearchView : UserControl
         // выдаче и тихой записи в диагностику.
         var trace = _services.Db.LastSearchTrace;
         ReportSearchTrace(trace);
+        var unverified = FindSandboxUnverified(query);
 
         if (results.Count == 0)
         {
+            if (unverified.Count > 0)
+            {
+                ResultsPanel.Children.Clear();
+                AddSandboxWarnings();
+                AddSandboxUnverifiedCards(unverified);
+                _foundCount = unverified.Count;
+                _foundFiltered = !filters.IsEmpty;
+                UpdateFoundLabel();
+                return;
+            }
             ShowNoResults(query, filters.IsEmpty ? NoResultsHint : NoResultsFilteredHint);
+            AddSandboxWarnings();
             // Пустая выдача — САМЫЙ нужный случай для подсказки: именно здесь человек и решает,
             // что прошивки на диске нет. Добавляется после ShowNoResults — та чистит панель.
             AddOnDemandHiddenHint(trace, reveal);
@@ -736,6 +846,7 @@ public partial class SearchView : UserControl
         }
 
         AddOnDemandHiddenHint(trace, reveal);
+        AddSandboxUnverifiedCards(unverified);
 
         // Что именно искали — нужно, чтобы записать выбор оператора по этому запросу
         // (см. RecordUsage): выбор осмыслен только в паре с запросом, который его показал.
@@ -753,7 +864,7 @@ public partial class SearchView : UserControl
         // «Найдено: N» показывает СНАЧАЛА только число точных (strong) совпадений — «сколько найдено
         // именно точных». Менее точные (weak) прибавятся к счётчику лишь когда оператор раскроет их
         // кнопкой «Показать ещё» (см. AddWeakMatchesFold): пока они спрятаны — они и не в счёте.
-        _foundCount = strong.Count;
+        _foundCount = strong.Count + unverified.Count;
         _foundFiltered = !filters.IsEmpty;
         UpdateFoundLabel();
         _subtypesById = _services.Db.GetAllEquipmentSubtypes().Where(s => s.Id is not null).ToDictionary(s => s.Id!.Value);
@@ -901,6 +1012,96 @@ public partial class SearchView : UserControl
         }
 
         _ = ScanDiskFlagsAsync(pending, generation);
+    }
+
+    private void PerformTestFirmwareSearch(FirmwareTestIndex index, string query)
+    {
+        var matches = index.Search(query);
+        _foundCount = matches.Count;
+        _foundFiltered = false;
+        UpdateFoundLabel();
+        ResultsPanel.Children.Add(new TextBlock
+        {
+            Text = $"Тестовый просмотр: {index.Folder}. Статусы не определены; загрузка в ПЛК и правка базы отключены. " +
+                   $"В индексе {index.Count}, замечаний к дереву: {index.UnrecognizedCount}.",
+            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10),
+        });
+        if (index.Issues.Count > 0)
+        {
+            ResultsPanel.Children.Add(new TextBlock { Text = "Внимание: нераспознанные папки и файлы не входят в поиск. Проверьте список, прежде чем оценивать полноту переноса.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 5) });
+            var issuesButton = new Button { Content = $"Показать замечания ({index.Issues.Count})", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 10), Padding = new Thickness(10, 4, 10, 4) };
+            issuesButton.Click += (_, _) =>
+            {
+                var viewer = new TextBox { IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                    Text = string.Join(Environment.NewLine + Environment.NewLine, index.Issues.Select(i => $"{i.Reason}: {i.Path}")) };
+                var window = new Window { Title = "Замечания к тестовой папке", Width = 800, Height = 600,
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = Window.GetWindow(this), Content = viewer };
+                window.ShowDialog();
+            };
+            ResultsPanel.Children.Add(issuesButton);
+        }
+        if (!ActiveFilters().IsEmpty || ExactWordCheck.IsChecked == true)
+        {
+            ResultsPanel.Children.Add(new TextBlock { Text = "Тестовый просмотр пока не поддерживает фильтры и точное совпадение. Снимите их и повторите поиск.", TextWrapping = TextWrapping.Wrap });
+            StatusLabel.Text = "Тестовый поиск: снимите фильтры";
+            return;
+        }
+        if (matches.Count == 0)
+        {
+            ResultsPanel.Children.Add(new TextBlock { Text = "В тестовом индексе ничего не найдено." });
+            return;
+        }
+        foreach (var row in matches.Take(300))
+        {
+            var panel = new StackPanel();
+            panel.Children.Add(new TextBlock { Text = $"{row.Group}  /  {row.Subtype}  /  {row.Controller}", FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+            panel.Children.Add(new TextBlock { Text = $"{row.Version}{(row.IsOpc ? " · ОПЦ" : "")}  ·  статус не определён", TextWrapping = TextWrapping.Wrap });
+            if (!string.IsNullOrWhiteSpace(row.Filename))
+                panel.Children.Add(new TextBlock { Text = row.Filename, TextWrapping = TextWrapping.Wrap });
+            if (!string.IsNullOrWhiteSpace(row.Description))
+                panel.Children.Add(new TextBlock { Text = row.Description, TextWrapping = TextWrapping.Wrap, MaxHeight = 75 });
+            var open = new Button { Content = "Открыть папку", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 7, 0, 0), Padding = new Thickness(10, 4, 10, 4) };
+            open.Click += (_, _) =>
+            {
+                var folder = index.ExistingFolder(row);
+                if (folder is null)
+                {
+                    AppMessageBox.Show("Тестовая папка недоступна или содержит ссылку.", "Тестовая папка", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                try
+                {
+                    var start = new ProcessStartInfo("explorer.exe") { UseShellExecute = true };
+                    start.ArgumentList.Add(folder);
+                    Process.Start(start);
+                }
+                catch (Exception ex) { AppMessageBox.Show(ex.Message, "Тестовая папка", MessageBoxButton.OK, MessageBoxImage.Warning); }
+            };
+            panel.Children.Add(open);
+            if (!string.IsNullOrWhiteSpace(row.Filename))
+            {
+                var openFile = new Button { Content = "Открыть локальную копию", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 5, 0, 0), Padding = new Thickness(10, 4, 10, 4) };
+                openFile.Click += async (_, _) =>
+                {
+                    openFile.IsEnabled = false;
+                    var oldLabel = openFile.Content;
+                    openFile.Content = "Копирование…";
+                    try
+                    {
+                        var cacheRoot = Path.Combine(ConfigService.AppData, "test-firmware-cache");
+                        var copy = await Task.Run(() => FirmwareTestCache.Create(index, row, cacheRoot));
+                        Process.Start(new ProcessStartInfo(copy.SelectedFile) { UseShellExecute = true });
+                    }
+                    catch (Exception ex) { AppMessageBox.Show(ex.Message, "Тестовая папка", MessageBoxButton.OK, MessageBoxImage.Warning); }
+                    finally { openFile.Content = oldLabel; openFile.IsEnabled = true; }
+                };
+                panel.Children.Add(openFile);
+            }
+            ResultsPanel.Children.Add(new Border { BorderBrush = Brushes.Gray, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(10), Margin = new Thickness(0, 0, 0, 8), Child = panel });
+        }
+        if (matches.Count > 300)
+            ResultsPanel.Children.Add(new TextBlock { Text = "Показаны первые 300 результатов. Уточните запрос.", TextWrapping = TextWrapping.Wrap });
     }
 
     /// <summary>Кнопка «Показать ещё» под точными совпадениями обычного поиска: менее точные карточки

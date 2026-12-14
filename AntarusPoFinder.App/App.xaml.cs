@@ -124,6 +124,13 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        if (e.Args.Length == 5 && e.Args[0] == "--prepare-firmware-sandbox")
+        {
+            base.OnStartup(e);
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            _ = PrepareFirmwareSandboxAsync(e.Args[1], e.Args[2], e.Args[3], e.Args[4]);
+            return;
+        }
         if (e.Args.Length == 1 && e.Args[0] == "--rustdesk-access-guard")
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -217,7 +224,33 @@ public partial class App : Application
         ComboBoxWheelGuard.Install();
 
         Services.UiSnapshotService.Note("старт: создаю AppServices");
+        if (Services.FirmwareSandboxGuard.Active)
+        {
+            try
+            {
+                Services.FirmwareSandboxGuard.Validate(Environment.GetEnvironmentVariable("ANTARUS_TEST_APPDATA"),
+                    Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SOURCE"));
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Локальная тестовая копия Finder", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Shutdown(1);
+                return;
+            }
+        }
         var services = new AppServices();
+        if (Services.FirmwareSandboxGuard.Active)
+        {
+            var source = Path.GetFullPath(Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SOURCE")!);
+            services.Cfg.SetRootPath(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(source))!);
+            services.Cfg.SetSecondDiskPath("");
+            services.Cfg.SetS3Publish(false);
+            services.Cfg.SetBackupToS3(false);
+            services.Cfg.SetBackupEnabled(false);
+            services.Cfg.SetEmailEnabled(false);
+            services.Cfg.SetAutoDiagnosticsEnabled(false);
+            services.Cfg.Set("app_auto_update", "false");
+        }
         _services = services;
         Services.UiSnapshotService.Note("AppServices готовы");
 
@@ -301,6 +334,30 @@ public partial class App : Application
         window.Show();
 
         StartShowRequestListener(window);
+    }
+
+    private async Task PrepareFirmwareSandboxAsync(string snapshot, string profile, string po, string resultPath)
+    {
+        try
+        {
+            var result = await Task.Run(() => Services.FirmwareSandboxDatabaseBuilder.Create(snapshot, profile, po,
+                progress: (done, total) =>
+                {
+                    try { File.WriteAllText(resultPath + ".progress", $"{done}/{total}"); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                }));
+            Services.FirmwareSandboxGuard.Validate(profile, po);
+            var text = System.Text.Json.JsonSerializer.Serialize(new { ok = true, result.DatabasePath,
+                result.Verified, unverified = result.Unverified.Count, report = Path.Combine(profile, "sandbox-unverified.txt") });
+            await File.WriteAllTextAsync(resultPath, text);
+            Shutdown(0);
+        }
+        catch (Exception ex)
+        {
+            try { await File.WriteAllTextAsync(resultPath, System.Text.Json.JsonSerializer.Serialize(new { ok = false, error = ex.Message })); }
+            catch { }
+            Shutdown(1);
+        }
     }
 
     /// <summary>Background thread that waits on the named event a second (blocked) launch signals

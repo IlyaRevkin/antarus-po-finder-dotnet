@@ -91,6 +91,14 @@ public partial class NetworkSyncView : UserControl
     private void Load()
     {
         RootPathInput.Text = _services.Cfg.RootPath();
+        RootPathInput.IsReadOnly = Services.FirmwareSandboxGuard.Active;
+        RootPathBrowse.IsEnabled = !Services.FirmwareSandboxGuard.Active;
+        SecondDiskInput.IsReadOnly = Services.FirmwareSandboxGuard.Active;
+        SecondDiskBrowse.IsEnabled = !Services.FirmwareSandboxGuard.Active;
+        TestFirmwareSection.Visibility = AppIdentity.IsBeta && !Services.FirmwareSandboxGuard.Active ? Visibility.Visible : Visibility.Collapsed;
+        if (AppIdentity.IsBeta && string.IsNullOrWhiteSpace(TestFirmwarePath.Text))
+            TestFirmwarePath.Text = LoadTestFirmwarePath();
+        RefreshTestFirmware();
         SecondDiskInput.Text = _services.Cfg.SecondDiskPath();
         InspectionFolderInput.Text = _services.Cfg.Get("inspection_folder");
 
@@ -98,6 +106,118 @@ public partial class NetworkSyncView : UserControl
 
         RefreshIfActive();
     }
+
+    private void RefreshTestFirmware()
+    {
+        var path = _services.FirmwareTestProfilePath;
+        var active = !string.IsNullOrWhiteSpace(path);
+        TestFirmwareEnabled.IsChecked = active;
+        if (active) TestFirmwarePath.Text = path;
+        TestFirmwarePath.IsEnabled = !active;
+        TestFirmwareBrowse.IsEnabled = !active;
+        TestFirmwareStatus.Text = active
+            ? "Тестовый просмотр: поиск показывает папки new, статусы не определены; загрузка и правка отключены. Запустите поиск заново. Режим действует до закрытия приложения."
+            : "Используется обычная папка прошивок.";
+    }
+
+    private async void TestFirmwareEnabled_Click(object sender, RoutedEventArgs e)
+    {
+        if (!AppIdentity.IsBeta) return;
+        TestFirmwareEnabled.IsEnabled = false;
+        try
+        {
+            if (TestFirmwareEnabled.IsChecked == true)
+            {
+                var path = TestFirmwarePath.Text.Trim();
+                if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
+                {
+                    AppMessageBox.Show("Выберите доступную папку new\\ПО.", "Тестовая папка", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                SaveTestFirmwarePath();
+                TestFirmwareStatus.Text = "Подготавливается тестовый индекс…";
+                await _services.EnableFirmwareTestProfileAsync(path);
+            }
+            else
+            {
+                _services.DisableFirmwareTestProfile();
+            }
+        }
+        catch (Exception ex)
+        {
+            AppMessageBox.Show($"Не удалось переключить папку прошивок: {ex.Message}", "Тестовая папка", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            TestFirmwareEnabled.IsEnabled = true;
+            RefreshTestFirmware();
+        }
+    }
+
+    private void BrowseTestFirmware_Click(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrWhiteSpace(_services.FirmwareTestProfilePath)) return;
+        var dlg = new Microsoft.Win32.OpenFolderDialog { Title = "Выберите тестовую папку прошивок (new\\ПО)" };
+        if (dlg.ShowDialog() == true)
+        {
+            TestFirmwarePath.Text = dlg.FolderName;
+            SaveTestFirmwarePath();
+        }
+    }
+
+    private async void SandboxLaunch_Click(object sender, RoutedEventArgs e)
+    {
+        if (!AppIdentity.IsBeta || Services.FirmwareSandboxGuard.Active) return;
+        var picker = new Microsoft.Win32.OpenFolderDialog { Title = "Выберите локальную копию папки new\\ПО" };
+        if (picker.ShowDialog() != true) return;
+        var po = picker.FolderName;
+        var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "AntarusFinderTestProfiles", Guid.NewGuid().ToString("N"));
+        SandboxLaunchButton.IsEnabled = false;
+        try
+        {
+            SandboxLaunchStatus.Text = "Проверяем содержимое и готовим отдельную базу. Это может занять время…";
+            var result = await System.Threading.Tasks.Task.Run(() =>
+                Services.FirmwareSandboxDatabaseBuilder.Create(ConfigService.DbPath, profile, po));
+            Services.FirmwareSandboxGuard.Start(profile, po);
+            SandboxLaunchStatus.Text = $"Открывается отдельное окно локальной копии. Подтверждено: {result.Verified}; замечаний: {result.Unverified.Count}.";
+        }
+        catch (Exception ex)
+        {
+            SandboxLaunchStatus.Text = "Тестовая копия не запущена.";
+            AppMessageBox.Show(ex.Message, "Локальная тестовая копия", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally { SandboxLaunchButton.IsEnabled = true; }
+    }
+
+    private static string TestFirmwarePathFile => Path.Combine(ConfigService.AppData, "test-firmware-path.txt");
+
+    private static string LoadTestFirmwarePath()
+    {
+        try { return File.Exists(TestFirmwarePathFile) ? File.ReadAllText(TestFirmwarePathFile).Trim() : ""; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ""; }
+    }
+
+    private void SaveTestFirmwarePath()
+    {
+        if (!AppIdentity.IsBeta || !string.IsNullOrWhiteSpace(_services.FirmwareTestProfilePath)) return;
+        try
+        {
+            Directory.CreateDirectory(ConfigService.AppData);
+            File.WriteAllText(TestFirmwarePathFile, TestFirmwarePath.Text.Trim());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _host.ShowStatus("Не удалось запомнить путь тестовой папки на этом компьютере", category: NotificationCategory.NetworkSettings);
+        }
+    }
+
+    private void TestFirmwarePath_LostFocus(object sender, RoutedEventArgs e) => SaveTestFirmwarePath();
+    private void TestFirmwarePath_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) SaveTestFirmwarePath();
+    }
+
 
     // ── Автосохранение путей ──────────────────────────────────────────────────
     // Кнопок «Сохранить» у трёх путей больше нет: выбрал папку через «…» — сохранилось сразу,
