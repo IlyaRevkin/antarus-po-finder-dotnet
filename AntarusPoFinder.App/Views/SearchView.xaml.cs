@@ -741,7 +741,7 @@ public partial class SearchView : UserControl
         }
     }
 
-    private IReadOnlyList<FirmwareSandboxUnverified> FindSandboxUnverified(string query)
+    private IReadOnlyList<FirmwareSandboxUnverified> FindSandboxUnverified(string query, bool exact, bool hasFilters)
     {
         if (!Services.FirmwareSandboxGuard.Active) return Array.Empty<FirmwareSandboxUnverified>();
         try
@@ -749,7 +749,7 @@ public partial class SearchView : UserControl
             var path = Path.Combine(ConfigService.AppData, "sandbox-unverified.json");
             var items = System.Text.Json.JsonSerializer.Deserialize<FirmwareSandboxUnverified[]>(File.ReadAllText(path))
                 ?? Array.Empty<FirmwareSandboxUnverified>();
-            return FirmwareSandboxUnverified.Search(items, query);
+            return FirmwareSandboxUnverified.Search(items, query, exact, hasFilters);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
@@ -823,7 +823,9 @@ public partial class SearchView : UserControl
         // выдаче и тихой записи в диагностику.
         var trace = _services.Db.LastSearchTrace;
         ReportSearchTrace(trace);
-        var unverified = FindSandboxUnverified(query);
+        var unverified = FindSandboxUnverified(query, exact, !filters.IsEmpty);
+        var hiddenUnverified = Services.FirmwareSandboxGuard.Active && (exact || !filters.IsEmpty);
+        if (hiddenUnverified) ShowUnverifiedFilterWarning();
 
         if (results.Count == 0)
         {
@@ -839,6 +841,7 @@ public partial class SearchView : UserControl
             }
             ShowNoResults(query, filters.IsEmpty ? NoResultsHint : NoResultsFilteredHint);
             AddSandboxWarnings();
+            if (hiddenUnverified) ShowUnverifiedFilterWarning();
             // Пустая выдача — САМЫЙ нужный случай для подсказки: именно здесь человек и решает,
             // что прошивки на диске нет. Добавляется после ShowNoResults — та чистит панель.
             AddOnDemandHiddenHint(trace, reveal);
@@ -1013,6 +1016,12 @@ public partial class SearchView : UserControl
 
         _ = ScanDiskFlagsAsync(pending, generation);
     }
+
+    private void ShowUnverifiedFilterWarning() => ResultsPanel.Children.Add(new TextBlock
+    {
+        Text = "Неподтверждённые версии скрыты: для них точный поиск и фильтры пока недоступны. Снимите фильтры для просмотра.",
+        TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10)
+    });
 
     private void PerformTestFirmwareSearch(FirmwareTestIndex index, string query)
     {
@@ -1573,6 +1582,12 @@ public partial class SearchView : UserControl
 
     private void PerformParamTablesSearch(string query)
     {
+        if (Services.FirmwareSandboxGuard.Active &&
+            !Directory.Exists(Path.Combine(_services.Cfg.RootPath(), "Параметры")))
+        {
+            ShowNoResults(query, "В локальной тестовой копии отсутствует папка new/Параметры. Рабочие таблицы скрыты; добавьте копию папки Параметры рядом с ПО и подготовьте профиль заново.");
+            return;
+        }
         var exact = ExactWordCheck.IsChecked == true;
         var hits = SearchService.SearchWithLayoutFallback(query, exact, (q, ex) =>
         {

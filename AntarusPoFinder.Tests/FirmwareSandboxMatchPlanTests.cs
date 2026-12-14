@@ -104,7 +104,7 @@ public class FirmwareSandboxMatchPlanTests
         var newDoc = Path.Combine(po, "docs", "readme.pdf");
         Directory.CreateDirectory(source); Directory.CreateDirectory(sourceOther); Directory.CreateDirectory(mirror);
         Directory.CreateDirectory(Path.GetDirectoryName(oldDoc)!); Directory.CreateDirectory(Path.GetDirectoryName(newDoc)!);
-        File.WriteAllText(oldDoc, "original documentation"); File.WriteAllText(newDoc, "new documentation");
+        File.WriteAllText(oldDoc, "original documentation"); File.WriteAllText(newDoc, "original documentation");
         File.WriteAllText(Path.Combine(source, "same.psl"), "contents");
         File.WriteAllText(Path.Combine(sourceOther, "same.psl"), "other execution");
         File.WriteAllText(Path.Combine(mirror, "same.psl"), "contents");
@@ -151,6 +151,25 @@ public class FirmwareSandboxMatchPlanTests
                 Assert.Equal("", cmd.ExecuteScalar());
             }
             Assert.Equal(source, db.GetFwVersionById(id)!.DiskPath);
+            File.WriteAllText(newDoc, "different documentation");
+            var mismatchProfile = Path.Combine(root, "profile-doc-mismatch");
+            var mismatch = FirmwareSandboxDatabaseBuilder.Create(temp.Path, mismatchProfile, po);
+            using (var sandbox = new Database(mismatch.DatabasePath))
+                Assert.Equal("", Assert.Single(sandbox.GetAllFwVersionsWithNames(includeArchived: true)).InstructionsPath);
+            Assert.Contains(mismatch.Unverified, warning => warning.Contains("Инструкция"));
+            File.WriteAllText(newDoc, "original documentation");
+            // В одной линии подтверждённая выключенная текущая и неизвестная версия:
+            // выключенная не должна вернуться через список непроверенных карточек.
+            var extra = Path.Combine(po, "НГР", "КНС", "SMH4", "2.1.004.0002");
+            Directory.CreateDirectory(extra);
+            File.WriteAllText(Path.Combine(extra, "same.psl"), "unknown content");
+            var mixedProfile = Path.Combine(root, "profile-mixed");
+            FirmwareSandboxDatabaseBuilder.Create(temp.Path, mixedProfile, po);
+            var mixedRows = System.Text.Json.JsonSerializer.Deserialize<FirmwareSandboxUnverified[]>(
+                File.ReadAllText(Path.Combine(mixedProfile, "sandbox-unverified.json")))!;
+            Assert.DoesNotContain(mixedRows, row => row.Folder == mirror);
+            Assert.Contains(mixedRows, row => row.Folder == extra);
+            Directory.Delete(extra, true);
             File.WriteAllText(Path.Combine(source, "same.psl"), "other");
             Assert.Equal(FirmwareTestContentMatch.MatchKind.Unknown, Assert.Single(FirmwareSandboxMatchPlan.Create(db, po).Entries).Match.Kind);
             var unknownProfile = Path.Combine(root, "profile-unverified");
@@ -161,6 +180,8 @@ public class FirmwareSandboxMatchPlanTests
             var shown = Assert.Single(FirmwareSandboxUnverified.Search(unknownRows, "КНС SMH4"));
             Assert.Equal(mirror, shown.Folder);
             Assert.Empty(FirmwareSandboxUnverified.Search(unknownRows, "несуществующая"));
+            Assert.Empty(FirmwareSandboxUnverified.Search(unknownRows, "КНС", exact: true));
+            Assert.Empty(FirmwareSandboxUnverified.Search(unknownRows, "КНС", hasFilters: true));
         }
         finally { SqliteConnection.ClearAllPools(); Directory.Delete(root, true); }
     }

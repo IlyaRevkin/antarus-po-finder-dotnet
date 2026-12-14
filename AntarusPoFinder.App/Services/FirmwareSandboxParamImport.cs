@@ -20,10 +20,7 @@ public static class FirmwareSandboxParamImport
     public static Outcome Import(string database, string root)
     {
         var paramRoot = Path.Combine(root, "Параметры");
-        if (!Directory.Exists(paramRoot))
-            return new Outcome(0, 0, new[] { "Копия new/Параметры отсутствует; прежние таблицы не изменены." });
         var warnings = new List<string>();
-        var paths = EnumerateText(paramRoot, warnings);
         var old = new List<ParamFile>();
         using (var db = new Database(database)) old.AddRange(db.GetParamFiles());
 
@@ -31,9 +28,13 @@ public static class FirmwareSandboxParamImport
         using (var sql = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database, Pooling = false }.ToString()))
         {
             sql.Open(); using var cmd = sql.CreateCommand();
-            cmd.CommandText = "UPDATE param_files SET archived=1 WHERE archived=0; UPDATE param_tables SET deleted_at='sandbox-source' WHERE deleted_at=''";
+            cmd.CommandText = "UPDATE param_files SET archived=1 WHERE archived=0; UPDATE param_tables SET deleted_at='sandbox-source' WHERE IFNULL(deleted_at,'')=''";
             cmd.ExecuteNonQuery();
         }
+
+        if (!Directory.Exists(paramRoot))
+            return new Outcome(0, 0, new[] { "Копия new/Параметры отсутствует. Рабочие таблицы скрыты в тестовом профиле; выберите копию с папкой Параметры." });
+        var paths = EnumerateText(paramRoot, warnings);
 
         var created = 0;
         var notesOnly = 0;

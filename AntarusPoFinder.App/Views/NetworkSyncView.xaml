@@ -38,9 +38,9 @@
                     </Grid>
                     <TextBlock x:Name="TestFirmwareStatus" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,8,0,0"/>
                     <Separator Margin="0,12,0,12"/>
-                    <TextBlock Text="Полный тест в отдельном окне использует заранее подготовленную локальную копию new\ПО и отдельную базу. Общие файлы не изменяются. Подготовка может занять время."
+                    <TextBlock Text="Тест в отдельном окне использует заранее подготовленную локальную копию new\ПО и Параметры рядом с ней. Не подтверждённые версии показываются без загрузки; вложения, исполнения и часть связанных данных могут отсутствовать. Список замечаний доступен в поиске. Общие файлы не изменяются."
                                Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,8"/>
-                    <Button x:Name="SandboxLaunchButton" Content="Открыть полную тестовую копию…" Style="{StaticResource SecondaryButton}"
+                    <Button x:Name="SandboxLaunchButton" Content="Открыть локальную тестовую копию…" Style="{StaticResource SecondaryButton}"
                             HorizontalAlignment="Left" Click="SandboxLaunch_Click"/>
                     <TextBlock x:Name="SandboxLaunchStatus" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,8,0,0"/>
                 </StackPanel>

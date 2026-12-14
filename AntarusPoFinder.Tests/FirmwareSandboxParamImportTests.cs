@@ -74,13 +74,13 @@ public class FirmwareSandboxParamImportTests
     }
 
     [Fact]
-    public void MissingTestTreeDoesNotArchiveWorkingSnapshotRecords()
+    public void MissingTestTreeHidesWorkingSnapshotRecordsAndWarns()
     {
         using var temp = new TempDb();
         using (var db = new Database(temp.Path)) db.AddParamFile(new ParamFile { Filename = "keep.txt", DiskPath = "C:\\work" });
         var outcome = FirmwareSandboxParamImport.Import(temp.Path, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
-        Assert.NotEmpty(outcome.Warnings);
+        Assert.Contains(outcome.Warnings, warning => warning.Contains("отсутствует"));
         using var result = new Database(temp.Path);
-        Assert.Single(result.GetParamFiles());
+        Assert.Empty(result.GetParamFiles());
     }
 }

@@ -8,8 +8,11 @@ namespace AntarusPoFinder.Core.Services;
 public sealed record FirmwareSandboxUnverified(string Group, string Subtype, string Controller,
     string Version, string Folder, string Filename, string Description, string Tags, bool IsOpc, string Reason)
 {
-    public static IReadOnlyList<FirmwareSandboxUnverified> Search(IEnumerable<FirmwareSandboxUnverified> entries, string query)
+    public static IReadOnlyList<FirmwareSandboxUnverified> Search(IEnumerable<FirmwareSandboxUnverified> entries, string query,
+        bool exact = false, bool hasFilters = false)
     {
+        // Нет достоверных атрибутов для применения фильтров к неподтверждённым карточкам.
+        if (exact || hasFilters) return Array.Empty<FirmwareSandboxUnverified>();
         var tokens = SearchService.Normalize(query ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
         return entries.Where(e =>
         {

@@ -36,10 +36,25 @@ public static class FirmwareSandboxDatabaseBuilder
         }
 
         FirmwareSandboxMatchPlan.Plan plan;
-        using (var snapshot = new Database(destination)) plan = FirmwareSandboxMatchPlan.Create(snapshot, po, cancellationToken, progress);
+        var omissions = new List<string>();
+        using (var snapshot = new Database(destination))
+        {
+            plan = FirmwareSandboxMatchPlan.Create(snapshot, po, cancellationToken, progress);
+            foreach (var row in snapshot.GetAllFwVersionsWithNames(includeArchived: true))
+            {
+                if (!string.IsNullOrWhiteSpace(row.HmiPath)) omissions.Add($"{row.VersionRaw}: HMI не перенесён: {row.HmiPath}");
+                if (!string.IsNullOrWhiteSpace(row.Execution) || !string.IsNullOrWhiteSpace(row.ConfigName))
+                    omissions.Add($"{row.VersionRaw}: исполнение {row.Execution}, конфигурация {row.ConfigName} проверяются по содержимому; при неоднозначности не привязаны.");
+                if (row.Id is int id)
+                    foreach (var attachment in snapshot.GetFwAttachments(id))
+                        omissions.Add($"{row.VersionRaw}: вложение не перенесено: {attachment.DiskPath}");
+            }
+        }
         cancellationToken.ThrowIfCancellationRequested();
         PurgeFirmwareAndQueues(destination);
         var warnings = new List<string>(plan.Errors);
+        warnings.Add("Исторические QR-ссылки и непривязанные вложения в тестовый профиль не перенесены.");
+        warnings.AddRange(omissions);
         var verified = 0;
         var metadata = new List<(int Id, bool Current, bool Archived, string Uploaded)>();
         using (var db = new Database(destination))
@@ -66,9 +81,9 @@ public static class FirmwareSandboxDatabaseBuilder
                 row.SwVersion = entry.Candidate.Version.SwVersion;
                 row.DtStr = entry.Candidate.Version.DtStr;
                 row.VersionRaw = entry.Candidate.Version.Raw;
-                row.IoMapPath = FirmwareTestPath.ExistingPath(po, row.IoMapPath) ?? "";
-                row.InstructionsPath = FirmwareTestPath.ExistingPath(po, row.InstructionsPath) ?? "";
-                row.ModbusMapPath = FirmwareTestPath.ExistingPath(po, row.ModbusMapPath) ?? "";
+                row.IoMapPath = VerifiedDocument(po, row.IoMapPath, warnings, "Карта входов/выходов");
+                row.InstructionsPath = VerifiedDocument(po, row.InstructionsPath, warnings, "Инструкция");
+                row.ModbusMapPath = VerifiedDocument(po, row.ModbusMapPath, warnings, "Карта Modbus");
                 row.LocalPath = row.HmiPath = "";
                 row.SyncId = row.CopyOf = "";
                 row.AuthorId = null;
@@ -119,20 +134,37 @@ public static class FirmwareSandboxDatabaseBuilder
         using (var stream = new FileStream(Path.Combine(profile, "sandbox-unverified.txt"), FileMode.CreateNew, FileAccess.Write, FileShare.Read))
         using (var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false)))
             foreach (var warning in warnings) writer.WriteLine(warning);
-        var suppressed = plan.Entries.Where(x => x.Match.Kind != FirmwareTestContentMatch.MatchKind.Verified)
-            .Select(x => (x.Candidate.Target.SubtypeId, x.Candidate.Target.ControllerId, x.Candidate.Version.HwVersion)).ToHashSet();
-        var visible = plan.Entries.Where(x => suppressed.Contains((x.Candidate.Target.SubtypeId,
-                x.Candidate.Target.ControllerId, x.Candidate.Version.HwVersion)))
+        // Подтверждённые версии заблокированной линии не становятся «непроверенными» карточками:
+        // иначе выключенная текущая или более старая версия вернётся в обычную выдачу.
+        var visible = plan.Entries.Where(x => x.Match.Kind != FirmwareTestContentMatch.MatchKind.Verified)
             .Select(x => new FirmwareSandboxUnverified(x.Candidate.Target.GroupName, x.Candidate.Target.SubtypeName,
                 x.Candidate.Target.ControllerName, x.Candidate.Version.Raw, x.Candidate.VersionDir,
                 x.Candidate.Filename, x.Candidate.Changelog?.Description ?? "",
                 string.Join(" ", x.Candidate.Changelog?.Tags ?? new()), x.Candidate.IsOpc,
-                x.Match.Kind == FirmwareTestContentMatch.MatchKind.Verified
-                    ? "В этой линии есть версии с неподтверждённым статусом." : x.Match.Reason)).ToArray();
+                x.Match.Reason)).ToArray();
         using (var stream = new FileStream(Path.Combine(profile, "sandbox-unverified.json"), FileMode.CreateNew, FileAccess.Write, FileShare.Read))
             System.Text.Json.JsonSerializer.Serialize(stream, visible);
         FirmwareSandboxPaths.Sanitize(destination, root, profile);
         return new(destination, verified, warnings);
+    }
+
+    private static string VerifiedDocument(string po, string original, List<string> warnings, string label)
+    {
+        if (string.IsNullOrWhiteSpace(original)) return "";
+        try
+        {
+            var candidate = FirmwareTestPath.ExistingPath(po, original);
+            if (candidate is not null && File.Exists(original) && File.Exists(candidate))
+            {
+                using var a = File.OpenRead(original);
+                using var b = File.OpenRead(candidate);
+                if (System.Security.Cryptography.SHA256.HashData(a).SequenceEqual(System.Security.Cryptography.SHA256.HashData(b)))
+                    return candidate;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
+        warnings.Add($"{label}: не удалось подтвердить содержимое копии {original}; привязка скрыта.");
+        return "";
     }
 
     private static void PurgeFirmwareAndQueues(string path)
