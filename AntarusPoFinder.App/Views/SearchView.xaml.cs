@@ -3342,8 +3342,10 @@ public partial class SearchView : UserControl
             catch (Exception ex) { AppMessageBox.Show(ex.Message, "Настоящий тикет", MessageBoxButton.OK, MessageBoxImage.Warning); }
             return;
         }
-        var canGrant = _services.Cfg.CurrentRole() == TicketVisibility.Naladchik;
-        var dlg = new FwBugDialog(label, remoteHelp, canGrant) { Owner = Window.GetWindow(this) };
+        var role = _services.Cfg.CurrentRole();
+        var canGrant = role == TicketVisibility.Naladchik;
+        var manualOnly = !canGrant && AppSessions.IsAdmin(role);
+        var dlg = new FwBugDialog(label, remoteHelp, canGrant || manualOnly, manualApproval: manualOnly) { Owner = Window.GetWindow(this) };
         if (dlg.ShowDialog() != true) return;
 
         try
@@ -3351,7 +3353,7 @@ public partial class SearchView : UserControl
             var syncId = _services.Db.GetFwVersionSyncId(result.FwVersionId);
             var text = remoteHelp || dlg.GrantRemoteAccess ? TicketRemoteAccess.ManualRequestMarker + " " + dlg.TicketText : dlg.TicketText;
             var ticket = TicketSyncService.CreateTicket(_services, TicketType.FwBug, text, dlg.Severity, syncId, label);
-            if (dlg.GrantRemoteAccess)
+            if (dlg.GrantRemoteAccess && !manualOnly)
             {
                 try { await _services.RemoteAccess.OpenAsync(ticket); }
                 catch (Exception ex)
@@ -3361,7 +3363,9 @@ public partial class SearchView : UserControl
                     return;
                 }
             }
-            var status = dlg.GrantRemoteAccess ? " Доступ открыт на 30 минут; закрыть его можно в тикете." : "";
+            var status = dlg.GrantRemoteAccess ? (manualOnly
+                ? " Программист может запросить подключение в течение 30 минут; подтвердите его в RustDesk."
+                : " Доступ открыт на 30 минут; закрыть его можно в тикете.") : "";
             AppMessageBox.Show("Тикет сохранён и будет передан при синхронизации." + status,
                 remoteHelp ? "Помощь программиста" : "Баг в прошивке", MessageBoxButton.OK, MessageBoxImage.Information);
         }

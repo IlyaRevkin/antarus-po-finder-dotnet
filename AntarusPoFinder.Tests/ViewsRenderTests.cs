@@ -38,6 +38,7 @@ public partial class ViewsRenderTests
     {
         public bool CanGrantRemote { get; set; }
         public bool CanRevokeRemote { get; set; }
+        public string RevokeRemoteLabel { get; set; } = "Закрыть доступ";
         public bool CanConnectRemote { get; set; }
         public bool CanRequestRemote { get; set; }
         public string RemoteState { get; set; } = "";

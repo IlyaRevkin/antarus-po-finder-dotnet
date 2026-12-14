@@ -67,14 +67,9 @@ public static class SandboxTicketBridge
                 throw new InvalidOperationException("В обычном Finder требуется вход AD. Откройте обычный Finder, войдите и создайте там тикет.");
             if (!string.IsNullOrWhiteSpace(request.TicketId))
             {
-                // Тестовая база изолирована; перед открытием запрашиваем события именно
-                // обычного профиля, чтобы не показывать устаревшее состояние удалённого доступа.
-                var root = services.Cfg.RootPath();
-                if (!string.IsNullOrEmpty(root) && Directory.Exists(root))
-                {
-                    try { TicketSyncService.FlushOutbox(services, root); TicketSyncService.PullNewEvents(services, root); }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-                }
+                // Тестовая база изолирована; подтверждаем приём состояния обычного тикета.
+                if (!await TicketRemoteSync.RefreshAsync(request.TicketId))
+                    throw new InvalidOperationException("Не удалось обновить настоящий тикет. Проверьте синхронизацию и повторите.");
                 var existing = services.Db.GetTickets().FirstOrDefault(t => t.Id == request.TicketId);
                 if (existing is null || !TicketVisibility.Visible(new[] { existing }, services.Cfg.CurrentRole(), services.CurrentUserName).Any())
                     throw new InvalidOperationException("Этот тикет существует только в тестовой копии или недоступен. Создайте настоящий тикет через жучок на карточке.");
@@ -85,7 +80,7 @@ public static class SandboxTicketBridge
             // Принимаем ID только если он однозначно существует в обычной базе; иначе тикет
             // явно относится к тестовой копии и не привязывается к чужой прошивке.
             var (realId, realLabel) = ResolveTarget(request, services.Db.GetAllFwVersionsWithNames(includeArchived: true));
-            var canGrant = services.Cfg.CurrentRole() == TicketVisibility.Naladchik;
+            var canGrant = services.Cfg.CurrentRole() == TicketVisibility.Naladchik || AppSessions.IsAdmin(services.Cfg.CurrentRole());
             var form = new FwBugDialog(realLabel, false, canGrant, manualApproval: true) { Title = "Настоящий баг-тикет — обычный Finder" };
             if (form.ShowDialog() != true) { Application.Current.Shutdown(); return; }
             var text = form.GrantRemoteAccess ? TicketRemoteAccess.ManualRequestMarker + " " + form.TicketText : form.TicketText;
@@ -97,6 +92,9 @@ public static class SandboxTicketBridge
                     "RustDesk", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             ShowExisting(services, ticket);
+            // Если сетевой диск недоступен, обычный канал S3 может доставить новый тикет.
+            // Не запираем окно: при неудаче штатная очередь остаётся для следующей синхронизации.
+            _ = TicketRemoteSync.PushAsync();
         }
         catch (Exception ex)
         {
@@ -131,25 +129,49 @@ public static class SandboxTicketBridge
             // только в обычном Finder под контролем его владельца.
             grant.IsEnabled = false;
             grant.ToolTip = "В этом окне используется запрос с подтверждением в RustDesk; настройки сервиса не изменяются.";
-            revoke.IsEnabled = hosting;
+            var canRevokeManual = TicketRemoteAccess.CanRevokeManualRequest(ticket, role, services.CurrentUserName, Environment.MachineName);
+            revoke.Content = hosting ? "Закрыть доступ" : "Отозвать запрос";
+            revoke.IsEnabled = hosting || canRevokeManual;
             connect.IsEnabled = (role == TicketVisibility.Programmer || AppSessions.IsAdmin(role)) && TicketRemoteAccess.IsOpen(ticket);
-            request.IsEnabled = (role == TicketVisibility.Programmer || AppSessions.IsAdmin(role)) && TicketRemoteAccess.CanRequestManualApproval(ticket) && !TicketRemoteAccess.IsOpen(ticket);
+            request.IsEnabled = TicketRemoteAccess.ProgrammerCanRequest(ticket, role);
         }
         services.RemoteAccess.Changed += Refresh;
         grant.Click += async (_, _) => { try { await services.RemoteAccess.OpenAsync(ticket); } catch (Exception ex) { AppMessageBox.Show(ex.Message, "RustDesk", MessageBoxButton.OK, MessageBoxImage.Warning); } Refresh(); };
-        revoke.Click += async (_, _) => { try { await services.RemoteAccess.CloseAsync(); } catch (Exception ex) { AppMessageBox.Show(ex.Message, "RustDesk", MessageBoxButton.OK, MessageBoxImage.Warning); } Refresh(); };
-        connect.Click += (_, _) =>
+        revoke.Click += async (_, _) =>
+        {
+            try
+            {
+                if (services.RemoteAccess.IsHosting(ticket.Id)) await services.RemoteAccess.CloseAsync();
+                else
+                {
+                    var sent = services.RemoteAccess.RevokeManualRequest(ticket);
+                    var cloud = await TicketRemoteSync.PushAsync();
+                    AppMessageBox.Show(sent || cloud
+                        ? "Запрос отозван. Уже пришедший запрос отклоните в RustDesk; активную сессию завершите в RustDesk."
+                        : "Отзыв сохранён на этом ПК и ожидает синхронизации. Отклоняйте запросы в RustDesk до её завершения.", "RustDesk", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+            }
+            catch (Exception ex) { AppMessageBox.Show(ex.Message, "RustDesk", MessageBoxButton.OK, MessageBoxImage.Warning); }
+            Refresh();
+        };
+        connect.Click += async (_, _) =>
         {
             try
             {
                 var exe = RustDeskService.ResolveExe(null) ?? throw new InvalidOperationException("RustDesk на этом компьютере не найден.");
                 if (!RustDeskClientCheck.Confirm(services.Cfg)) return;
-                Process.Start(new ProcessStartInfo(exe, TicketRemoteAccess.BuildConnectArguments(ticket)) { UseShellExecute = true });
+                if (!await TicketRemoteSync.RefreshAsync(ticket.Id))
+                    throw new InvalidOperationException("Не удалось обновить состояние тикета. Проверьте синхронизацию и повторите подключение.");
+                var fresh = services.Db.GetTickets().FirstOrDefault(t => t.Id == ticket.Id);
+                var role = services.Cfg.CurrentRole();
+                if (fresh is null || (role != TicketVisibility.Programmer && !AppSessions.IsAdmin(role)) || !TicketRemoteAccess.IsOpen(fresh))
+                    throw new InvalidOperationException("Доступ закрыт, истёк или больше недоступен для текущей роли.");
+                Process.Start(new ProcessStartInfo(exe, TicketRemoteAccess.BuildConnectArguments(fresh)) { UseShellExecute = true });
             }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
             { AppMessageBox.Show(ex.Message, "RustDesk", MessageBoxButton.OK, MessageBoxImage.Warning); }
         };
-        request.Click += (_, _) =>
+        request.Click += async (_, _) =>
         {
             try
             {
@@ -157,13 +179,29 @@ public static class SandboxTicketBridge
                 var exe = RustDeskService.ResolveExe(null) ?? throw new InvalidOperationException("RustDesk на этом компьютере не найден.");
                 if (!RustDeskClientCheck.Confirm(services.Cfg)) return;
                 AppMessageBox.Show("Наладчик должен подтвердить подключение в RustDesk на своём компьютере.", "Запрос подключения", MessageBoxButton.OK, MessageBoxImage.Information);
-                Process.Start(new ProcessStartInfo(exe, RustDeskService.BuildConnectArguments(ticket.RustDeskId)) { UseShellExecute = true });
+                if (!await TicketRemoteSync.RefreshAsync(ticket.Id))
+                    throw new InvalidOperationException("Не удалось обновить состояние тикета. Проверьте синхронизацию и повторите запрос.");
+                var fresh = services.Db.GetTickets().FirstOrDefault(t => t.Id == ticket.Id);
+                if (!TicketRemoteAccess.ProgrammerCanRequest(fresh, services.Cfg.CurrentRole()))
+                    throw new InvalidOperationException("Запрос истёк, закрыт или больше недоступен для текущей роли.");
+                Process.Start(new ProcessStartInfo(exe, RustDeskService.BuildConnectArguments(fresh!.RustDeskId)) { UseShellExecute = true });
             }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
             { AppMessageBox.Show(ex.Message, "RustDesk", MessageBoxButton.OK, MessageBoxImage.Warning); }
         };
+        var syncTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+        var syncing = false;
+        syncTimer.Tick += async (_, _) =>
+        {
+            if (syncing) return;
+            syncing = true;
+            try { await TicketRemoteSync.RefreshAsync(ticket.Id); if (window.IsLoaded) Refresh(); }
+            finally { syncing = false; }
+        };
+        syncTimer.Start();
         window.Closed += async (_, _) =>
         {
+            syncTimer.Stop();
             services.RemoteAccess.Changed -= Refresh;
             if (services.RemoteAccess.IsHosting(ticket.Id)) { try { await services.RemoteAccess.CloseAsync(); } catch { } }
             Application.Current.Shutdown();

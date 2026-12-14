@@ -29,4 +29,12 @@ public sealed class SandboxTicketBridgeTests
         Assert.DoesNotContain("9900", matched.Label);
         Assert.Equal("", SandboxTicketBridge.ResolveTarget(request, new[] { real, real }).Id);
     }
+
+    [Theory]
+    [InlineData("123e4567-e89b-12d3-a456-426614174000", true)]
+    [InlineData("legacy_1", true)]
+    [InlineData("../other", false)]
+    [InlineData("", false)]
+    public void RemoteSyncAcceptsOnlySafeTicketIds(string id, bool expected) =>
+        Assert.Equal(expected, TicketRemoteSync.IsSafeId(id));
 }

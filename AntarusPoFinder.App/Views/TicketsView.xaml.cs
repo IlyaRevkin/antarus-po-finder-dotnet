@@ -24,13 +24,14 @@ public partial class TicketsView : UserControl
         public required AppServices Services { get; init; }
         public bool CanConnectRemote => !FirmwareSandboxGuard.Active && (Services.Cfg.CurrentRole() == TicketVisibility.Programmer ||
             AppSessions.IsAdmin(Services.Cfg.CurrentRole())) && TicketBoard.CanConnectRemote(Ticket);
-        public bool CanRequestRemote => !FirmwareSandboxGuard.Active && (Services.Cfg.CurrentRole() == TicketVisibility.Programmer ||
-            AppSessions.IsAdmin(Services.Cfg.CurrentRole())) && TicketRemoteAccess.CanRequestManualApproval(Ticket) && !TicketRemoteAccess.IsOpen(Ticket);
+        public bool CanRequestRemote => !FirmwareSandboxGuard.Active && TicketRemoteAccess.ProgrammerCanRequest(Ticket, Services.Cfg.CurrentRole());
         public bool CanGrantRemote => !FirmwareSandboxGuard.Active && TicketRemoteAccess.CanGrant(Ticket, Services.Cfg.CurrentRole(),
             Services.CurrentUserName, Environment.MachineName) && !Services.RemoteAccess.IsBusy && !Services.RemoteAccess.IsHosting(Ticket.Id);
-        public bool CanRevokeRemote => Services.RemoteAccess.IsHosting(Ticket.Id);
+        public bool CanRevokeRemote => !FirmwareSandboxGuard.Active && (Services.RemoteAccess.IsHosting(Ticket.Id) ||
+            TicketRemoteAccess.CanRevokeManualRequest(Ticket, Services.Cfg.CurrentRole(), Services.CurrentUserName, Environment.MachineName));
+        public string RevokeRemoteLabel => Services.RemoteAccess.IsHosting(Ticket.Id) ? "Закрыть доступ" : "Отозвать запрос";
         public string RemoteState => TicketRemoteAccess.DescribeAvailability(Ticket, Services.Cfg.CurrentRole(),
-            FirmwareSandboxGuard.Active, CanRevokeRemote);
+            FirmwareSandboxGuard.Active, Services.RemoteAccess.IsHosting(Ticket.Id));
         public string TypeLabel => TicketType.Label(Ticket.Type);
 
         /// <summary>Критичность словом — пусто у всего, кроме багов прошивок.</summary>
@@ -466,17 +467,25 @@ ApplyScopeHint();
     {
         e.Handled = true;
         if (sender is not FrameworkElement { DataContext: TicketRow row } || !row.CanRevokeRemote) return;
+        var hosting = _services.RemoteAccess.IsHosting(row.Ticket.Id);
         try
         {
-            await _services.RemoteAccess.CloseAsync();
-            _host.ShowStatus("Доступ программисту закрыт", category: NotificationCategory.General);
+            if (hosting) await _services.RemoteAccess.CloseAsync();
+            else
+            {
+                var delivered = _services.RemoteAccess.RevokeManualRequest(row.Ticket);
+                var cloud = await TicketRemoteSync.PushAsync();
+                _host.ShowStatus(delivered || cloud ? "Запрос отозван. Уже пришедший запрос отклоните в RustDesk." :
+                    "Отзыв сохранён на этом ПК и ожидает синхронизации. Отклоняйте запросы в RustDesk до её завершения.", category: NotificationCategory.General);
+            }
+            if (hosting) _host.ShowStatus("Доступ программисту закрыт", category: NotificationCategory.General);
             RemoteAccessChanged();
         }
-        catch { AppMessageBox.Show("RustDesk не подтвердил отзыв доступа. Остановите RustDesk на этом компьютере.",
+        catch { AppMessageBox.Show(hosting ? "RustDesk не подтвердил отзыв доступа. Проверьте RustDesk на этом компьютере." : "Не удалось отозвать запрос. Проверьте синхронизацию тикетов.",
             "Удалённый доступ", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
 
-    private void ConnectRustDesk_Click(object sender, RoutedEventArgs e)
+    private async void ConnectRustDesk_Click(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
         if (sender is not FrameworkElement { DataContext: TicketRow row } ||
@@ -494,7 +503,13 @@ ApplyScopeHint();
             }
 
             if (!RustDeskClientCheck.Confirm(_services.Cfg)) return;
-            Process.Start(new ProcessStartInfo(exe, TicketRemoteAccess.BuildConnectArguments(row.Ticket))
+            if (!await TicketRemoteSync.RefreshAsync(row.Ticket.Id))
+                throw new InvalidOperationException("Не удалось обновить состояние тикета. Проверьте синхронизацию и повторите подключение.");
+            var fresh = _services.Db.GetTickets().FirstOrDefault(t => t.Id == row.Ticket.Id);
+            var role = _services.Cfg.CurrentRole();
+            if (fresh is null || (role != TicketVisibility.Programmer && !AppSessions.IsAdmin(role)) || !TicketRemoteAccess.IsOpen(fresh))
+                throw new InvalidOperationException("Доступ закрыт, истёк или больше недоступен для текущей роли.");
+            Process.Start(new ProcessStartInfo(exe, TicketRemoteAccess.BuildConnectArguments(fresh))
             {
                 UseShellExecute = true
             });
@@ -509,7 +524,7 @@ ApplyScopeHint();
         }
     }
 
-    private void RequestRustDesk_Click(object sender, RoutedEventArgs e)
+    private async void RequestRustDesk_Click(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
         if (sender is not FrameworkElement { DataContext: TicketRow row } || !row.CanRequestRemote) return;
@@ -518,7 +533,12 @@ ApplyScopeHint();
             var exe = RustDeskService.ResolveExe(null) ?? throw new InvalidOperationException("RustDesk на этом компьютере не найден.");
             if (!RustDeskClientCheck.Confirm(_services.Cfg)) return;
             AppMessageBox.Show("На компьютере наладчика потребуется подтвердить запрос в RustDesk. Пароль из тикета не передаётся, настройки RustDesk не меняются.", "Запрос подключения", MessageBoxButton.OK, MessageBoxImage.Information);
-            Process.Start(new ProcessStartInfo(exe, RustDeskService.BuildConnectArguments(row.Ticket.RustDeskId)) { UseShellExecute = true });
+            if (!await TicketRemoteSync.RefreshAsync(row.Ticket.Id))
+                throw new InvalidOperationException("Не удалось обновить состояние тикета. Проверьте синхронизацию и повторите запрос.");
+            var fresh = _services.Db.GetTickets().FirstOrDefault(t => t.Id == row.Ticket.Id);
+            if (!TicketRemoteAccess.ProgrammerCanRequest(fresh, _services.Cfg.CurrentRole()))
+                throw new InvalidOperationException("Запрос истёк, закрыт или больше недоступен для текущей роли.");
+            Process.Start(new ProcessStartInfo(exe, RustDeskService.BuildConnectArguments(fresh!.RustDeskId)) { UseShellExecute = true });
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
         { AppMessageBox.Show(ex.Message, "RustDesk", MessageBoxButton.OK, MessageBoxImage.Warning); }

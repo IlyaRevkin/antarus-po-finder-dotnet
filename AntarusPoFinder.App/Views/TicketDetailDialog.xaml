@@ -36,7 +36,7 @@
                     <Button x:Name="GrantRemoteButton" Content="Дать доступ через RustDesk" Margin="0,0,6,4" Style="{StaticResource SecondaryButton}"
                             IsEnabled="{Binding CanGrantRemote}" ToolTip="Доступ открывает автор тикета на компьютере наладчика.">
                     </Button>
-                    <Button x:Name="RevokeRemoteButton" Content="Закрыть доступ" Margin="0,0,6,4" Style="{StaticResource SecondaryButton}"
+                    <Button x:Name="RevokeRemoteButton" Content="{Binding RevokeRemoteLabel}" Margin="0,0,6,4" Style="{StaticResource SecondaryButton}"
                             IsEnabled="{Binding CanRevokeRemote}">
                     </Button>
                     <Button x:Name="ConnectRemoteButton" Content="Подключиться через RustDesk" Margin="0,0,6,4" Style="{StaticResource SecondaryButton}"

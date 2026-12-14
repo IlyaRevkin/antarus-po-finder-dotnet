@@ -1,6 +1,7 @@
 ﻿using System;
 using AntarusPoFinder.Core.Domain;
 using AntarusPoFinder.Core.Services.RemoteAssist;
+using AntarusPoFinder.App.Services;
 using Xunit;
 
 namespace AntarusPoFinder.Tests;
@@ -39,6 +40,11 @@ public sealed class TicketRemoteAvailabilityTests
         ticket.CreatedAt = now.AddMinutes(-3).ToString("O");
         ticket.Text = TicketRemoteAccess.ManualRequestMarker + " проверка";
         Assert.True(TicketRemoteAccess.CanRequestManualApproval(ticket, now));
+        Assert.True(TicketRemoteAccess.ProgrammerCanRequest(ticket, TicketVisibility.Programmer, now));
+        Assert.False(TicketRemoteAccess.ProgrammerCanRequest(ticket, TicketVisibility.Naladchik, now));
+        ticket.CreatedByRole = "superadmin";
+        Assert.True(TicketRemoteAccess.CanRequestManualApproval(ticket, now));
+        ticket.CreatedByRole = TicketVisibility.Naladchik;
         ticket.CreatedAt = now.AddMinutes(-31).ToString("O");
         Assert.False(TicketRemoteAccess.CanRequestManualApproval(ticket, now));
         ticket.CreatedAt = now.AddMinutes(1).ToString("O");
@@ -58,5 +64,61 @@ public sealed class TicketRemoteAvailabilityTests
         ticket.RustDeskId = "123456789";
         ticket.Status = TicketStatus.Closed;
         Assert.False(TicketRemoteAccess.CanRequestManualApproval(ticket, now));
+        Assert.False(TicketRemoteAccess.ProgrammerCanRequest(ticket, TicketVisibility.Programmer, now));
+    }
+
+    [Fact]
+    public void FailedGrantBeforePublicationKeepsFallbackButPossiblePublicationIsRevoked()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var ticket = Ticket();
+        ticket.CreatedByRole = TicketVisibility.Naladchik;
+        ticket.CreatedAt = now.AddMinutes(-1).ToString("O");
+        ticket.Text = TicketRemoteAccess.ManualRequestMarker + " проверка";
+        void Revoke() => ticket.RemoteAccessUpdatedAt = now.ToString("O");
+        TicketRemoteAccessController.HandleFailedPublication(false, Revoke);
+        Assert.True(TicketRemoteAccess.CanRequestManualApproval(ticket, now));
+        TicketRemoteAccessController.HandleFailedPublication(true, Revoke);
+        Assert.False(TicketRemoteAccess.CanRequestManualApproval(ticket, now));
+    }
+
+    [Fact]
+    public void OnlyRequestAuthorOnOriginalMachineCanRevokeWithoutClosingTicket()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var ticket = Ticket(); ticket.CreatedByRole = TicketVisibility.Naladchik;
+        ticket.CreatedBy = "operator"; ticket.MachineName = "WORKSTATION";
+        ticket.CreatedAt = now.AddMinutes(-1).ToString("O");
+        ticket.Text = TicketRemoteAccess.ManualRequestMarker + " проверка";
+        Assert.True(TicketRemoteAccess.CanRevokeManualRequest(ticket, TicketVisibility.Naladchik, "operator", "WORKSTATION", now));
+        Assert.False(TicketRemoteAccess.CanRevokeManualRequest(ticket, TicketVisibility.Programmer, "operator", "WORKSTATION", now));
+        Assert.False(TicketRemoteAccess.CanRevokeManualRequest(ticket, TicketVisibility.Naladchik, "other", "WORKSTATION", now));
+        Assert.False(TicketRemoteAccess.CanRevokeManualRequest(ticket, TicketVisibility.Naladchik, "operator", "OTHER", now));
+        ticket.RemoteAccessUpdatedAt = now.ToString("O"); // событие отзыва, тикет остаётся открытым
+        Assert.Equal(TicketStatus.Open, ticket.Status);
+        Assert.False(TicketRemoteAccess.ProgrammerCanRequest(ticket, TicketVisibility.Programmer, now));
+    }
+
+    [Fact]
+    public void RevocationSynchronizesToAnotherMachineWithoutClosingTicket()
+    {
+        using var machines = new AntarusPoFinder.Tests.TestHelpers.TwoMachines();
+        machines.SetSharedRoot();
+        machines.CfgA.Set("current_role", TicketVisibility.Naladchik);
+        var ticket = Ticket(); ticket.CreatedBy = "profileA"; ticket.CreatedByRole = TicketVisibility.Naladchik;
+        ticket.MachineName = Environment.MachineName; ticket.CreatedAt = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss.fff");
+        ticket.Text = TicketRemoteAccess.ManualRequestMarker + " проверка";
+        machines.DbA.InsertTicketIfMissing(ticket);
+        var created = TicketSyncService.BuildCreateEvent(ticket);
+        machines.DbA.EnqueueTicketOutbox(created.Filename, created.Payload);
+        TicketSyncService.FlushOutbox(machines.SvcA, machines.Root.Path);
+        TicketSyncService.PullNewEvents(machines.SvcB, machines.Root.Path);
+        var received = Assert.Single(machines.DbB.GetTickets());
+        Assert.True(TicketRemoteAccess.ProgrammerCanRequest(received, TicketVisibility.Programmer));
+        machines.SvcA.RemoteAccess.RevokeManualRequest(ticket);
+        TicketSyncService.PullNewEvents(machines.SvcB, machines.Root.Path);
+        received = Assert.Single(machines.DbB.GetTickets());
+        Assert.Equal(TicketStatus.Open, received.Status);
+        Assert.False(TicketRemoteAccess.ProgrammerCanRequest(received, TicketVisibility.Programmer));
     }
 }

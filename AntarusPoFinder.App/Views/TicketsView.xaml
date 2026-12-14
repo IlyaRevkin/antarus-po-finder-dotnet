@@ -174,7 +174,7 @@
                                         </Style>
                                     </Button.Style>
                                 </Button>
-                                <Button Content="Закрыть доступ" Click="RevokeRemoteAccess_Click" Padding="8,4">
+                                <Button Content="{Binding RevokeRemoteLabel}" Click="RevokeRemoteAccess_Click" Padding="8,4">
                                     <Button.Style>
                                         <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
                                             <Setter Property="Visibility" Value="Collapsed"/>

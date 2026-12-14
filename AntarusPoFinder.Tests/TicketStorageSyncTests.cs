@@ -24,6 +24,28 @@ namespace AntarusPoFinder.Tests;
 public class TicketStorageSyncTests
 {
     [Fact]
+    public async Task RemoteAccessRevokeAfterUnchangedSeenTagReachesOtherMachine()
+    {
+        using var machines = new TwoMachines();
+        var storage = new FakeStorage();
+        var ticket = NewTicket("remote-revoke-seen");
+        ticket.Type = TicketType.FwBug; ticket.RustDeskId = "123456789";
+        ticket.RemoteAccessPassword = AntarusPoFinder.Core.Services.RemoteAssist.TicketRemoteAccess.Encrypt("Synthetic123");
+        ticket.RemoteAccessExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30).ToString("O");
+        ticket.RemoteAccessUpdatedAt = "2026-12-01T10:01:00.000";
+        machines.DbA.InsertTicketIfMissing(ticket);
+        await TicketStorageSync.RunAsync(machines.DbA, storage);
+        await TicketStorageSync.RunAsync(machines.DbA, storage); // запомнить непустой ETag
+        await TicketStorageSync.RunAsync(machines.DbB, storage);
+        Assert.NotEmpty(Assert.Single(machines.DbB.GetTickets()).RemoteAccessPassword);
+        machines.DbA.ApplyTicketRemoteAccess(ticket.Id, ticket.RustDeskId, "", "", "2026-12-01T10:02:00.000");
+        await TicketStorageSync.RunAsync(machines.DbA, storage);
+        await TicketStorageSync.RunAsync(machines.DbB, storage);
+        var received = Assert.Single(machines.DbB.GetTickets());
+        Assert.Empty(received.RemoteAccessPassword);
+        Assert.Empty(received.RemoteAccessExpiresAt);
+    }
+    [Fact]
     public async Task TicketRemoteAccess_GrantConsumeAndCloseConvergeBetweenMachines()
     {
         using var machines = new TwoMachines();

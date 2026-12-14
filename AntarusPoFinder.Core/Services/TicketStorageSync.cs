@@ -274,6 +274,11 @@ public static class TicketStorageSync
         var remoteAccessRevisions = new Dictionary<string, string>(StringComparer.Ordinal);
         var missingRemoteRustDeskIds = new HashSet<string>(StringComparer.Ordinal);
         var missingRemoteMachineNames = new HashSet<string>(StringComparer.Ordinal);
+        // Таблица seen хранит только общую дату тикета, но не дату удалённого доступа.
+        // Поэтому для тикетов, где доступ уже менялся, нельзя пропускать чтение только из-за
+        // прежнего ETag: иначе локальный отзыв не попадёт в хранилище при неизменном UpdatedAt.
+        var remoteAccessTickets = db.GetTickets().Where(t => !string.IsNullOrWhiteSpace(t.RemoteAccessUpdatedAt))
+            .Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
 
         // ── Приём ───────────────────────────────────────────────────────────
         foreach (var key in remote.Keys.OrderBy(k => k, StringComparer.Ordinal))
@@ -284,7 +289,8 @@ public static class TicketStorageSync
             // Отпечаток совпал — содержимое то же, что мы уже разбирали. Пустой отпечаток (наш
             // только что положенный объект или хостинг без ETag и без времени) означает «не знаем»:
             // тогда идём за содержимым, это дешевле ошибки.
-            if (seen is not null && tag.Length > 0 && string.Equals(seen.RemoteTag, tag, StringComparison.Ordinal))
+            if (seen is not null && tag.Length > 0 && string.Equals(seen.RemoteTag, tag, StringComparison.Ordinal)
+                && !remoteAccessTickets.Contains(seen.TicketId))
                 continue;
 
             var (json, error) = await storage.GetAsync(key, ct);

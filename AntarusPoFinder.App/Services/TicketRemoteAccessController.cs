@@ -46,6 +46,7 @@ public sealed class TicketRemoteAccessController(AppServices services)
         var guard = Process.Start(start) ?? throw new IOException("Не удалось запустить защиту временного доступа.");
         _guard = guard;
         _ticketId = ticket.Id;
+        var publicationStarted = false;
         try
         {
             var bootstrap = new RustDeskAccessGuard.Bootstrap
@@ -65,6 +66,10 @@ public sealed class TicketRemoteAccessController(AppServices services)
             ticket.RustDeskId = grant.Id;
             ticket.RemoteAccessPassword = grant.Password;
             ticket.RemoteAccessExpiresAt = grant.ExpiresAt;
+            // Если Save начался и затем упал, секрет мог уже попасть в БД: rollback обязателен.
+            // До начала Save удалённый доступ не публиковался, событие отзыва создавать нельзя:
+            // оно ошибочно отменит свежий запрос ручного подтверждения.
+            publicationStarted = true;
             Save(ticket);
             _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             _timer.Tick += async (_, _) =>
@@ -83,11 +88,16 @@ public sealed class TicketRemoteAccessController(AppServices services)
         {
             guard.StandardInput.Close(); // EOF causes rollback in the independent guard.
             try { await guard.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15)); } catch { }
-            ClearCredential(finished: true);
+            HandleFailedPublication(publicationStarted, () => ClearCredential(finished: true));
             _guard = null; _ticketId = null;
             guard.Dispose();
             throw new IOException("RustDesk не подтвердил временный доступ. Проверьте комплект RustDesk и совместимость локального IPC; доступ не опубликован.");
         }
+    }
+
+    internal static void HandleFailedPublication(bool publicationStarted, Action revokePublished)
+    {
+        if (publicationStarted) revokePublished();
     }
 
     internal static void EnsureCanOpen(bool sandbox, bool alreadyHosting)
@@ -108,6 +118,23 @@ public sealed class TicketRemoteAccessController(AppServices services)
         var ev = TicketSyncService.BuildRemoteAccessEvent(ticket);
         services.Db.EnqueueTicketOutbox(ev.Filename, ev.Payload);
         Changed?.Invoke();
+    }
+
+    public bool RevokeManualRequest(Ticket ticket)
+    {
+        if (FirmwareSandboxGuard.Active) throw new InvalidOperationException("Отзыв настоящего запроса доступен только в обычном профиле.");
+        var current = services.Db.GetTickets().FirstOrDefault(t => t.Id == ticket.Id)
+            ?? throw new InvalidOperationException("Тикет не найден.");
+        if (!TicketRemoteAccess.CanRevokeManualRequest(current, services.Cfg.CurrentRole(), services.CurrentUserName, Environment.MachineName))
+            throw new InvalidOperationException("Запрос уже отозван, истёк или принадлежит другому пользователю.");
+        current.RemoteAccessPassword = "";
+        current.RemoteAccessExpiresAt = "";
+        Save(current);
+        var root = services.Cfg.RootPath();
+        if (!string.IsNullOrEmpty(root) && Directory.Exists(root))
+            try { var sent = TicketSyncService.FlushOutbox(services, root, out var failed); return sent > 0 && failed == 0; }
+            catch { /* событие остаётся в очереди */ }
+        return false;
     }
 
     private void ClearCredential(bool finished)
