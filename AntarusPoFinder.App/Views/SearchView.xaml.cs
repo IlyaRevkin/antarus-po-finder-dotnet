@@ -764,22 +764,24 @@ public partial class SearchView : UserControl
         if (items.Count == 0) return;
         ResultsPanel.Children.Add(new TextBlock { Text = $"Непроверенные версии: {items.Count}. Загрузка и изменение отключены до подтверждения статуса.",
             FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 8) });
-        foreach (var item in items.Take(300))
+        var groups = FirmwareTestGrouping.Create(items, x => x.Group, x => x.Subtype, x => x.Controller, x => x.IsOpc);
+        foreach (var group in groups.Take(300))
         {
-            var result = new HierarchyResult { Name = $"{item.Subtype} {item.Controller}", SubtypeName = item.Subtype,
-                Controller = item.Controller, EquipmentType = item.Group, FirmwareDir = item.Folder,
-                VersionRaw = item.Version, Description = item.Description, Tags = item.Tags, IsOpc = item.IsOpc };
-            var card = new FirmwareCard(_services.Cfg);
-            card.Configure(result, new FirmwareCardFlags());
-            // У штатной карточки нет подписанных обработчиков: все её действия дополнительно
-            // выключены, чтобы непроверенная версия не попала в загрузчик или рабочую БД.
-            card.IsEnabled = false;
-            var panel = new StackPanel();
-            panel.Children.Add(new TextBlock { Text = $"Статус не подтверждён: {item.Reason}",
-                TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 5) });
-            panel.Children.Add(card);
-            var open = new Button { Content = "Открыть папку локальной копии", HorizontalAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(0, 5, 0, 12), Padding = new Thickness(10, 4, 10, 4) };
+            var versions = new StackPanel();
+            foreach (var item in group.Versions)
+            {
+            var panel = new Grid { Margin = new Thickness(0, 3, 0, 3) };
+            panel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            panel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var summary = new StackPanel { Margin = new Thickness(0, 0, 8, 0) };
+            summary.Children.Add(new TextBlock { Text = item.Version, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+            if (!string.IsNullOrWhiteSpace(item.Filename))
+                summary.Children.Add(new TextBlock { Text = item.Filename, TextWrapping = TextWrapping.Wrap });
+            summary.Children.Add(new TextBlock { Text = "Статус не подтверждён", ToolTip = item.Reason,
+                TextWrapping = TextWrapping.Wrap });
+            panel.Children.Add(summary);
+            var open = new Button { Content = "Открыть папку", VerticalAlignment = VerticalAlignment.Center,
+                Padding = new Thickness(10, 4, 10, 4), ToolTip = "Открыть папку этой версии в локальной копии" };
             open.Click += (_, _) =>
             {
                 var root = Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SOURCE") ?? "";
@@ -792,10 +794,24 @@ public partial class SearchView : UserControl
                 try { Process.Start(new ProcessStartInfo("explorer.exe", folder) { UseShellExecute = true }); }
                 catch (Exception ex) { AppMessageBox.Show(ex.Message, "Тестовая копия", MessageBoxButton.OK, MessageBoxImage.Warning); }
             };
+            Grid.SetColumn(open, 1);
             panel.Children.Add(open);
-            ResultsPanel.Children.Add(panel);
+            versions.Children.Add(panel);
+            }
+            ResultsPanel.Children.Add(CreateTestGroupCard(group.Equipment, group.Subtype, group.Controller, group.IsOpc, group.Versions.Count, versions));
         }
-        if (items.Count > 300) ResultsPanel.Children.Add(new TextBlock { Text = "Показаны первые 300 непроверенных версий. Уточните запрос.", TextWrapping = TextWrapping.Wrap });
+        if (groups.Count > 300) ResultsPanel.Children.Add(new TextBlock { Text = "Показаны первые 300 групп. Уточните запрос.", TextWrapping = TextWrapping.Wrap });
+    }
+
+    private Border CreateTestGroupCard(string equipment, string subtype, string controller, bool isOpc, int count, StackPanel versions)
+    {
+        var title = string.Join(" / ", new[] { equipment, subtype, controller }.Where(x => !string.IsNullOrWhiteSpace(x)));
+        if (isOpc) title += " · ОПЦ";
+        var header = new StackPanel();
+        header.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+        header.Children.Add(new TextBlock { Text = $"Версий: {count} · статус не определён", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0) });
+        var expander = new Expander { Header = header, Content = versions, IsExpanded = false };
+        return new Border { Style = (Style)FindResource("CardBorder"), Margin = new Thickness(0, 0, 0, 8), Child = expander };
     }
 
     private void PerformFirmwareSearch(string query)
@@ -834,7 +850,7 @@ public partial class SearchView : UserControl
                 ResultsPanel.Children.Clear();
                 AddSandboxWarnings();
                 AddSandboxUnverifiedCards(unverified);
-                _foundCount = unverified.Count;
+                _foundCount = FirmwareTestGrouping.Create(unverified, x => x.Group, x => x.Subtype, x => x.Controller, x => x.IsOpc).Count;
                 _foundFiltered = !filters.IsEmpty;
                 UpdateFoundLabel();
                 return;
@@ -867,7 +883,7 @@ public partial class SearchView : UserControl
         // «Найдено: N» показывает СНАЧАЛА только число точных (strong) совпадений — «сколько найдено
         // именно точных». Менее точные (weak) прибавятся к счётчику лишь когда оператор раскроет их
         // кнопкой «Показать ещё» (см. AddWeakMatchesFold): пока они спрятаны — они и не в счёте.
-        _foundCount = strong.Count + unverified.Count;
+        _foundCount = strong.Count + FirmwareTestGrouping.Create(unverified, x => x.Group, x => x.Subtype, x => x.Controller, x => x.IsOpc).Count;
         _foundFiltered = !filters.IsEmpty;
         UpdateFoundLabel();
         _subtypesById = _services.Db.GetAllEquipmentSubtypes().Where(s => s.Id is not null).ToDictionary(s => s.Id!.Value);
@@ -1025,7 +1041,8 @@ public partial class SearchView : UserControl
     private void PerformTestFirmwareSearch(FirmwareTestIndex index, string query)
     {
         var matches = index.Search(query);
-        _foundCount = matches.Count;
+        var groups = FirmwareTestGrouping.Create(matches, x => x.Group, x => x.Subtype, x => x.Controller, x => x.IsOpc);
+        _foundCount = groups.Count;
         _foundFiltered = false;
         UpdateFoundLabel();
         ResultsPanel.Children.Add(new TextBlock
@@ -1060,16 +1077,23 @@ public partial class SearchView : UserControl
             ResultsPanel.Children.Add(new TextBlock { Text = "В тестовом индексе ничего не найдено." });
             return;
         }
-        foreach (var row in matches.Take(300))
+        foreach (var group in groups.Take(300))
         {
-            var panel = new StackPanel();
-            panel.Children.Add(new TextBlock { Text = $"{row.Group}  /  {row.Subtype}  /  {row.Controller}", FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
-            panel.Children.Add(new TextBlock { Text = $"{row.Version}{(row.IsOpc ? " · ОПЦ" : "")}  ·  статус не определён", TextWrapping = TextWrapping.Wrap });
+            var versions = new StackPanel();
+            foreach (var row in group.Versions)
+            {
+            var panel = new Grid { Margin = new Thickness(0, 3, 0, 3) };
+            panel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            panel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var summary = new StackPanel { Margin = new Thickness(0, 0, 8, 0) };
+            summary.Children.Add(new TextBlock { Text = row.Version, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
             if (!string.IsNullOrWhiteSpace(row.Filename))
-                panel.Children.Add(new TextBlock { Text = row.Filename, TextWrapping = TextWrapping.Wrap });
+                summary.Children.Add(new TextBlock { Text = row.Filename, TextWrapping = TextWrapping.Wrap });
             if (!string.IsNullOrWhiteSpace(row.Description))
-                panel.Children.Add(new TextBlock { Text = row.Description, TextWrapping = TextWrapping.Wrap, MaxHeight = 75 });
-            var open = new Button { Content = "Открыть папку", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 7, 0, 0), Padding = new Thickness(10, 4, 10, 4) };
+                summary.Children.Add(new TextBlock { Text = row.Description, TextWrapping = TextWrapping.Wrap, MaxHeight = 75 });
+            panel.Children.Add(summary);
+            var actions = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            var open = new Button { Content = "Открыть папку", Padding = new Thickness(10, 4, 10, 4) };
             open.Click += (_, _) =>
             {
                 var folder = index.ExistingFolder(row);
@@ -1086,10 +1110,10 @@ public partial class SearchView : UserControl
                 }
                 catch (Exception ex) { AppMessageBox.Show(ex.Message, "Тестовая папка", MessageBoxButton.OK, MessageBoxImage.Warning); }
             };
-            panel.Children.Add(open);
+            actions.Children.Add(open);
             if (!string.IsNullOrWhiteSpace(row.Filename))
             {
-                var openFile = new Button { Content = "Открыть локальную копию", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 5, 0, 0), Padding = new Thickness(10, 4, 10, 4) };
+                var openFile = new Button { Content = "Открыть локальную копию", HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 4, 0, 0), Padding = new Thickness(10, 4, 10, 4) };
                 openFile.Click += async (_, _) =>
                 {
                     openFile.IsEnabled = false;
@@ -1104,12 +1128,16 @@ public partial class SearchView : UserControl
                     catch (Exception ex) { AppMessageBox.Show(ex.Message, "Тестовая папка", MessageBoxButton.OK, MessageBoxImage.Warning); }
                     finally { openFile.Content = oldLabel; openFile.IsEnabled = true; }
                 };
-                panel.Children.Add(openFile);
+                actions.Children.Add(openFile);
             }
-            ResultsPanel.Children.Add(new Border { BorderBrush = Brushes.Gray, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(10), Margin = new Thickness(0, 0, 0, 8), Child = panel });
+            Grid.SetColumn(actions, 1);
+            panel.Children.Add(actions);
+            versions.Children.Add(panel);
+            }
+            ResultsPanel.Children.Add(CreateTestGroupCard(group.Equipment, group.Subtype, group.Controller, group.IsOpc, group.Versions.Count, versions));
         }
-        if (matches.Count > 300)
-            ResultsPanel.Children.Add(new TextBlock { Text = "Показаны первые 300 результатов. Уточните запрос.", TextWrapping = TextWrapping.Wrap });
+        if (groups.Count > 300)
+            ResultsPanel.Children.Add(new TextBlock { Text = "Показаны первые 300 групп. Уточните запрос.", TextWrapping = TextWrapping.Wrap });
     }
 
     /// <summary>Кнопка «Показать ещё» под точными совпадениями обычного поиска: менее точные карточки

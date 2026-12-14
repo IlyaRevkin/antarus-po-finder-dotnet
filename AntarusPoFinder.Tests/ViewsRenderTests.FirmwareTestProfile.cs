@@ -30,11 +30,55 @@ public partial class ViewsRenderTests
             typeof(SearchView).GetMethod("AddSandboxUnverifiedCards", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(view, new object[] { rows });
             var results = (Panel)view.FindName("ResultsPanel");
-            var panel = Assert.Single(results.Children.OfType<StackPanel>());
-            var card = Assert.Single(panel.Children.OfType<FirmwareCard>());
-            Assert.False(card.IsEnabled);
-            Assert.Contains(panel.Children.OfType<TextBlock>(), label => label.Text.Contains("Статус не подтверждён"));
-            Assert.Contains(panel.Children.OfType<Button>(), button => button.Content.ToString()!.Contains("локальной копии"));
+            var border = Assert.Single(results.Children.OfType<Border>());
+            var expander = Assert.IsType<Expander>(border.Child);
+            var versions = Assert.IsType<StackPanel>(expander.Content);
+            var panel = Assert.Single(versions.Children.OfType<Grid>());
+            Assert.Empty(panel.Children.OfType<FirmwareCard>());
+            var summary = Assert.Single(panel.Children.OfType<StackPanel>());
+            Assert.Contains(summary.Children.OfType<TextBlock>(), label => label.Text.Contains("Статус не подтверждён"));
+            Assert.Contains(panel.Children.OfType<Button>(), button => button.Content.ToString()!.Contains("Открыть папку"));
+        });
+    }
+
+    [Theory]
+    [InlineData("dark")]
+    [InlineData("light")]
+    public void SandboxGroupsVersionsAndRendersInTheme(string theme)
+    {
+        Ui.Run(() => {
+            using var temp = new TempDb();
+            using var db = new Database(temp.Path);
+            var cfg = new ConfigService(db);
+            var previous = ThemeManager.Current;
+            try
+            {
+                ThemeManager.Apply(theme);
+                var view = new SearchView(new AppServices(db, cfg, new HierarchyService(db)), new SilentHost());
+                var rows = new[] {
+                    new FirmwareSandboxUnverified("НГР", "КНС", "SMH4", "2.1.0004.0001", @"C:\test\ПО\one", "one.psl", "", "", false, "Нет совпадения"),
+                    new FirmwareSandboxUnverified("НГР", "КНС", "SMH4", "2.1.0004.0002", @"C:\test\ПО\two", "two.psl", "", "", false, "Нет совпадения"),
+                    new FirmwareSandboxUnverified("НГР", "КНС", "SMH4", "2.1.0004.0003", @"C:\test\ПО\opc", "opc.psl", "", "", true, "Нет совпадения") };
+                typeof(SearchView).GetMethod("AddSandboxUnverifiedCards", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(view, new object[] { rows });
+                var results = (Panel)view.FindName("ResultsPanel");
+                var groups = results.Children.OfType<Border>().Select(b => Assert.IsType<Expander>(b.Child)).ToArray();
+                Assert.Equal(2, groups.Length);
+                Assert.Equal(2, Assert.IsType<StackPanel>(groups[0].Content).Children.Count);
+                Assert.Equal(1, Assert.IsType<StackPanel>(groups[1].Content).Children.Count);
+                groups[0].IsExpanded = true;
+                view.Measure(new System.Windows.Size(1000, 800)); view.Arrange(new System.Windows.Rect(0, 0, 1000, 800)); view.UpdateLayout();
+                var image = new System.Windows.Media.Imaging.RenderTargetBitmap(1000, 800, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                image.Render(view);
+                var directory = Environment.GetEnvironmentVariable("ANTARUS_GROUPED_CARDS_RENDER");
+                if (!string.IsNullOrEmpty(directory))
+                {
+                    Directory.CreateDirectory(directory);
+                    using var output = File.Create(Path.Combine(directory, $"groups-{theme}.png"));
+                    var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                    encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image)); encoder.Save(output);
+                }
+            }
+            finally { ThemeManager.Apply(previous); }
         });
     }
 
@@ -73,7 +117,11 @@ public partial class ViewsRenderTests
             changed(services, EventArgs.Empty);
             Assert.Empty(results.Children.OfType<FirmwareCard>());
             Assert.Contains(results.Children.OfType<Button>(), b => b.Content.ToString()!.Contains("замечания"));
-            Assert.Contains(results.Children.OfType<Border>(), b => ((StackPanel)b.Child).Children.OfType<TextBlock>().Any(t => t.Text.Contains("new.psl")));
+            var testCard = Assert.Single(results.Children.OfType<Border>());
+            var expander = Assert.IsType<Expander>(testCard.Child);
+            Assert.False(expander.IsExpanded);
+            var versions = Assert.IsType<StackPanel>(expander.Content);
+            Assert.Contains(versions.Children.OfType<Grid>(), p => p.Children.OfType<StackPanel>().Any(s => s.Children.OfType<TextBlock>().Any(t => t.Text.Contains("new.psl"))));
             services.DisableFirmwareTestProfile();
             Assert.Empty(results.Children.OfType<Border>());
             search.Invoke(view, new object[] { "separatetestword" });
