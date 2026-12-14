@@ -26,8 +26,9 @@ public static class TicketRemoteSync
         cloudConfigured ? cloudOk : lanConfigured && lanOk;
     internal static bool DeliveryConfirmed(bool lanOk, bool cloudConfigured, bool cloudOk) =>
         cloudConfigured ? cloudOk : lanOk;
-    internal static bool CloudMayBeInUse(S3Settings s) => s.Enabled ||
-        !string.IsNullOrWhiteSpace(s.AccessKey) || !string.IsNullOrWhiteSpace(s.SecretKey);
+    // Сохранённые реквизиты не включают отключённый канал. Если S3 включён, но реквизиты
+    // неполны, CloudMayBeInUse=true и отсутствие подтверждения блокирует подключение.
+    internal static bool CloudMayBeInUse(S3Settings s) => s.Enabled;
     /// <summary>Отправка отзыва после явного действия пользователя; при неудаче событие
     /// остаётся в локальной очереди и интерфейс не объявляет его доставленным.</summary>
     public static async Task<bool> PushAsync()

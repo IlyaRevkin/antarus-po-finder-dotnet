@@ -74,10 +74,13 @@ public sealed class SandboxTicketBridgeTests
         Assert.Equal(expected, TicketRemoteSync.ChannelsConfirmed(lanConfigured, lanOk, cloudConfigured, cloudOk));
 
     [Fact]
-    public void PartialOrDisabledCredentialsStillRequireCloudConfirmation()
+    public void EnabledCloudWithPartialCredentialsRequiresConfirmationButDisabledCloudDoesNot()
     {
-        var partial = new AntarusPoFinder.Core.Services.S3Settings("endpoint", "bucket", "region", "", "access", "", "", false);
+        var partial = new AntarusPoFinder.Core.Services.S3Settings("endpoint", "bucket", "region", "", "access", "", "", true);
         Assert.True(TicketRemoteSync.CloudMayBeInUse(partial));
         Assert.False(TicketRemoteSync.ChannelsConfirmed(true, true, TicketRemoteSync.CloudMayBeInUse(partial), false));
+        var disabled = partial with { Enabled = false };
+        Assert.False(TicketRemoteSync.CloudMayBeInUse(disabled));
+        Assert.True(TicketRemoteSync.ChannelsConfirmed(true, true, TicketRemoteSync.CloudMayBeInUse(disabled), false));
     }
 }
