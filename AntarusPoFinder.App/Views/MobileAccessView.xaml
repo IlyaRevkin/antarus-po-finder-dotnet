@@ -36,6 +36,21 @@
                     HorizontalAlignment="Left" Click="Reset_Click" Margin="0,0,0,20"
                     ToolTip="Выдать новый токен. Прежние закладки и коды перестанут работать"/>
 
+            <TextBlock Text="ПОИСК СХЕМ В БРАУЗЕРЕ" Style="{StaticResource MutedText}" FontWeight="SemiBold" Margin="0,0,0,6"/>
+            <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,8"
+                       Text="Отдельный HTTPS-сервер проверяет логин и пароль в AD. Доступ получают только перечисленные доменные пользователи. До запуска администратор должен привязать доверенный сертификат и разрешить URL в HTTP.sys."/>
+            <TextBlock Text="Разрешённые учётные записи (ДОМЕН\логин, по одной в строке)" Margin="0,0,0,4"/>
+            <TextBox x:Name="SchematicAllowed" AcceptsReturn="True" Height="70" VerticalScrollBarVisibility="Auto" Margin="0,0,0,8"/>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                <TextBlock Text="IPv4" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <TextBox x:Name="SchematicAddress" Text="10.0.67.61" Width="115" Margin="0,0,8,0"/>
+                <TextBlock Text="Порт" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <TextBox x:Name="SchematicPort" Text="8766" Width="75" Margin="0,0,8,0"/>
+                <Button Content="Запустить поиск схем" Click="StartSchematics_Click" Margin="0,0,8,0"/>
+                <Button Content="Остановить" Click="StopSchematics_Click"/>
+            </StackPanel>
+            <TextBlock x:Name="SchematicState" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,18" Text="Выключено."/>
+
             <TextBlock Text="ЧЕГО ЭТА СТРАНИЦА НЕ УМЕЕТ" Style="{StaticResource MutedText}" FontWeight="SemiBold" Margin="0,0,0,6"/>
             <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap"
                        Text="Телефон видит базу только пока этот компьютер включён и находится с ним в одной сети. Менять с телефона можно ровно одно: завести жалобу на прошивку — она заводится вашим именем, с пометкой, что пришла с телефона, и уходит коллегам тем же путём, что и заведённая здесь. Больше ничего с телефона не записывается: ни правка прошивок, ни смена статусов, ни что-либо ещё. Карта входов-выходов показывается страницей, если она в Excel, иначе отдаётся файлом по ссылке."/>

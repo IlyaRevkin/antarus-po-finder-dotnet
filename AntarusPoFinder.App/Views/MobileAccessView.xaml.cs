@@ -33,6 +33,7 @@ public partial class MobileAccessView : UserControl
     /// <summary>Один на всё приложение: страница кэшируется, но даже если бы пересоздавалась, второй
     /// слушатель на том же порту просто не поднялся бы.</summary>
     private static MobileAccessServer? _server;
+    private static SchematicWebServer? _schematicServer;
 
     public MobileAccessView(AppServices services, IAppHost host)
     {
@@ -57,6 +58,31 @@ public partial class MobileAccessView : UserControl
         var on = EnabledCheck.IsChecked == true;
         _services.Cfg.SetMobileAccessEnabled(on);
         Apply(on);
+    }
+
+    private void StartSchematics_Click(object sender, RoutedEventArgs e)
+    {
+        if (System.Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX") == "1") { SchematicState.Text = "В тестовом профиле сетевой сервер отключён."; return; }
+        if (_schematicServer is not null) { SchematicState.Text = "Сервер уже запущен. Для изменения списка сначала остановите его."; return; }
+        if (!int.TryParse(SchematicPort.Text, out var port) || port is < 1 or > 65535) { SchematicState.Text = "Укажите корректный порт."; return; }
+        try
+        {
+            var allowed = SchematicAllowed.Text.Split(new[] { '\r', '\n' }, System.StringSplitOptions.RemoveEmptyEntries);
+            var address = SchematicAddress.Text.Trim();
+            _schematicServer = new SchematicWebServer(address, port, _services.Cfg.SecondDiskPath(), allowed);
+            SchematicState.Text = $"Запущен: https://{address}:{port}/schematics/ — вход только для указанных пользователей AD. Требуется доверенный TLS-сертификат с этим IP в SAN и привязка сертификата к порту в HTTP.sys.";
+        }
+        catch (System.Exception ex) when (ex is System.ArgumentException or System.IO.IOException or System.Net.HttpListenerException or System.UnauthorizedAccessException)
+        {
+            SchematicState.Text = $"Не запущено: {ex.Message}. Проверьте папку схем и разрешение URL HTTP.sys.";
+        }
+    }
+
+    private void StopSchematics_Click(object sender, RoutedEventArgs e)
+    {
+        _schematicServer?.Dispose();
+        _schematicServer = null;
+        SchematicState.Text = "Выключено.";
     }
 
     private void Apply(bool on)
