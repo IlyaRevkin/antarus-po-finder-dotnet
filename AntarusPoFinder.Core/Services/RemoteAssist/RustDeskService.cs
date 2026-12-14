@@ -149,6 +149,39 @@ public static class RustDeskService
         File.WriteAllText(Path.Combine(folder, "RustDesk2.toml"), content);
     }
 
+    /// <summary>Проверяет уже настроенный клиент без изменения общих настроек RustDesk.</summary>
+    public static bool ConfigMatches(string rendezvousServer, string relayServer, string key)
+    {
+        if (string.IsNullOrWhiteSpace(rendezvousServer) || string.IsNullOrWhiteSpace(relayServer) || string.IsNullOrWhiteSpace(key)) return false;
+        try
+        {
+            var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var inOptions = false;
+            foreach (var line in File.ReadLines(Path.Combine(ConfigFolder, "RustDesk2.toml")))
+            {
+                var trimmed = line.Trim();
+                if (trimmed.StartsWith('['))
+                {
+                    inOptions = string.Equals(trimmed, "[options]", StringComparison.OrdinalIgnoreCase);
+                    continue;
+                }
+                if (!inOptions) continue;
+                var match = Regex.Match(line, "^\\s*([A-Za-z0-9_-]+)\\s*=\\s*(['\"])(.*?)\\2\\s*(?:#.*)?$");
+                if (!match.Success) continue;
+                var name = match.Groups[1].Value;
+                if (name is not ("custom-rendezvous-server" or "relay-server" or "key")) continue;
+                if (!values.TryAdd(name, match.Groups[3].Value)) return false;
+            }
+            return values.TryGetValue("custom-rendezvous-server", out var actualRendezvous)
+                && values.TryGetValue("relay-server", out var actualRelay)
+                && values.TryGetValue("key", out var actualKey)
+                && string.Equals(actualRendezvous, rendezvousServer, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(actualRelay, relayServer, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(actualKey, key, StringComparison.Ordinal);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return false; }
+    }
+
     public static string BuildConnectArguments(string id) => BuildConnectArguments(id, null);
 
     public static string BuildConnectArguments(string id, string? password)

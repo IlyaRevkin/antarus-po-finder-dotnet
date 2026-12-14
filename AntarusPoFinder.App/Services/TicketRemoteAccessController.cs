@@ -30,15 +30,14 @@ public sealed class TicketRemoteAccessController(AppServices services)
 
     private async Task OpenCoreAsync(Ticket ticket)
     {
+        EnsureCanOpen(FirmwareSandboxGuard.Active, _guard is not null);
         if (!TicketRemoteAccess.CanGrant(ticket, services.Cfg.CurrentRole(), services.CurrentUserName, Environment.MachineName))
             throw new InvalidOperationException("Открыть доступ можно только для своего баг-тикета на компьютере, где он создан.");
         if (RustDeskService.ResolveExe(null) is null)
             throw new InvalidOperationException("В комплекте Finder не найден rustdesk/RustDesk.exe. Восстановите папку rustdesk из дистрибутива Finder.");
         if (!services.Cfg.HasRustDeskSettings())
             throw new InvalidOperationException("Не настроен кастом-сервер RustDesk. Импортируйте настройки удалённого доступа.");
-        if (_guard is not null) await CloseAsync();
         LastError = null;
-        services.Cfg.ApplyRustDeskConfigToThisMachine();
         var start = new ProcessStartInfo(Environment.ProcessPath!, "--rustdesk-access-guard")
         {
             UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden,
@@ -89,6 +88,12 @@ public sealed class TicketRemoteAccessController(AppServices services)
             guard.Dispose();
             throw new IOException("RustDesk не подтвердил временный доступ. Проверьте комплект RustDesk и совместимость локального IPC; доступ не опубликован.");
         }
+    }
+
+    internal static void EnsureCanOpen(bool sandbox, bool alreadyHosting)
+    {
+        if (sandbox) throw new InvalidOperationException("В тестовой копии доступ RustDesk отключён: используется общий процесс установленного RustDesk.");
+        if (alreadyHosting) throw new InvalidOperationException("Уже открыт другой доступ. Закройте его в соответствующем тикете перед открытием нового.");
     }
 
     private void Save(Ticket ticket)

@@ -483,6 +483,8 @@ ApplyScopeHint();
 
         try
         {
+            if (FirmwareSandboxGuard.Active)
+                throw new InvalidOperationException("В тестовой копии подключение RustDesk отключено: используется общий установленный RustDesk.");
             var exe = RustDeskService.ResolveExe(null);
             if (exe is null)
             {
@@ -490,11 +492,20 @@ ApplyScopeHint();
                 return;
             }
 
-            _services.Cfg.ApplyRustDeskConfigToThisMachine();
+            if (!RustDeskService.ConfigMatches(_services.Cfg.RustDeskRendezvousServer(),
+                    _services.Cfg.RustDeskRelayServer(), _services.Cfg.RustDeskKey()))
+            {
+                AppMessageBox.Show("Настройки установленного RustDesk не совпадают с настройками Finder. Согласуйте их перед подключением; текущие настройки не изменены.", "RustDesk", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
             Process.Start(new ProcessStartInfo(exe, TicketRemoteAccess.BuildConnectArguments(row.Ticket))
             {
                 UseShellExecute = true
             });
+        }
+        catch (InvalidOperationException ex)
+        {
+            AppMessageBox.Show(ex.Message, "RustDesk", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         catch
         {

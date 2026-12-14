@@ -38,6 +38,28 @@ public sealed class RustDeskConfigTests : IDisposable
     }
 
     [Fact]
+    public void MatchingClientConfig_IsReadOnlyAndRejectsMissingDifferentOrAmbiguousValues()
+    {
+        Assert.False(RustDeskService.ConfigMatches(Rendezvous, Relay, Key));
+        RustDeskService.ApplyConfig(Rendezvous, Relay, Key);
+        var original = File.ReadAllText(LocalConfigPath);
+        Assert.True(RustDeskService.ConfigMatches(Rendezvous, Relay, Key));
+        Assert.False(RustDeskService.ConfigMatches(Rendezvous, Relay, "different-key"));
+        Assert.Equal(original, File.ReadAllText(LocalConfigPath));
+        File.AppendAllText(LocalConfigPath, "key = 'another-key'\n");
+        Assert.False(RustDeskService.ConfigMatches(Rendezvous, Relay, Key));
+    }
+
+    [Fact]
+    public void OpeningGrant_RejectsSandboxAndExistingGrantBeforeTouchingRustDesk()
+    {
+        Assert.Throws<InvalidOperationException>(() => TicketRemoteAccessController.EnsureCanOpen(true, false));
+        Assert.Throws<InvalidOperationException>(() => TicketRemoteAccessController.EnsureCanOpen(false, true));
+        TicketRemoteAccessController.EnsureCanOpen(false, false);
+        Assert.False(File.Exists(LocalConfigPath));
+    }
+
+    [Fact]
     public void Settings_RoundTripThroughSharedConfig_KeepKeyEncrypted()
     {
         using var machines = new TwoMachines();
