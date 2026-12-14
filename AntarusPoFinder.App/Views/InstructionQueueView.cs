@@ -42,7 +42,7 @@ public sealed class InstructionQueueView : UserControl
         var root = new DockPanel { Margin = new Thickness(20) };
         var top = new StackPanel();
         top.Children.Add(new TextBlock { Text = "Инструкции", FontSize = 23, FontWeight = FontWeights.SemiBold });
-        top.Children.Add(new TextBlock { Text = "Выберите обычную прошивку или ОПЦ в списке и нажмите «Создать инструкцию». Снимите «Только очередь», чтобы увидеть версии с готовыми или пропущенными инструкциями.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
+        top.Children.Add(new TextBlock { Text = "Выберите обычную прошивку или ОПЦ и нажмите «Создать инструкцию». Без выбора откроется черновик без привязки. Снимите «Только очередь», чтобы увидеть готовые и пропущенные инструкции.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
         var createRow = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
         createRow.Children.Add(_kindFilter);
         var create = new Button { Name = "CreateInstructionButton", Content = "Создать инструкцию", Padding = new Thickness(12, 6, 12, 6),
@@ -68,10 +68,12 @@ public sealed class InstructionQueueView : UserControl
         refresh.Click += async (_, _) => await RefreshAsync();
         edit.Click += (_, _) => EditSelected();
         create.Click += async (_, _) => {
-            if (_grid.SelectedItem is not Row row)
+            if (_grid.SelectedItem is not Row row || row.Version.Id is null)
             {
-                MessageBox.Show(Window.GetWindow(this), "Сначала выберите в списке обычную прошивку или ОПЦ. Если нужной версии нет, выберите «Все прошивки» и снимите «Только очередь».",
-                    "Создать инструкцию", MessageBoxButton.OK, MessageBoxImage.Information);
+                var version = (_grid.SelectedItem as Row)?.Version;
+                var draft = CreateLocalDraft(version);
+                draft.Owner = Window.GetWindow(this);
+                draft.ShowDialog();
                 return;
             }
             Func<InstructionDraft, string>? attach = Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX") == "1" && row.Version.Id is { } id
@@ -104,7 +106,7 @@ public sealed class InstructionQueueView : UserControl
     {
         IEnumerable<Row> visible = _rows;
         if (_pendingOnly.IsChecked == true)
-            visible = visible.Where(r => r.State == "Нужно написать" || r.State == "Диск недоступен");
+            visible = visible.Where(r => r.State == "Нужно написать" || r.State == "Диск недоступен" || r.State == InstructionUnverifiedSource.State);
         if (_kindFilter.SelectedIndex == 1) visible = visible.Where(r => !r.Version.IsOpc);
         if (_kindFilter.SelectedIndex == 2) visible = visible.Where(r => r.Version.IsOpc);
         _grid.ItemsSource = visible.ToList();
@@ -133,17 +135,32 @@ public sealed class InstructionQueueView : UserControl
                     return new Row(v, InstructionQueue.State(true, doc.HasAny, skipped[v]));
                 }).ToList();
             });
+            if (Services.FirmwareSandboxGuard.Active)
+            {
+                var path = Path.Combine(ConfigService.AppData, "sandbox-unverified.json");
+                if (File.Exists(path))
+                    AddUnverifiedRows(await File.ReadAllTextAsync(path));
+            }
             Filter();
             _status.Text = $"Всего: {_rows.Count}; в очереди: {_rows.Count(r => r.State == "Нужно написать")}; пропущено: {_rows.Count(r => r.State == "Пропущено")}." +
+                (_rows.Any(r => r.State == InstructionUnverifiedSource.State) ? $" Неподтверждённых: {_rows.Count(r => r.State == InstructionUnverifiedSource.State)} — только локальный черновик." : "") +
                 (_rows.Any(r => r.State == "Диск недоступен") ? " Диск недоступен: наличие инструкций не определено." : "");
         }
         catch (Exception ex) { _status.Text = "Не удалось проверить инструкции: " + ex.Message; }
         finally { _busy = false; }
     }
 
+    internal void AddUnverifiedRows(string json)
+    {
+        _rows.AddRange(InstructionUnverifiedSource.Parse(json)
+            .Select(v => new Row(v, InstructionUnverifiedSource.State)));
+        Filter();
+    }
+
     private async Task ToggleSkipAsync()
     {
         if (_grid.SelectedItem is not Row row) return;
+        if (row.Version.Id is null) { _status.Text = "Статус версии не подтверждён: пропуск пока нельзя сохранить."; return; }
         var key = InstructionQueue.SkipKey(row.Version);
         if (key is null) { _status.Text = "У версии нет переносимого идентификатора; пропуск не сохранён."; return; }
         var next = _services.Cfg.Get(key) != "true";
@@ -154,7 +171,8 @@ public sealed class InstructionQueueView : UserControl
 
     private void EditSelected()
     {
-        if (_grid.SelectedItem is not Row row || row.Version.Id is not { } id) return;
+        if (_grid.SelectedItem is not Row row) { _status.Text = "Выберите версию в списке."; return; }
+        if (row.Version.Id is not { } id) { _status.Text = "Статус версии не подтверждён: доступен только локальный черновик."; return; }
         var dialog = new EditFirmwareDialog(_services, row.Version, $"{row.Equipment} {row.Number}", _host)
             { Owner = Window.GetWindow(this) };
         if (dialog.ShowDialog() != true) return;
@@ -165,6 +183,7 @@ public sealed class InstructionQueueView : UserControl
     private async void ShowHistory()
     {
         if (_grid.SelectedItem is not Row row) return;
+        if (row.Version.Id is null) { _status.Text = "Статус версии не подтверждён: история ссылок недоступна."; return; }
         var syncError = await Services.InstructionHistorySync.SyncAsync(_services, _services.Cfg.SharedDataSource().RootPath);
         var history = _services.Db.GetInstructionSnapshots(row.Version.SyncId ?? "");
         var bindings = _services.Db.GetInstructionBindings(row.Version.SyncId ?? "");
@@ -249,5 +268,12 @@ public sealed class InstructionQueueView : UserControl
         };
         close.Click += (_, _) => window.Close();
         window.ShowDialog();
+    }
+
+    internal static InstructionDraftWindow CreateLocalDraft(FwVersionRecord? version)
+    {
+        var equipment = version is null ? "Без привязки к прошивке" : $"{version.GroupName} / {version.SubtypeName} / {version.CtrlName}";
+        var number = version is null ? "Версия не выбрана" : $"{version.VersionRaw} — статус не подтверждён";
+        return new InstructionDraftWindow(equipment, number, localOnly: true);
     }
 }

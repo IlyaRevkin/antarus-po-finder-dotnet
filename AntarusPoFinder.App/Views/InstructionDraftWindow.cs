@@ -23,11 +23,15 @@ public sealed class InstructionDraftWindow : Window
     private bool _dirty;
     private readonly Func<InstructionDraft, string>? _attach;
     private readonly Func<string, string, Task<S3Client.Result>>? _publish;
+    private readonly bool _localOnly;
     private string? _attachedPath;
 
     public InstructionDraftWindow(string equipment, string version, Func<InstructionDraft, string>? attach = null,
-        Func<string, string, Task<S3Client.Result>>? publish = null)
+        Func<string, string, Task<S3Client.Result>>? publish = null, bool localOnly = false)
     {
+        if (localOnly && (attach is not null || publish is not null))
+            throw new ArgumentException("Локальный черновик нельзя привязать или опубликовать.");
+        _localOnly = localOnly;
         _attach = attach;
         _publish = publish;
         _draft = InstructionDraft.Create(equipment, version);
@@ -35,7 +39,9 @@ public sealed class InstructionDraftWindow : Window
         Width = 900; Height = 650; MinWidth = 600; MinHeight = 430;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var root = new DockPanel { Margin = new Thickness(14) };
-        var note = new TextBlock { Text = "Черновик: блоки и сигналы сохраняются в JSON и выгружаются в DOCX или Markdown. Автоматический PDF и фирменный шаблон пока не подключены; готовый PDF можно опубликовать в тесте.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) };
+        var note = new TextBlock { Text = localOnly
+            ? "Локальный черновик без подтверждённой привязки: сохранение и экспорт только в папку черновиков этого профиля. Публикация и изменение файлов прошивки недоступны."
+            : "Черновик: блоки и сигналы сохраняются в JSON и выгружаются в DOCX или Markdown. Автоматический PDF и фирменный шаблон пока не подключены; готовый PDF можно опубликовать в тесте.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) };
         DockPanel.SetDock(note, Dock.Top); root.Children.Add(note);
         var tools = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
         AddButton(tools, "Добавить блок", () => { Commit(); _draft.Blocks.Add(new InstructionDraft.Block { Title = "Новый блок" }); _dirty = true; Rebind(_draft.Blocks.Count - 1); });
@@ -107,24 +113,68 @@ public sealed class InstructionDraftWindow : Window
     }
     private void Save()
     {
-        Commit(); var dialog = new SaveFileDialog { Filter = "Черновик инструкции (*.json)|*.json", FileName = "Черновик-инструкции.json" };
+        Commit(); var dialog = OutputDialog("Черновик инструкции (*.json)|*.json", "Черновик-инструкции.json");
         if (dialog.ShowDialog(this) != true) return;
+        if (!AllowOutput(dialog.FileName)) return;
         try { File.WriteAllText(dialog.FileName, _draft.Save()); _dirty = false; }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Не удалось сохранить черновик"); }
     }
     private void Export()
     {
-        Commit(); var dialog = new SaveFileDialog { Filter = "Текст Markdown (*.md)|*.md", FileName = "Черновик-инструкции.md" };
+        Commit(); var dialog = OutputDialog("Текст Markdown (*.md)|*.md", "Черновик-инструкции.md");
         if (dialog.ShowDialog(this) != true) return;
+        if (!AllowOutput(dialog.FileName)) return;
         try { File.WriteAllText(dialog.FileName, _draft.Markdown()); }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Не удалось выгрузить черновик"); }
     }
     private void ExportDocx()
     {
-        Commit(); var dialog = new SaveFileDialog { Filter = "Документ Word (*.docx)|*.docx", FileName = "Черновик-инструкции.docx" };
+        Commit(); var dialog = OutputDialog("Документ Word (*.docx)|*.docx", "Черновик-инструкции.docx");
         if (dialog.ShowDialog(this) != true) return;
+        if (!AllowOutput(dialog.FileName)) return;
         try { using var output = File.Create(dialog.FileName); InstructionDraftDocx.Write(output, _draft); }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Не удалось выгрузить DOCX"); }
+    }
+
+    private static string LocalDraftFolder => Path.Combine(ConfigService.AppData, "instruction-drafts");
+
+    private SaveFileDialog OutputDialog(string filter, string fileName)
+    {
+        var dialog = new SaveFileDialog { Filter = filter, FileName = fileName };
+        if (_localOnly)
+        {
+            try { Directory.CreateDirectory(LocalDraftFolder); dialog.InitialDirectory = LocalDraftFolder; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return dialog;
+    }
+
+    private bool AllowOutput(string path)
+    {
+        if (!_localOnly || IsLocalDraftTarget(path, LocalDraftFolder)) return true;
+        MessageBox.Show(this, "Для неподтверждённой версии сохраните черновик в папку этого профиля:\n" + LocalDraftFolder,
+            "Локальный черновик", MessageBoxButton.OK, MessageBoxImage.Warning);
+        return false;
+    }
+
+    internal static bool IsLocalDraftTarget(string path, string folder)
+    {
+        try
+        {
+            var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+            var target = Path.GetFullPath(path);
+            if (!target.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return false;
+            var current = root;
+            if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) return false;
+            foreach (var part in Path.GetRelativePath(root, target).Split(Path.DirectorySeparatorChar))
+            {
+                current = Path.Combine(current, part);
+                if ((File.Exists(current) || Directory.Exists(current)) &&
+                    (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) return false;
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return false; }
     }
     private void AttachInSandbox()
     {
