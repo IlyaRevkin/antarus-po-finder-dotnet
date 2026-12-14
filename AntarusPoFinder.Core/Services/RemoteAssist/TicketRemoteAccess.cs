@@ -34,15 +34,29 @@ public static class TicketRemoteAccess
         string.Equals(ticket.CreatedBy, user, StringComparison.OrdinalIgnoreCase) &&
         string.Equals(ticket.MachineName, machine, StringComparison.OrdinalIgnoreCase);
 
+    public static bool CanIssueManualRequest(Ticket? ticket, string role, string user, string machine) =>
+        ticket is { Type: TicketType.FwBug, Status: not TicketStatus.Closed } &&
+        (role == TicketVisibility.Naladchik || AppSessions.IsAdmin(role)) &&
+        string.Equals(ticket.CreatedBy, user, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(ticket.MachineName, machine, StringComparison.OrdinalIgnoreCase);
+
+    public static bool HasManualRequest(Ticket? ticket) => ticket is not null &&
+        (Guid.TryParseExact(ticket.ManualRequestId, "N", out _) ||
+         (string.IsNullOrEmpty(ticket.ManualRequestId) && string.IsNullOrWhiteSpace(ticket.RemoteAccessUpdatedAt) &&
+          ticket.Text?.StartsWith(ManualRequestMarker, StringComparison.Ordinal) == true));
+
     /// <summary>Только явно запрошенная наладчиком свежая помощь; одного сохранённого ID
     /// недостаточно для инициативного подключения. Настройки RustDesk не меняются.</summary>
     public static bool CanRequestManualApproval(Ticket? ticket, DateTimeOffset? now = null)
     {
         if (ticket is not { Type: TicketType.FwBug, Status: not TicketStatus.Closed } ||
-            (ticket.CreatedByRole != TicketVisibility.Naladchik && !AppSessions.IsAdmin(ticket.CreatedByRole)) ||
-            ticket.Text?.StartsWith(ManualRequestMarker, StringComparison.Ordinal) != true ||
-            !string.IsNullOrWhiteSpace(ticket.RemoteAccessUpdatedAt) ||
             string.IsNullOrWhiteSpace(ticket.RustDeskId) || !ticket.RustDeskId.All(char.IsAsciiDigit) ||
+            !HasManualRequest(ticket)) return false;
+        if (!string.IsNullOrEmpty(ticket.ManualRequestId))
+            return string.IsNullOrEmpty(ticket.RemoteAccessPassword) &&
+                DateTimeOffset.TryParse(ticket.RemoteAccessExpiresAt, out var expires) &&
+                expires > (now ?? DateTimeOffset.UtcNow) && expires <= (now ?? DateTimeOffset.UtcNow) + Lifetime;
+        if ((ticket.CreatedByRole != TicketVisibility.Naladchik && !AppSessions.IsAdmin(ticket.CreatedByRole)) ||
             !DateTime.TryParse(ticket.CreatedAt, null, System.Globalization.DateTimeStyles.RoundtripKind, out var created)) return false;
         var when = new DateTimeOffset(created.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(created, DateTimeKind.Local) : created);
         var age = (now ?? DateTimeOffset.UtcNow) - when;
@@ -65,7 +79,7 @@ public static class TicketRemoteAccess
         if (sandbox) return "Тестовая копия не синхронизирует тикеты и не управляет RustDesk. Откройте настоящий тикет в обычном Finder.";
         if (hosting) return IsOpen(ticket, now) ? "Доступ открыт до " + DateTimeOffset.Parse(ticket.RemoteAccessExpiresAt).ToLocalTime().ToString("HH:mm") : "Сеанс подключения: одноразовый пароль использован.";
         if (ticket.Status == TicketStatus.Closed) return "Тикет закрыт, удалённое подключение недоступно.";
-        if (!string.IsNullOrWhiteSpace(ticket.RemoteAccessUpdatedAt) && !IsOpen(ticket, now)) return "Удалённый доступ или запрос закрыт либо истёк.";
+        if (!string.IsNullOrWhiteSpace(ticket.RemoteAccessUpdatedAt) && !IsOpen(ticket, now) && !CanRequestManualApproval(ticket, now)) return "Удалённый доступ или запрос закрыт либо истёк.";
         if (role != TicketVisibility.Programmer && !AppSessions.IsAdmin(role))
         {
             if (CanRequestManualApproval(ticket, now)) return "Запрос помощи отправлен. Подтвердите подключение в RustDesk на этом компьютере.";

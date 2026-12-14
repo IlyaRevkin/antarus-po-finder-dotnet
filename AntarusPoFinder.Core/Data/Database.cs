@@ -1083,6 +1083,7 @@ public partial class Database : IDisposable
             ("remote_access_password", "TEXT NOT NULL DEFAULT ''"),
             ("remote_access_expires_at", "TEXT NOT NULL DEFAULT ''"),
             ("remote_access_updated_at", "TEXT NOT NULL DEFAULT ''"),
+            ("manual_request_id", "TEXT NOT NULL DEFAULT ''"),
             ("rustdesk_id", "TEXT NOT NULL DEFAULT ''"),
             ("machine_name", "TEXT NOT NULL DEFAULT ''"));
 

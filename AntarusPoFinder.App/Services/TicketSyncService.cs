@@ -21,7 +21,7 @@ public record TicketEvent(
     // чтобы события, лежащие на диске с прошлой версии, разбирались по-прежнему, а не терялись целиком.
     string? Severity = null, string? FwSyncId = null, string? FwLabel = null, string? RustDeskId = null,
     string? MachineName = null, string? RemoteAccessPassword = null,
-    string? RemoteAccessExpiresAt = null, string? RemoteAccessUpdatedAt = null)
+    string? RemoteAccessExpiresAt = null, string? RemoteAccessUpdatedAt = null, string? ManualRequestId = null)
 {
     public override string ToString() => $"TicketEvent {{ TicketId = {TicketId}, EventType = {EventType}, RemoteAccessPassword = <скрыт> }}";
 }
@@ -52,7 +52,7 @@ public static class TicketSyncService
     {
         var ev = new TicketEvent(Guid.NewGuid().ToString(), t.Id, "create", t.Type, t.Text, t.Status, t.CreatedBy, t.CreatedByRole, t.CreatedAt,
             t.Severity, t.FwSyncId, t.FwLabel, t.RustDeskId, t.MachineName, TicketRemoteAccess.ValidCiphertext(t.RemoteAccessPassword),
-            t.RemoteAccessExpiresAt, t.RemoteAccessUpdatedAt);
+            t.RemoteAccessExpiresAt, t.RemoteAccessUpdatedAt, t.ManualRequestId);
         return (FileNameFor(ev), JsonSerializer.Serialize(ev));
     }
 
@@ -61,7 +61,7 @@ public static class TicketSyncService
         var ev = new TicketEvent(Guid.NewGuid().ToString(), t.Id, "remote-access", null, null,
             t.Status, t.CreatedBy, t.CreatedByRole, t.RemoteAccessUpdatedAt,
             RustDeskId: t.RustDeskId, RemoteAccessPassword: TicketRemoteAccess.ValidCiphertext(t.RemoteAccessPassword),
-            RemoteAccessExpiresAt: t.RemoteAccessExpiresAt, RemoteAccessUpdatedAt: t.RemoteAccessUpdatedAt);
+            RemoteAccessExpiresAt: t.RemoteAccessExpiresAt, RemoteAccessUpdatedAt: t.RemoteAccessUpdatedAt, ManualRequestId: t.ManualRequestId);
         return (FileNameFor(ev), JsonSerializer.Serialize(ev));
     }
 
@@ -258,6 +258,7 @@ public static class TicketSyncService
                 RemoteAccessPassword = TicketRemoteAccess.ValidCiphertext(ev.RemoteAccessPassword),
                 RemoteAccessExpiresAt = ev.RemoteAccessExpiresAt ?? "",
                 RemoteAccessUpdatedAt = ev.RemoteAccessUpdatedAt ?? "",
+                ManualRequestId = ev.ManualRequestId ?? "",
             });
             services.Db.MarkTicketSyncFileApplied(name);
             knownTicketIds.Add(ev.TicketId);
@@ -276,7 +277,7 @@ public static class TicketSyncService
         {
             if (!knownTicketIds.Contains(ev.TicketId)) continue;
             services.Db.ApplyTicketRemoteAccess(ev.TicketId, ev.RustDeskId ?? "", ev.RemoteAccessPassword ?? "",
-                ev.RemoteAccessExpiresAt ?? "", ev.RemoteAccessUpdatedAt ?? ev.At);
+                ev.RemoteAccessExpiresAt ?? "", ev.RemoteAccessUpdatedAt ?? ev.At, ev.ManualRequestId ?? "");
             services.Db.MarkTicketSyncFileApplied(name);
             applied++;
         }

@@ -25,8 +25,9 @@ public partial class TicketsView : UserControl
         public bool CanConnectRemote => !FirmwareSandboxGuard.Active && (Services.Cfg.CurrentRole() == TicketVisibility.Programmer ||
             AppSessions.IsAdmin(Services.Cfg.CurrentRole())) && TicketBoard.CanConnectRemote(Ticket);
         public bool CanRequestRemote => !FirmwareSandboxGuard.Active && TicketRemoteAccess.ProgrammerCanRequest(Ticket, Services.Cfg.CurrentRole());
-        public bool CanGrantRemote => !FirmwareSandboxGuard.Active && TicketRemoteAccess.CanGrant(Ticket, Services.Cfg.CurrentRole(),
-            Services.CurrentUserName, Environment.MachineName) && !Services.RemoteAccess.IsBusy && !Services.RemoteAccess.IsHosting(Ticket.Id);
+        public bool CanGrantRemote => !FirmwareSandboxGuard.Active && TicketRemoteAccess.CanIssueManualRequest(Ticket, Services.Cfg.CurrentRole(),
+            Services.CurrentUserName, Environment.MachineName) && !Services.RemoteAccess.IsBusy && !Services.RemoteAccess.IsHostingAny &&
+            !TicketRemoteAccess.CanRequestManualApproval(Ticket);
         public bool CanRevokeRemote => !FirmwareSandboxGuard.Active && (Services.RemoteAccess.IsHosting(Ticket.Id) ||
             TicketRemoteAccess.CanRevokeManualRequest(Ticket, Services.Cfg.CurrentRole(), Services.CurrentUserName, Environment.MachineName));
         public string RevokeRemoteLabel => Services.RemoteAccess.IsHosting(Ticket.Id) ? "Закрыть доступ" : "Отозвать запрос";
@@ -455,8 +456,11 @@ ApplyScopeHint();
         button.IsEnabled = false;
         try
         {
-            await _services.RemoteAccess.OpenAsync(row.Ticket);
-            _host.ShowStatus("Доступ программисту открыт на 30 минут", category: NotificationCategory.General);
+            var lan = _services.RemoteAccess.IssueManualRequest(row.Ticket);
+            var cloud = await TicketRemoteSync.PushAsync();
+            var delivered = TicketRemoteSync.DeliveryConfirmed(lan, TicketRemoteSync.CloudMayBeInUse(_services.Cfg.S3()), cloud);
+            _host.ShowStatus(delivered ? "Запрос открыт на 30 минут. Подтвердите подключение в RustDesk." :
+                "Запрос сохранён на этом ПК и ожидает синхронизации.", category: NotificationCategory.General);
             RemoteAccessChanged();
         }
         catch (Exception ex) { AppMessageBox.Show(ex.Message, "Удалённый доступ", MessageBoxButton.OK, MessageBoxImage.Warning); }
@@ -475,7 +479,7 @@ ApplyScopeHint();
             {
                 var delivered = _services.RemoteAccess.RevokeManualRequest(row.Ticket);
                 var cloud = await TicketRemoteSync.PushAsync();
-                _host.ShowStatus(delivered && cloud ? "Запрос отозван. Уже пришедший запрос отклоните в RustDesk." :
+                _host.ShowStatus(TicketRemoteSync.DeliveryConfirmed(delivered, TicketRemoteSync.CloudMayBeInUse(_services.Cfg.S3()), cloud) ? "Запрос отозван. Уже пришедший запрос отклоните в RustDesk." :
                     "Отзыв сохранён на этом ПК и ожидает синхронизации. Отклоняйте запросы в RustDesk до её завершения.", category: NotificationCategory.General);
             }
             if (hosting) _host.ShowStatus("Доступ программисту закрыт", category: NotificationCategory.General);

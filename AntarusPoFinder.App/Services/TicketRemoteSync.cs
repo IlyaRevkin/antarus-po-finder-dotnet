@@ -24,6 +24,8 @@ public static class TicketRemoteSync
     // Включённый S3 — общий авторитетный канал; отсутствие домашнего Z: не блокирует его.
     internal static bool ChannelsConfirmed(bool lanConfigured, bool lanOk, bool cloudConfigured, bool cloudOk) =>
         cloudConfigured ? cloudOk : lanConfigured && lanOk;
+    internal static bool DeliveryConfirmed(bool lanOk, bool cloudConfigured, bool cloudOk) =>
+        cloudConfigured ? cloudOk : lanOk;
     internal static bool CloudMayBeInUse(S3Settings s) => s.Enabled ||
         !string.IsNullOrWhiteSpace(s.AccessKey) || !string.IsNullOrWhiteSpace(s.SecretKey);
     /// <summary>Отправка отзыва после явного действия пользователя; при неудаче событие

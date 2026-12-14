@@ -64,6 +64,7 @@ public partial class TicketDetailDialog : Window
                     _ticket.RemoteAccessPassword = fresh.RemoteAccessPassword;
                     _ticket.RemoteAccessExpiresAt = fresh.RemoteAccessExpiresAt;
                     _ticket.RemoteAccessUpdatedAt = fresh.RemoteAccessUpdatedAt;
+                    _ticket.ManualRequestId = fresh.ManualRequestId;
                     RefreshRemote();
                 }
                 catch { /* синхронизация может временно обновлять базу; повторим */ }

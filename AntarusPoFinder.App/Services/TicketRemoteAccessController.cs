@@ -122,10 +122,34 @@ public sealed class TicketRemoteAccessController(AppServices services)
             at = previous.AddMilliseconds(1);
         ticket.RemoteAccessUpdatedAt = at.ToString("yyyy-MM-ddTHH:mm:ss.fff");
         services.Db.ApplyTicketRemoteAccess(ticket.Id, ticket.RustDeskId, ticket.RemoteAccessPassword,
-            ticket.RemoteAccessExpiresAt, ticket.RemoteAccessUpdatedAt);
+            ticket.RemoteAccessExpiresAt, ticket.RemoteAccessUpdatedAt, ticket.ManualRequestId);
         var ev = TicketSyncService.BuildRemoteAccessEvent(ticket);
         services.Db.EnqueueTicketOutbox(ev.Filename, ev.Payload);
         Changed?.Invoke();
+    }
+
+    /// <summary>Отдельное разрешение на ручной запрос по существующему тикету; пароли и настройки RustDesk не меняются.</summary>
+    public bool IssueManualRequest(Ticket ticket)
+    {
+        if (FirmwareSandboxGuard.Active) throw new InvalidOperationException("Выдача доступна только в обычном профиле.");
+        var current = services.Db.GetTickets().FirstOrDefault(t => t.Id == ticket.Id)
+            ?? throw new InvalidOperationException("Тикет не найден.");
+        if (!TicketRemoteAccess.CanIssueManualRequest(current, services.Cfg.CurrentRole(), services.CurrentUserName, Environment.MachineName))
+            throw new InvalidOperationException("Выдать запрос может только автор открытого тикета на своём компьютере.");
+        if (IsHostingAny) throw new InvalidOperationException("Сначала закройте действующий автоматический доступ.");
+        var rustDeskId = RustDeskService.ReadLocalId() ?? current.RustDeskId;
+        if (string.IsNullOrWhiteSpace(rustDeskId) || rustDeskId.Length < 6 || !rustDeskId.All(char.IsAsciiDigit))
+            throw new InvalidOperationException("Не удалось определить ID RustDesk на этом компьютере.");
+        current.RustDeskId = rustDeskId;
+        current.RemoteAccessPassword = "";
+        current.RemoteAccessExpiresAt = DateTimeOffset.UtcNow.Add(TicketRemoteAccess.Lifetime).ToString("O");
+        current.ManualRequestId = Guid.NewGuid().ToString("N");
+        Save(current);
+        var root = services.Cfg.RootPath();
+        if (!string.IsNullOrEmpty(root) && Directory.Exists(root))
+            try { var sent = TicketSyncService.FlushOutbox(services, root, out var failed); return sent > 0 && failed == 0; }
+            catch { }
+        return false;
     }
 
     public bool RevokeManualRequest(Ticket ticket)
@@ -137,6 +161,7 @@ public sealed class TicketRemoteAccessController(AppServices services)
             throw new InvalidOperationException("Запрос уже отозван, истёк или принадлежит другому пользователю.");
         current.RemoteAccessPassword = "";
         current.RemoteAccessExpiresAt = "";
+        current.ManualRequestId = "";
         Save(current);
         var root = services.Cfg.RootPath();
         if (!string.IsNullOrEmpty(root) && Directory.Exists(root))

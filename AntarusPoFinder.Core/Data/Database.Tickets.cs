@@ -14,6 +14,14 @@ public partial class Database
         ExecuteNonQuery("INSERT OR IGNORE INTO ticket_remote_revocations(object_key) VALUES(@key)", cmd => cmd.Parameters.AddWithValue("@key", key));
     }
 
+    private void RememberManualRevocation(string id)
+    {
+        var old = GetTickets().FirstOrDefault(t => t.Id == id);
+        if (old is null || !TicketRemoteAccess.HasManualRequest(old)) return;
+        var key = Services.TicketStorageSync.RevocationKeyFor(old);
+        ExecuteNonQuery("INSERT OR IGNORE INTO ticket_remote_revocations(object_key) VALUES(@key)", cmd => cmd.Parameters.AddWithValue("@key", key));
+    }
+
     public List<string> GetRemoteRevocationKeys()
     {
         var result = new List<string>();
@@ -50,13 +58,14 @@ public partial class Database
         }
         ExecuteNonQuery("""
             INSERT INTO tickets(id, ticket_type, text, status, created_by, created_by_role, created_at, updated_at,
-                                severity, fw_sync_id, fw_label, rustdesk_id, machine_name, remote_access_password, remote_access_expires_at, remote_access_updated_at)
-            VALUES(@id, @type, @text, @status, @by, @role, @created, @updated, @sev, @fwsync, @fwlabel, @rustdesk, @machine, @rp, @re, @ra)
+                                severity, fw_sync_id, fw_label, rustdesk_id, machine_name, remote_access_password, remote_access_expires_at, remote_access_updated_at, manual_request_id)
+            VALUES(@id, @type, @text, @status, @by, @role, @created, @updated, @sev, @fwsync, @fwlabel, @rustdesk, @machine, @rp, @re, @ra, @mr)
             """, cmd =>
         {
             cmd.Parameters.AddWithValue("@rp", t.Status == TicketStatus.Closed ? "" : TicketRemoteAccess.ValidCiphertext(t.RemoteAccessPassword));
             cmd.Parameters.AddWithValue("@re", t.Status == TicketStatus.Closed ? "" : t.RemoteAccessExpiresAt);
             cmd.Parameters.AddWithValue("@ra", t.RemoteAccessUpdatedAt);
+            cmd.Parameters.AddWithValue("@mr", t.Status == TicketStatus.Closed ? "" : t.ManualRequestId ?? "");
             cmd.Parameters.AddWithValue("@sev", FwBugSeverity.Normalize(t.Severity));
             cmd.Parameters.AddWithValue("@fwsync", t.FwSyncId ?? "");
             cmd.Parameters.AddWithValue("@fwlabel", t.FwLabel ?? "");
@@ -85,12 +94,13 @@ public partial class Database
         if (current is null) return false;
         if (string.CompareOrdinal(updatedAt, current) <= 0) return true; // known but stale — already applied, don't retry forever
 
-        if (status == TicketStatus.Closed) RememberGrantRevocation(ticketId);
+        if (status == TicketStatus.Closed) { RememberGrantRevocation(ticketId); RememberManualRevocation(ticketId); }
 
         ExecuteNonQuery("""
             UPDATE tickets SET status=@s, updated_at=@u,
                 remote_access_password=CASE WHEN @s='closed' THEN '' ELSE remote_access_password END,
                 remote_access_expires_at=CASE WHEN @s='closed' THEN '' ELSE remote_access_expires_at END,
+                manual_request_id=CASE WHEN @s='closed' THEN '' ELSE manual_request_id END,
                 remote_access_updated_at=CASE WHEN @s='closed' THEN MAX(remote_access_updated_at,@u) ELSE remote_access_updated_at END WHERE id=@id
             """, cmd =>
         {
@@ -104,7 +114,7 @@ public partial class Database
     public List<Ticket> GetTickets()
     {
         var result = new List<Ticket>();
-        using var r = ExecuteReader("SELECT id, ticket_type, text, status, created_by, created_by_role, created_at, updated_at, severity, fw_sync_id, fw_label, rustdesk_id, machine_name, remote_access_password, remote_access_expires_at, remote_access_updated_at FROM tickets ORDER BY created_at DESC");
+        using var r = ExecuteReader("SELECT id, ticket_type, text, status, created_by, created_by_role, created_at, updated_at, severity, fw_sync_id, fw_label, rustdesk_id, machine_name, remote_access_password, remote_access_expires_at, remote_access_updated_at, manual_request_id FROM tickets ORDER BY created_at DESC");
         while (r.Read())
             result.Add(new Ticket
             {
@@ -124,6 +134,7 @@ public partial class Database
                 RemoteAccessPassword = GetString(r, "remote_access_password"),
                 RemoteAccessExpiresAt = GetString(r, "remote_access_expires_at"),
                 RemoteAccessUpdatedAt = GetString(r, "remote_access_updated_at"),
+                ManualRequestId = GetString(r, "manual_request_id"),
             });
         return result;
     }
@@ -152,7 +163,7 @@ public partial class Database
         }
 
         var remoteChanged = ApplyTicketRemoteAccess(t.Id, t.RustDeskId, t.RemoteAccessPassword,
-            t.RemoteAccessExpiresAt, t.RemoteAccessUpdatedAt);
+            t.RemoteAccessExpiresAt, t.RemoteAccessUpdatedAt, t.ManualRequestId);
         var newer = string.CompareOrdinal(t.UpdatedAt, current) > 0;
         var rustDeskIdChanged = false;
         if (!string.IsNullOrEmpty(t.RustDeskId))
@@ -188,7 +199,7 @@ public partial class Database
 
         if (!newer) return remoteChanged || rustDeskIdChanged || machineNameChanged;
 
-        if (t.Status == TicketStatus.Closed) RememberGrantRevocation(t.Id);
+        if (t.Status == TicketStatus.Closed) { RememberGrantRevocation(t.Id); RememberManualRevocation(t.Id); }
 
         var status = ExecuteScalar("SELECT status FROM tickets WHERE id=@id",
             cmd => cmd.Parameters.AddWithValue("@id", t.Id)) as string ?? "";
@@ -196,6 +207,7 @@ public partial class Database
             UPDATE tickets SET status=@s, updated_at=@u,
                 remote_access_password=CASE WHEN @s='closed' THEN '' ELSE remote_access_password END,
                 remote_access_expires_at=CASE WHEN @s='closed' THEN '' ELSE remote_access_expires_at END,
+                manual_request_id=CASE WHEN @s='closed' THEN '' ELSE manual_request_id END,
                 remote_access_updated_at=CASE WHEN @s='closed' THEN MAX(remote_access_updated_at,@u) ELSE remote_access_updated_at END WHERE id=@id
             """, cmd =>
         {
@@ -209,7 +221,7 @@ public partial class Database
     }
 
     /// <summary>Independent LWW revision. Empty password is a revocation tombstone.</summary>
-    public bool ApplyTicketRemoteAccess(string id, string rustDeskId, string password, string expiresAt, string at)
+    public bool ApplyTicketRemoteAccess(string id, string rustDeskId, string password, string expiresAt, string at, string manualRequestId = "")
     {
         if (string.IsNullOrEmpty(at)) return false;
         var current = ExecuteScalar("SELECT remote_access_updated_at FROM tickets WHERE id=@id",
@@ -218,11 +230,14 @@ public partial class Database
         var previousPassword = ExecuteScalar("SELECT remote_access_password FROM tickets WHERE id=@id", cmd => cmd.Parameters.AddWithValue("@id", id)) as string;
         if (!string.IsNullOrWhiteSpace(previousPassword) && previousPassword != TicketRemoteAccess.ValidCiphertext(password))
             RememberGrantRevocation(id);
+        var previousManual = ExecuteScalar("SELECT manual_request_id FROM tickets WHERE id=@id", cmd => cmd.Parameters.AddWithValue("@id", id)) as string;
+        if (previousManual != manualRequestId) RememberManualRevocation(id);
         ExecuteNonQuery("""
             UPDATE tickets SET
                 rustdesk_id=CASE WHEN @rd='' THEN rustdesk_id ELSE @rd END,
                 remote_access_password=CASE WHEN status='closed' THEN '' ELSE @p END,
                 remote_access_expires_at=CASE WHEN status='closed' THEN '' ELSE @e END,
+                manual_request_id=CASE WHEN status='closed' THEN '' ELSE @mr END,
                 remote_access_updated_at=@a,
                 updated_at=MAX(updated_at,@a) WHERE id=@id
             """, cmd =>
@@ -231,6 +246,7 @@ public partial class Database
             cmd.Parameters.AddWithValue("@rd", rustDeskId ?? "");
             cmd.Parameters.AddWithValue("@p", TicketRemoteAccess.ValidCiphertext(password));
             cmd.Parameters.AddWithValue("@e", expiresAt ?? "");
+            cmd.Parameters.AddWithValue("@mr", manualRequestId ?? "");
             cmd.Parameters.AddWithValue("@a", at);
         });
         return true;

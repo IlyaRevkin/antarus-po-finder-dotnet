@@ -70,7 +70,8 @@ public static class TicketStorageSync
     public const string RevocationContent = "revoked";
     public static string RevocationKeyFor(Ticket ticket)
     {
-        var value = System.Text.Encoding.UTF8.GetBytes(ticket.Id + "\n" + ticket.CreatedAt);
+        var generation = string.IsNullOrEmpty(ticket.ManualRequestId) ? ticket.CreatedAt : "manual-" + ticket.ManualRequestId;
+        var value = System.Text.Encoding.UTF8.GetBytes(ticket.Id + "\n" + generation);
         return RevocationFolder + "/" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(value)).ToLowerInvariant() + ".txt";
     }
     // Ciphertext contains a fresh random nonce; its hash identifies a grant without exposing it.
@@ -138,7 +139,7 @@ public static class TicketStorageSync
         List<CommentPayload>? Comments = null,
         string? Severity = null, string? FwSyncId = null, string? FwLabel = null, string? RustDeskId = null,
         string? MachineName = null, string? RemoteAccessPassword = null,
-        string? RemoteAccessExpiresAt = null, string? RemoteAccessUpdatedAt = null)
+        string? RemoteAccessExpiresAt = null, string? RemoteAccessUpdatedAt = null, string? ManualRequestId = null)
     {
         public override string ToString() => $"TicketPayload {{ Id = {Id}, RemoteAccessPassword = <скрыт> }}";
     }
@@ -173,7 +174,7 @@ public static class TicketStorageSync
             string.IsNullOrEmpty(t.RustDeskId) ? null : t.RustDeskId,
             string.IsNullOrEmpty(t.MachineName) ? null : t.MachineName,
             RemoteAssist.TicketRemoteAccess.ValidCiphertext(t.RemoteAccessPassword),
-            t.RemoteAccessExpiresAt, t.RemoteAccessUpdatedAt),
+            t.RemoteAccessExpiresAt, t.RemoteAccessUpdatedAt, t.ManualRequestId),
         JsonOptions);
 
     /// <summary>Разбор объекта из хранилища. Терпимый: незнакомые поля игнорируются, отсутствующий
@@ -207,6 +208,7 @@ public static class TicketStorageSync
                 RemoteAccessPassword = RemoteAssist.TicketRemoteAccess.ValidCiphertext(p.RemoteAccessPassword),
                 RemoteAccessExpiresAt = p.RemoteAccessExpiresAt ?? "",
                 RemoteAccessUpdatedAt = p.RemoteAccessUpdatedAt ?? "",
+                ManualRequestId = p.ManualRequestId ?? "",
             };
         }
         catch (JsonException) { return null; }
@@ -296,6 +298,7 @@ public static class TicketStorageSync
         // Публикуем отзыв до чтения устаревшего снимка старого клиента.
         foreach (var t in db.GetTickets().Where(t =>
             t.Text.StartsWith(RemoteAssist.TicketRemoteAccess.ManualRequestMarker, StringComparison.Ordinal) &&
+            string.IsNullOrWhiteSpace(t.ManualRequestId) &&
             (t.Status == TicketStatus.Closed ||
              (!string.IsNullOrWhiteSpace(t.RemoteAccessUpdatedAt) && string.IsNullOrWhiteSpace(t.RemoteAccessPassword)))))
         {

@@ -122,7 +122,7 @@ public static class SandboxTicketBridge
         var state = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) };
         panel.Children.Add(state);
         var buttons = new WrapPanel(); panel.Children.Add(buttons);
-        var grant = new Button { Content = "Дать доступ через RustDesk", Margin = new Thickness(0, 0, 6, 4), Padding = new Thickness(10, 5, 10, 5) };
+        var grant = new Button { Content = "Разрешить запрос через RustDesk", Margin = new Thickness(0, 0, 6, 4), Padding = new Thickness(10, 5, 10, 5) };
         var revoke = new Button { Content = "Закрыть доступ", Margin = new Thickness(0, 0, 6, 4), Padding = new Thickness(10, 5, 10, 5) };
         var connect = new Button { Content = "Подключиться через RustDesk", Margin = new Thickness(0, 0, 6, 4), Padding = new Thickness(10, 5, 10, 5) };
         var request = new Button { Content = "Запросить подключение", Margin = new Thickness(0, 0, 6, 4), Padding = new Thickness(10, 5, 10, 5) };
@@ -135,8 +135,9 @@ public static class SandboxTicketBridge
             // Этот мост не меняет общий сервис RustDesk. Для доступа с подтверждением
             // достаточно помеченного запроса; открытие автоматического доступа остаётся
             // только в обычном Finder под контролем его владельца.
-            grant.IsEnabled = false;
-            grant.ToolTip = "В этом окне используется запрос с подтверждением в RustDesk; настройки сервиса не изменяются.";
+            grant.IsEnabled = TicketRemoteAccess.CanIssueManualRequest(ticket, role, services.CurrentUserName, Environment.MachineName) &&
+                !TicketRemoteAccess.CanRequestManualApproval(ticket) && !services.RemoteAccess.IsHostingAny;
+            grant.ToolTip = "Автор тикета разрешает запрос на 30 минут и подтверждает его в RustDesk.";
             var canRevokeManual = TicketRemoteAccess.CanRevokeManualRequest(ticket, role, services.CurrentUserName, Environment.MachineName);
             revoke.Content = hosting ? "Закрыть доступ" : "Отозвать запрос";
             revoke.IsEnabled = hosting || canRevokeManual;
@@ -144,7 +145,19 @@ public static class SandboxTicketBridge
             request.IsEnabled = TicketRemoteAccess.ProgrammerCanRequest(ticket, role);
         }
         services.RemoteAccess.Changed += Refresh;
-        grant.Click += async (_, _) => { try { await services.RemoteAccess.OpenAsync(ticket); } catch (Exception ex) { AppMessageBox.Show(ex.Message, "RustDesk", MessageBoxButton.OK, MessageBoxImage.Warning); } Refresh(); };
+        grant.Click += async (_, _) =>
+        {
+            try
+            {
+                var lan = services.RemoteAccess.IssueManualRequest(ticket);
+                var cloud = await TicketRemoteSync.PushAsync();
+                var sent = TicketRemoteSync.DeliveryConfirmed(lan, TicketRemoteSync.CloudMayBeInUse(services.Cfg.S3()), cloud);
+                AppMessageBox.Show(sent ? "Запрос открыт на 30 минут. Подтвердите подключение в RustDesk." :
+                    "Запрос сохранён на этом ПК и ожидает синхронизации.", "RustDesk", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex) { AppMessageBox.Show(ex.Message, "RustDesk", MessageBoxButton.OK, MessageBoxImage.Warning); }
+            Refresh();
+        };
         revoke.Click += async (_, _) =>
         {
             try
@@ -154,7 +167,7 @@ public static class SandboxTicketBridge
                 {
                     var sent = services.RemoteAccess.RevokeManualRequest(ticket);
                     var cloud = await TicketRemoteSync.PushAsync();
-                    AppMessageBox.Show(sent && cloud
+                    AppMessageBox.Show(TicketRemoteSync.DeliveryConfirmed(sent, TicketRemoteSync.CloudMayBeInUse(services.Cfg.S3()), cloud)
                         ? "Запрос отозван. Уже пришедший запрос отклоните в RustDesk; активную сессию завершите в RustDesk."
                         : "Отзыв сохранён на этом ПК и ожидает синхронизации. Отклоняйте запросы в RustDesk до её завершения.", "RustDesk", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
@@ -219,6 +232,5 @@ public static class SandboxTicketBridge
         window.Content = panel; Refresh(); window.Show();
     }
 
-    internal static bool IsManualRequest(Ticket? ticket) =>
-        ticket?.Text?.StartsWith(TicketRemoteAccess.ManualRequestMarker, StringComparison.Ordinal) == true;
+    internal static bool IsManualRequest(Ticket? ticket) => TicketRemoteAccess.HasManualRequest(ticket);
 }

@@ -25,6 +25,8 @@ public class Ticket
     public string RemoteAccessPassword { get; set; } = "";
     public string RemoteAccessExpiresAt { get; set; } = "";
     public string RemoteAccessUpdatedAt { get; set; } = "";
+    /// <summary>Случайный идентификатор отдельной выдачи ручного запроса без пароля.</summary>
+    public string ManualRequestId { get; set; } = "";
     public override string ToString() => $"Ticket {{ Id = {Id}, RemoteAccessPassword = <скрыт> }}";
     public string RustDeskId { get; set; } = "";
     public string MachineName { get; set; } = "";

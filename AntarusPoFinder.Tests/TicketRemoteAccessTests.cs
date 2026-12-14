@@ -11,6 +11,78 @@ namespace AntarusPoFinder.Tests;
 
 public class TicketRemoteAccessTests
 {
+    [Fact]
+    public void ManualReissueEventsArriveOutOfOrderWithoutRevivingEarlierRequest()
+    {
+        using var root = new TempRoot();
+        using var db = new Database(Path.Combine(root.Path, "receiver.sqlite"));
+        var services = new AppServices(db, new ConfigService(db), new HierarchyService(db));
+        var directory = TicketSyncService.TicketsDir(root.Path);
+        Directory.CreateDirectory(directory);
+        var t = new Ticket { Id = Guid.NewGuid().ToString(), Type = TicketType.FwBug, Status = TicketStatus.Open,
+            Text = "обычный тикет", RustDeskId = "123456789", CreatedBy = "owner", CreatedByRole = TicketVisibility.Naladchik,
+            MachineName = "WORKSTATION", CreatedAt = "2026-01-01T10:00:00.000", UpdatedAt = "2026-01-01T10:00:00.000" };
+        var create = TicketSyncService.BuildCreateEvent(t);
+        t.RemoteAccessUpdatedAt = "2090-01-01T10:01:00.000";
+        t.ManualRequestId = Guid.NewGuid().ToString("N");
+        t.RemoteAccessExpiresAt = DateTimeOffset.UtcNow.AddMinutes(25).ToString("O");
+        var oldId = t.ManualRequestId;
+        var first = TicketSyncService.BuildRemoteAccessEvent(t);
+        t.RemoteAccessUpdatedAt = "2090-01-01T10:02:00.000";
+        t.ManualRequestId = ""; t.RemoteAccessExpiresAt = "";
+        var revoke = TicketSyncService.BuildRemoteAccessEvent(t);
+        t.RemoteAccessUpdatedAt = "2090-01-01T10:03:00.000";
+        t.ManualRequestId = Guid.NewGuid().ToString("N");
+        t.RemoteAccessExpiresAt = DateTimeOffset.UtcNow.AddMinutes(25).ToString("O");
+        var secondId = t.ManualRequestId;
+        var second = TicketSyncService.BuildRemoteAccessEvent(t);
+        File.WriteAllText(Path.Combine(directory, "a-create.json"), create.Payload);
+        File.WriteAllText(Path.Combine(directory, "b-second.json"), second.Payload);
+        File.WriteAllText(Path.Combine(directory, "c-first.json"), first.Payload);
+        File.WriteAllText(Path.Combine(directory, "d-revoke.json"), revoke.Payload);
+        Assert.Equal(4, TicketSyncService.PullNewEvents(services, root.Path));
+        var received = Assert.Single(db.GetTickets());
+        Assert.NotEqual(oldId, received.ManualRequestId);
+        Assert.Equal(secondId, received.ManualRequestId);
+        Assert.True(TicketRemoteAccess.CanRequestManualApproval(received));
+    }
+    [Fact]
+    public void ExistingTicketCanIssueRevokeAndIssueAgainWithoutTouchingRustDesk()
+    {
+        using var root = new TempRoot();
+        using var db = new Database(Path.Combine(root.Path, "db.sqlite"));
+        var cfg = new ConfigService(db);
+        cfg.Set("current_role", TicketVisibility.Naladchik);
+        cfg.SetRootPath(root.Path);
+        var services = new AppServices(db, cfg, new HierarchyService(db));
+        var ticket = new Ticket { Id = Guid.NewGuid().ToString(), Type = TicketType.FwBug,
+            Status = TicketStatus.Open, Text = "обычный ранее созданный тикет", RustDeskId = "123456789",
+            CreatedBy = services.CurrentUserName, CreatedByRole = TicketVisibility.Naladchik,
+            MachineName = Environment.MachineName, CreatedAt = "2026-01-01T10:00:00.000", UpdatedAt = "2026-01-01T10:00:00.000" };
+        db.InsertTicketIfMissing(ticket);
+        RustDeskService.FileExistsOverride = _ => false;
+        RustDeskService.ConfigFolderOverride = Path.Combine(root.Path, "missing-rustdesk-config");
+        try
+        {
+            Assert.True(services.RemoteAccess.IssueManualRequest(ticket));
+            var first = Assert.Single(db.GetTickets());
+            Assert.True(TicketRemoteAccess.CanRequestManualApproval(first));
+            Assert.NotEmpty(first.ManualRequestId);
+            Assert.Empty(first.RemoteAccessPassword);
+            Assert.True(services.RemoteAccess.RevokeManualRequest(first));
+            Assert.False(TicketRemoteAccess.CanRequestManualApproval(Assert.Single(db.GetTickets())));
+            Assert.True(services.RemoteAccess.IssueManualRequest(first));
+            var second = Assert.Single(db.GetTickets());
+            Assert.True(TicketRemoteAccess.CanRequestManualApproval(second));
+            Assert.NotEqual(first.ManualRequestId, second.ManualRequestId);
+            Assert.Empty(second.RemoteAccessPassword);
+        }
+        finally
+        {
+            RustDeskService.FileExistsOverride = null;
+            RustDeskService.ConfigFolderOverride = null;
+        }
+    }
     private static Ticket Grant() => new()
     {
         Id = "remote-test", Type = TicketType.FwBug, RustDeskId = "123456789",

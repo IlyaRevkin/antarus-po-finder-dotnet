@@ -24,6 +24,63 @@ namespace AntarusPoFinder.Tests;
 public class TicketStorageSyncTests
 {
     [Fact]
+    public async Task ExistingTicketManualRequestCanBeRevokedAndReissuedWithoutRevivingOldGeneration()
+    {
+        using var machines = new TwoMachines();
+        var storage = new FakeStorage();
+        var t = NewTicket("manual-generations", "обычный баг");
+        t.Type = TicketType.FwBug; t.RustDeskId = "123456789";
+        t.CreatedByRole = TicketVisibility.Naladchik;
+        machines.DbA.InsertTicketIfMissing(t);
+        var firstId = Guid.NewGuid().ToString("N");
+        var expires = DateTimeOffset.UtcNow.AddMinutes(25).ToString("O");
+        Assert.True(machines.DbA.ApplyTicketRemoteAccess(t.Id, t.RustDeskId, "", expires, "2090-01-01T10:01:00.000", firstId));
+        Assert.True((await TicketStorageSync.RunAsync(machines.DbA, storage)).Ok);
+        Assert.True((await TicketStorageSync.RunAsync(machines.DbB, storage)).Ok);
+        var first = Assert.Single(machines.DbB.GetTickets());
+        Assert.Equal(firstId, first.ManualRequestId);
+        Assert.True(AntarusPoFinder.Core.Services.RemoteAssist.TicketRemoteAccess.CanRequestManualApproval(first));
+        var staleJson = storage.Objects[TicketStorageSync.RelativeKeyFor(t)];
+
+        Assert.True(machines.DbA.ApplyTicketRemoteAccess(t.Id, t.RustDeskId, "", "", "2090-01-01T10:02:00.000"));
+        Assert.True((await TicketStorageSync.RunAsync(machines.DbA, storage)).Ok);
+        Assert.False(await TicketStorageSync.IsManualRequestUnrevokedAsync(storage, first));
+        storage.Seed(TicketStorageSync.RelativeKeyFor(t), staleJson); // старый клиент вернул устаревший снимок
+        var stale = TicketStorageSync.TryParse(staleJson)!;
+        Assert.False(await TicketStorageSync.IsManualRequestUnrevokedAsync(storage, stale));
+
+        var secondId = Guid.NewGuid().ToString("N");
+        Assert.True(machines.DbA.ApplyTicketRemoteAccess(t.Id, t.RustDeskId, "", expires, "2090-01-01T10:03:00.000", secondId));
+        Assert.True((await TicketStorageSync.RunAsync(machines.DbA, storage)).Ok);
+        var second = Assert.Single(machines.DbA.GetTickets());
+        Assert.Equal(secondId, second.ManualRequestId);
+        Assert.NotEqual(TicketStorageSync.RevocationKeyFor(first), TicketStorageSync.RevocationKeyFor(second));
+        Assert.True(await TicketStorageSync.IsManualRequestUnrevokedAsync(storage, second));
+        Assert.True(AntarusPoFinder.Core.Services.RemoteAssist.TicketRemoteAccess.CanRequestManualApproval(second));
+        Assert.True((await TicketStorageSync.RunAsync(machines.DbB, storage)).Ok);
+        Assert.Equal(secondId, Assert.Single(machines.DbB.GetTickets()).ManualRequestId);
+    }
+
+    [Fact]
+    public async Task ReissuingLegacyManualTicketRevokesOnlyLegacyGeneration()
+    {
+        using var machines = new TwoMachines();
+        var storage = new FakeStorage();
+        var t = NewTicket("manual-legacy", AntarusPoFinder.Core.Services.RemoteAssist.TicketRemoteAccess.ManualRequestMarker + " help");
+        t.Type = TicketType.FwBug; t.RustDeskId = "123456789"; t.CreatedByRole = TicketVisibility.Naladchik;
+        machines.DbA.InsertTicketIfMissing(t);
+        var legacyKey = TicketStorageSync.RevocationKeyFor(t);
+        var nextId = Guid.NewGuid().ToString("N");
+        var expiry = DateTimeOffset.UtcNow.AddMinutes(25).ToString("O");
+        Assert.True(machines.DbA.ApplyTicketRemoteAccess(t.Id, t.RustDeskId, "", expiry, "2090-01-01T10:01:00.000", nextId));
+        Assert.True((await TicketStorageSync.RunAsync(machines.DbA, storage)).Ok);
+        var current = Assert.Single(machines.DbA.GetTickets());
+        Assert.Contains(legacyKey, storage.Objects.Keys);
+        Assert.NotEqual(legacyKey, TicketStorageSync.RevocationKeyFor(current));
+        Assert.True(await TicketStorageSync.IsManualRequestUnrevokedAsync(storage, current));
+        Assert.False(await TicketStorageSync.IsManualRequestUnrevokedAsync(storage, t));
+    }
+    [Fact]
     public async Task GrantRevocationPersistsAndDoesNotBlockNextGrant()
     {
         using var machines = new TwoMachines();

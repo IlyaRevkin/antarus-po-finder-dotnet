@@ -33,8 +33,8 @@
                 <WrapPanel Margin="0,4,0,0">
                     <Button x:Name="OpenRealTicketButton" Content="Открыть настоящий тикет" Margin="0,0,6,4" Style="{StaticResource SecondaryButton}"
                             Visibility="Collapsed" Click="OpenRealTicket_Click" ToolTip="Найти этот тикет в обычном профиле Finder."/>
-                    <Button x:Name="GrantRemoteButton" Content="Дать доступ через RustDesk" Margin="0,0,6,4" Style="{StaticResource SecondaryButton}"
-                            IsEnabled="{Binding CanGrantRemote}" ToolTip="Доступ открывает автор тикета на компьютере наладчика.">
+                    <Button x:Name="GrantRemoteButton" Content="Разрешить запрос через RustDesk" Margin="0,0,6,4" Style="{StaticResource SecondaryButton}"
+                            IsEnabled="{Binding CanGrantRemote}" ToolTip="Автор тикета разрешает запрос на 30 минут и подтверждает его в RustDesk.">
                     </Button>
                     <Button x:Name="RevokeRemoteButton" Content="{Binding RevokeRemoteLabel}" Margin="0,0,6,4" Style="{StaticResource SecondaryButton}"
                             IsEnabled="{Binding CanRevokeRemote}">

@@ -13,7 +13,17 @@ public sealed class SandboxTicketBridgeTests
         ticket.Text = "Обычный тикет";
         Assert.False(SandboxTicketBridge.IsManualRequest(ticket));
         Assert.False(SandboxTicketBridge.IsManualRequest(null));
+        ticket.ManualRequestId = Guid.NewGuid().ToString("N");
+        Assert.True(SandboxTicketBridge.IsManualRequest(ticket));
     }
+
+    [Theory]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, false, false, false)]
+    [InlineData(false, true, true, true)]
+    [InlineData(true, true, false, false)]
+    public void ReportsDeliveryOnlyFromTheAuthoritativeChannel(bool lan, bool cloudConfigured, bool cloud, bool expected) =>
+        Assert.Equal(expected, TicketRemoteSync.DeliveryConfirmed(lan, cloudConfigured, cloud));
     [Fact]
     public void SeamlessGrantRequiresProvenPrivateStorage()
     {
