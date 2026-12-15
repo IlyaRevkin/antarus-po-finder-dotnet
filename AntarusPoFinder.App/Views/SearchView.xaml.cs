@@ -1024,6 +1024,12 @@ public partial class SearchView : UserControl
             card.OpenInstructionPdfRequested += (s, e) => { _ = OpenInstructionPdfAsync(((FirmwareCard)s!).Result); };
             card.PrintInstructionRequested += (s, e) => { _ = PrintInstructionAsync(((FirmwareCard)s!).Result); };
             card.InstructionLabelRequested += (s, _) => ShowInstructionLabel(((FirmwareCard)s!).Result);
+            card.PrintInstructionLabelRequested += (s, _) =>
+            {
+                var resultToPrint = ((FirmwareCard)s!).Result;
+                Dispatcher.BeginInvoke(new Action(() => ShowInstructionLabel(resultToPrint, printDirect: true)),
+                    System.Windows.Threading.DispatcherPriority.Background);
+            };
             card.ExtraFilesRequested += (s, _) => OpenExtraFiles(((FirmwareCard)s!).Result);
             card.HistoryRequested += (s, _) => ShowHistory(((FirmwareCard)s!).Result);
             card.CopyNameRequested += (s, _) => CopyName(((FirmwareCard)s!).Result);
@@ -3296,7 +3302,7 @@ public partial class SearchView : UserControl
     /// есть: ссылку открывают телефоном, и docx на телефоне бесполезен. Пересборкой PDF из docx тут
     /// НЕ занимаемся (в отличие от «Печать инструкции»): печать этикетки не должна на минуту
     /// подвешивать оператора запуском Word — берём то, что на диске уже лежит.</summary>
-    private void ShowInstructionLabel(HierarchyResult result)
+    private void ShowInstructionLabel(HierarchyResult result, bool printDirect = false)
     {
         var instructionFolder = InstructionFolder(result, ResolvedNetworkDir(result));
         var doc = InstructionDocResolver.Resolve(result.InstructionsPath, instructionFolder);
@@ -3315,8 +3321,12 @@ public partial class SearchView : UserControl
         // FirmwareQrCodes): по ним окно находит и обновляет строку в fw_qr_codes, а при отвалившемся
         // сетевом диске (file здесь окажется null) — показывает то, что посчитали заранее. В рабочей
         // версии оба значения окно просто не использует.
-        InstructionLabelWindow.ShowFor(Window.GetWindow(this), _services, _host,
-            result.Name, result.VersionRaw, file, result.FwVersionId, result.InstructionsPath);
+        if (printDirect)
+            InstructionLabelWindow.PrintDirect(_services, _host, result.Name, result.VersionRaw,
+                file, result.FwVersionId, result.InstructionsPath);
+        else
+            InstructionLabelWindow.ShowFor(Window.GetWindow(this), _services, _host,
+                result.Name, result.VersionRaw, file, result.FwVersionId, result.InstructionsPath);
     }
 
     /// <summary>Одна-на-всех страница «инструкции не будет» — если подтип этой версии так отмечен и

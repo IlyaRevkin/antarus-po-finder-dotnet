@@ -445,6 +445,33 @@ public partial class InstructionLabelWindow : Window
         return ("", "Файл инструкции не найден — печатать нечего.");
     }
 
+    /// <summary>Печать той же этикетки с сохранённым макетом без открытия окна предпросмотра.</summary>
+    public static void PrintDirect(AppServices services, IAppHost host, string title, string subtitle,
+        string? instructionFile, int fwVersionId = 0, string instructionRecordPath = "")
+    {
+        try
+        {
+            var (content, _) = ResolveQrContent(services, instructionFile, fwVersionId, instructionRecordPath);
+            if (string.IsNullOrEmpty(content))
+            {
+                AppMessageBox.Show("Печатать нечего: файл инструкции не найден.", "QR и этикетка",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            var layout = LabelLayout.FromConfig(services.Cfg);
+            var label = LabelPrinter.BuildLabel(layout, content, title, subtitle, content, layout.EffectiveHoleText(), out _);
+            var outcome = LabelPrinter.Print(label, services.Cfg.LabelPrinter(), $"Этикетка — {title}", layout);
+            host.ShowStatus(outcome.Message, category: NotificationCategory.UserActions);
+            if (!outcome.Ok)
+                AppMessageBox.Show(outcome.Message, "QR и этикетка", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        catch (Exception ex)
+        {
+            AppMessageBox.Show($"Не удалось отправить QR на печать: {ex.Message}", "QR и этикетка",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     /// <summary>Настройки, от которых зависит ссылка, одной записью — чтобы окно и фоновый проход
     /// собирали её из ОДНИХ И ТЕХ ЖЕ значений (см. FirmwareQrSweep.Options).</summary>
     internal static FirmwareQrSweep.Options QrOptions(AppServices services) => new(

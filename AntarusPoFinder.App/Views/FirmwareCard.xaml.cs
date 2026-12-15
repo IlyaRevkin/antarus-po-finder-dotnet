@@ -214,6 +214,8 @@ public partial class FirmwareCard : UserControl
     /// <summary>Показать окно «QR и этикетка» — наклейка со ссылкой на инструкцию этой версии.
     /// Печатается на принтер этикеток из Настройки → Печать, а не на общий принтер документов.</summary>
     public event EventHandler? InstructionLabelRequested;
+    /// <summary>Сразу отправить этикетку с QR инструкции на настроенный принтер.</summary>
+    public event EventHandler? PrintInstructionLabelRequested;
     /// <summary>Показать доп. материалы версии — файлы, которые не укладываются ни в карту, ни в
     /// инструкцию (краткое руководство для наладчика, специфика работы объекта, прошивка ПЛК
     /// поставщика). Что именно с ними делать, решает SearchView: один файл открывается сразу,
@@ -640,7 +642,7 @@ public partial class FirmwareCard : UserControl
             // в настройках печати; подсказка и имя для экранного диктора остаются в обоих режимах.
             if (flags.QrInstructionIconOnly)
                 MakeIconOnly(qrBtn, "Icon.QrCode");
-            ActionsPanel.Children.Add(qrBtn);
+            ActionsPanel.Children.Add(WithInstructionQrSplit(qrBtn));
         }
 
 
@@ -1046,6 +1048,34 @@ public partial class FirmwareCard : UserControl
         // закрытия и не открываем список, если его только что закрыли этим же щелчком.
         arrow.Click += (_, _) => OpenConnectionMenu(shell);
         return shell;
+    }
+
+    private UIElement WithInstructionQrSplit(Button qrButton)
+    {
+        qrButton.Style = (Style)FindResource("SplitButtonPart");
+        qrButton.Margin = new Thickness(0);
+        var printButton = new Button { Content = "Печать QR инструкции", Style = (Style)FindResource("SplitButtonArrow"), ToolTip = "Сразу отправить QR инструкции на принтер этикеток" };
+        MakeIconOnly(printButton, "Icon.Print");
+        printButton.Click += async (_, _) =>
+        {
+            if (!printButton.IsEnabled) return;
+            printButton.IsEnabled = false;
+            try
+            {
+                PrintInstructionLabelRequested?.Invoke(this, EventArgs.Empty);
+                await Task.Delay(TimeSpan.FromSeconds(5));
+            }
+            finally { printButton.IsEnabled = true; }
+        };
+        var divider = new Border { Width = 1, Margin = new Thickness(0, 5, 0, 5) };
+        divider.SetResourceReference(Border.BackgroundProperty, "ButtonSoftBorderBrush");
+        var inner = new Grid();
+        inner.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        inner.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        inner.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(qrButton, 0); Grid.SetColumn(divider, 1); Grid.SetColumn(printButton, 2);
+        inner.Children.Add(qrButton); inner.Children.Add(divider); inner.Children.Add(printButton);
+        return new Border { Style = (Style)FindResource("SplitButtonShell"), Margin = new Thickness(0, 0, 8, 8), Child = inner };
     }
 
     private void OpenConnectionMenu(UIElement target)

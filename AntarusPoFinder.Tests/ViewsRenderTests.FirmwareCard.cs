@@ -172,12 +172,17 @@ public partial class ViewsRenderTests
             card.OpenHmiRequested += (_, _) => events.Add("hmi");
             card.ParamsRequested += (_, _) => events.Add("params");
             card.InstructionLabelRequested += (_, _) => events.Add("qr");
+            card.PrintInstructionLabelRequested += (_, _) => events.Add("print-qr");
             card.TagsEditRequested += (_, _) => events.Add("tags");
             card.ModerationRequested += (_, _) => events.Add("moderation");
             card.CopyNameRequested += (_, _) => events.Add("copy");
             foreach (var button in buttons.Where(b => b.Content is string s && (s == "Загрузить в ПЛК" || s.StartsWith("Открыть") || s == "Параметры")))
                 ClickFirmwareButton(button);
             ClickFirmwareButton(buttons.Single(b => Equals(b.Content, "QR инструкции") || AutomationProperties.GetName(b) == "QR инструкции"));
+            var printQr = buttons.Single(b => AutomationProperties.GetName(b) == "Печать QR инструкции");
+            ClickFirmwareButton(printQr);
+            ClickFirmwareButton(printQr);
+            Assert.Single(events, e => e == "print-qr");
             ClickFirmwareButton(compact ? FirmwareMenuButtons(card).Single(b => Equals(b.Content, "Изменить теги…")) : buttons.Single(b => Equals(b.Content, "Теги")));
             ClickFirmwareButton(FirmwareMenuButtons(card).Single(b => Equals(b.Content, "Модерация прошивки")));
             ClickFirmwareButton(card.CopyButton);
