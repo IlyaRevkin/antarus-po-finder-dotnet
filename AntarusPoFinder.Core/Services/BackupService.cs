@@ -194,10 +194,8 @@ public sealed class BackupService
             string? s3Error = null;
             if (targets.CanUploadToS3)
             {
-                var encrypted = ConfigFileCrypto.EncryptWithPassword(zip, targets.Password);
-                var put = await _client.PutBytesAsync(targets.S3,
-                    BackupArchive.ObjectKey(machine, takenAt), encrypted,
-                    "application/octet-stream", ct);
+                var put = await _client.PutEncryptedBackupAsync(targets.S3,
+                    BackupArchive.ObjectKey(machine, takenAt), zip, targets.Password, ct);
                 uploaded = put.Ok;
                 if (!put.Ok) s3Error = "хранилище: " + (put.Error ?? "не удалось выложить копию");
                 else await PruneS3Async(targets, machine, ct);

@@ -622,12 +622,29 @@ public partial class HostingView : UserControl
     private async void PublishSelected_Click(object sender, RoutedEventArgs e)
     {
         var selected = ItemsGrid.SelectedItems.OfType<Row>().Select(r => r.Item).ToList();
-        if (selected.Count == 0)
+        if (selected.Count != 1)
         {
-            AppMessageBox.Show("Выберите строки в списке.", "Хранилище", MessageBoxButton.OK, MessageBoxImage.Information);
+            AppMessageBox.Show("Выберите одну конкретную инструкцию.", "Хранилище", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        await PublishAsync(selected, onlyMissing: false, "Выкладка выбранного");
+        var item = selected[0];
+        if (string.IsNullOrWhiteSpace(item.SourcePath) || !File.Exists(item.SourcePath) ||
+            !string.Equals(Path.GetExtension(item.SourcePath), ".pdf", StringComparison.OrdinalIgnoreCase))
+        {
+            AppMessageBox.Show("Нужен существующий PDF инструкции. Публикация папок и других файлов отключена.", "Хранилище", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        var answer = AppMessageBox.Show($"Проверьте документ: это именно инструкция, а не ТЗ или другой файл?\n\nФайл: {item.SourcePath}\nАдрес: {item.Url}\n\nБудет отправлен только этот PDF. Существующий документ по адресу не перезаписывается.",
+            "Подтверждение инструкции", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+        if (answer != MessageBoxResult.Yes) return;
+        try
+        {
+            var bytes = await File.ReadAllBytesAsync(item.SourcePath);
+            var result = await new S3Client().PutConfirmedInstructionIfAbsentAsync(_services.InstructionS3(), item.ObjectKey, bytes);
+            AppMessageBox.Show(result.Ok ? "Инструкция опубликована." : $"Инструкция не опубликована: {result.Error}",
+                "Хранилище", MessageBoxButton.OK, result.Ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+        catch (Exception ex) { AppMessageBox.Show($"Не удалось прочитать инструкцию: {ex.Message}", "Хранилище", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
 
     private async void RepublishAll_Click(object sender, RoutedEventArgs e)

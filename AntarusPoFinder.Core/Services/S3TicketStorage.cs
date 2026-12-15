@@ -28,7 +28,7 @@ public sealed class S3TicketStorage : ITicketStorage
 
     /// <summary>Есть ли смысл ходить в хранилище. Пустые ключи — ШТАТНОЕ состояние (см. S3Settings):
     /// обмен тикетами тогда молча не делается, ровно как выкладка инструкций.</summary>
-    public bool CanSync => _settings.CanPublish;
+    public bool CanSync => false; // Тикеты не зашифрованы.
 
     /// <summary>Настоящий ключ корневой папки тикетов — с префиксом предприятия, если он задан.</summary>
     private string RootPrefix => _settings.KeyFor(TicketStorageSync.RootFolder);

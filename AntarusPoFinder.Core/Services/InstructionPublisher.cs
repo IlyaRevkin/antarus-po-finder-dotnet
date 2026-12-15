@@ -112,19 +112,9 @@ public sealed class InstructionPublisher : IInstructionPublisher, IInstructionUn
 
     public string? Publish(string actualPath, string pathOnFirstDisk, string firstDiskRoot, List<string> warnings)
     {
-        if (!_settings.CanPublish) return null;
-
-        var relative = LabelLinkBuilder.RelativeTo(firstDiskRoot, pathOnFirstDisk);
-        if (relative is null)
-        {
-            // Файл лежит вне диска прошивок — считать его адрес на хостинге не от чего, и
-            // выкладывать «куда-нибудь» нельзя: ссылка под QR всё равно указывала бы не туда.
-            warnings.Add("Инструкция: файл вне диска прошивок, на хостинг не выложен");
-            return null;
-        }
-
-        if (Directory.Exists(actualPath)) return PublishFolder(actualPath, relative, warnings);
-        return PublishFile(actualPath, relative, warnings);
+        if (_settings.CanPublish)
+            warnings.Add("Публикация в S3 приостановлена: необходимо вручную выбрать и подтвердить конкретную инструкцию. PDF инструкции и ТЗ автоматически не различаются.");
+        return null;
     }
 
     private string? PublishFile(string filePath, string relative, List<string> warnings)
@@ -195,7 +185,7 @@ public sealed class InstructionPublisher : IInstructionPublisher, IInstructionUn
             warnings.Add($"«{Path.GetFileName(filePath)}»: в S3 допускается только проверенный PDF без встроенных файлов; документ не отправлен.");
             return null;
         }
-        var result = _client.PutFileAsync(_settings, key, filePath, CancellationToken.None)
+        var result = _client.PutInstructionAsync(_settings, key, File.ReadAllBytes(filePath), CancellationToken.None)
             .GetAwaiter().GetResult();
 
         if (result.Ok) return result.Url;

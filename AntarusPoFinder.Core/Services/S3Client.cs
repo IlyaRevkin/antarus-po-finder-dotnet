@@ -1,6 +1,7 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -38,10 +39,8 @@ public sealed class S3Client
     private static bool IsSandbox() => string.Equals(Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX"), "1", StringComparison.Ordinal);
     public static bool SandboxWriteAllowed(S3Settings settings, string key, bool sandbox)
     {
-        if (!sandbox) return true;
-        var root = settings.KeyFor("").TrimEnd('/');
-        return settings.CanPublish && (root == "new" || root.EndsWith("/new", StringComparison.Ordinal))
-            && key.StartsWith(root + "/", StringComparison.Ordinal);
+        if (sandbox) return false;
+        return !key.Split('/').Any(part => string.Equals(part, "new", StringComparison.OrdinalIgnoreCase));
     }
     private readonly HttpClient _http;
 
@@ -85,13 +84,44 @@ public sealed class S3Client
         try { content = await File.ReadAllBytesAsync(filePath, ct).ConfigureAwait(false); }
         catch (Exception ex) { return Result.Fail($"не прочитать файл — {ex.Message}"); }
 
-        return await PutBytesAsync(s, key, content, ContentTypeFor(filePath), ct).ConfigureAwait(false);
+        return Result.Fail("Прямая отправка файла в S3 запрещена: выберите инструкцию.");
     }
 
     /// <summary>То же самое для уже готового содержимого — им пользуются и выкладка файла выше, и
     /// тесты, которым незачем ходить на диск.</summary>
-    public async Task<Result> PutBytesAsync(S3Settings s, string key, byte[] content, string contentType,
-        CancellationToken ct = default)
+    public Task<Result> PutBytesAsync(S3Settings s, string key, byte[] content, string contentType,
+        CancellationToken ct = default) => Task.FromResult(Result.Fail("Отправка данных в S3 приостановлена; тикеты и RustDesk через S3 недоступны."));
+
+    /// <summary>Только для явно подтверждённой пользователем инструкции. Существующий QR-адрес не заменяется.</summary>
+    public async Task<Result> PutConfirmedInstructionIfAbsentAsync(S3Settings s, string key, byte[] pdf, CancellationToken ct = default)
+    {
+        if (!s.CanPublish) return Result.Fail("Хранилище не настроено.");
+        if (!SandboxWriteAllowed(s, key, IsSandbox())) return Result.Fail("Запись в тестовый каталог new приостановлена.");
+        if (!InstructionPdfPolicy.IsAllowed(pdf)) return Result.Fail("Выберите корректный PDF инструкции без вложений.");
+        try
+        {
+            using var request = BuildRequest(s, HttpMethod.Put, key, pdf, "application/pdf", DateTimeOffset.UtcNow);
+            request.Headers.TryAddWithoutValidation("If-None-Match", "*");
+            using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.PreconditionFailed || response.StatusCode == HttpStatusCode.Conflict)
+                return Result.Fail("По этому адресу уже есть документ. Он сохранён, QR не изменён; безопасная замена пока недоступна.");
+            if (!response.IsSuccessStatusCode) return Result.Fail(await DescribeFailureAsync(response, ct).ConfigureAwait(false));
+            return Result.Success(PublicUrl(s, key));
+        }
+        catch (Exception ex) { return Result.Fail(Explain(ex)); }
+    }
+
+    internal Task<Result> PutInstructionAsync(S3Settings s, string key, byte[] content, CancellationToken ct = default) =>
+        Task.FromResult(Result.Fail("Автоматическая публикация приостановлена: выберите и подтвердите инструкцию вручную."));
+
+    internal Task<Result> PutEncryptedBackupAsync(S3Settings s, string key, byte[] plain, string password, CancellationToken ct = default)
+    {
+        if (string.IsNullOrEmpty(password)) return Task.FromResult(Result.Fail("Для резервной копии нужен пароль."));
+        var encrypted = ConfigFileCrypto.EncryptWithPassword(plain, password);
+        return SendApprovedAsync(s, key, encrypted, "application/octet-stream", ct);
+    }
+
+    private async Task<Result> SendApprovedAsync(S3Settings s, string key, byte[] content, string contentType, CancellationToken ct = default)
     {
         if (!s.CanPublish) return Result.Fail("Хранилище на хостинге не настроено");
         if (!SandboxWriteAllowed(s, key, IsSandbox())) return Result.Fail("Тестовый режим: запись вне префикса new запрещена");
@@ -115,54 +145,22 @@ public sealed class S3Client
     }
 
     /// <summary>Только тестовая песочница: создать новый объект атомарно, никогда не заменяя существующий.</summary>
-    public async Task<Result> PutSandboxBytesIfAbsentAsync(S3Settings s, string key, byte[] content, string contentType,
+    public Task<Result> PutSandboxBytesIfAbsentAsync(S3Settings s, string key, byte[] content, string contentType,
         CancellationToken ct = default)
     {
-        if (!IsSandbox() || !SandboxWriteAllowed(s, key, true)) return Result.Fail("Запись разрешена только в тестовый префикс new");
-        if (!s.CanPublish) return Result.Fail("Тестовое хранилище не настроено");
-        try
-        {
-            using var request = BuildRequest(s, HttpMethod.Put, key, content, contentType, DateTimeOffset.UtcNow);
-            request.Headers.TryAddWithoutValidation("If-None-Match", "*");
-            using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-            if (response.StatusCode == System.Net.HttpStatusCode.PreconditionFailed || response.StatusCode == System.Net.HttpStatusCode.Conflict)
-                return Result.Fail("Конфликт: объект уже существует; он не изменён.");
-            if (!response.IsSuccessStatusCode) return Result.Fail(await DescribeFailureAsync(response, ct).ConfigureAwait(false));
-            return Result.Success(PublicUrl(s, key));
-        }
-        catch (Exception ex) { return Result.Fail(Explain(ex)); }
+        return Task.FromResult(Result.Fail("Запись в S3 приостановлена: обмен тикетами и RustDesk через S3 недоступен."));
     }
 
     // Отзыв создаётся атомарно и никогда не заменяет существующий объект.
-    internal async Task<Result> PutRevocationIfAbsentAsync(S3Settings s, string key, byte[] content, CancellationToken ct = default)
+    internal Task<Result> PutRevocationIfAbsentAsync(S3Settings s, string key, byte[] content, CancellationToken ct = default)
     {
-        if (!s.CanPublish || IsSandbox() || !key.Contains("/tickets/remote-revocations/", StringComparison.Ordinal) &&
-            !key.StartsWith("tickets/remote-revocations/", StringComparison.Ordinal))
-            return Result.Fail("Запись отзыва недоступна");
-        try
-        {
-            using var request = BuildRequest(s, HttpMethod.Put, key, content, "text/plain", DateTimeOffset.UtcNow);
-            request.Headers.TryAddWithoutValidation("If-None-Match", "*");
-            using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-            return response.IsSuccessStatusCode ? Result.Success(PublicUrl(s, key)) : Result.Fail("Не удалось создать отзыв");
-        }
-        catch (Exception ex) { return Result.Fail(Explain(ex)); }
+        return Task.FromResult(Result.Fail("Запись в S3 приостановлена: обмен тикетами и RustDesk через S3 недоступен."));
     }
 
     // События ручной выдачи разрешены только внутри выделенного каталога и не перезаписываются.
-    internal async Task<Result> PutManualIssueIfAbsentAsync(S3Settings s, string key, byte[] content, CancellationToken ct = default)
+    internal Task<Result> PutManualIssueIfAbsentAsync(S3Settings s, string key, byte[] content, CancellationToken ct = default)
     {
-        if (!s.CanPublish || IsSandbox() || !key.Contains("/tickets/remote-requests/", StringComparison.Ordinal) &&
-            !key.StartsWith("tickets/remote-requests/", StringComparison.Ordinal))
-            return Result.Fail("Запись запроса недоступна");
-        try
-        {
-            using var request = BuildRequest(s, HttpMethod.Put, key, content, "application/json", DateTimeOffset.UtcNow);
-            request.Headers.TryAddWithoutValidation("If-None-Match", "*");
-            using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-            return response.IsSuccessStatusCode ? Result.Success(PublicUrl(s, key)) : Result.Fail("Не удалось создать запрос");
-        }
-        catch (Exception ex) { return Result.Fail(Explain(ex)); }
+        return Task.FromResult(Result.Fail("Запись в S3 приостановлена: обмен тикетами и RustDesk через S3 недоступен."));
     }
 
     /// <summary>Неудачная ЗАПИСЬ в хранилище — единственное место, через которое проходят все до
