@@ -101,8 +101,10 @@ public sealed class SchematicWebServer : IDisposable
                 if (!_files.TryGetValue(id, out var file) || !IsSafePath(_root, file)) { Send(ctx, 404, "Файл недоступен."); return; }
                 using var input = OpenVerifiedFile(_root, file, _finalRoot);
                 if (input is null) { Send(ctx, 404, "Файл недоступен."); return; }
-                ctx.Response.ContentType = "application/octet-stream";
-                ctx.Response.Headers["Content-Disposition"] = "attachment; filename*=UTF-8''" + Uri.EscapeDataString(Path.GetFileName(file));
+                var type = BrowserContentType(file);
+                ctx.Response.ContentType = type ?? "application/octet-stream";
+                ctx.Response.Headers["Content-Security-Policy"] = "default-src 'none'; sandbox";
+                ctx.Response.Headers["Content-Disposition"] = (type is null ? "attachment" : "inline") + "; filename*=UTF-8''" + Uri.EscapeDataString(Path.GetFileName(file));
                 ctx.Response.ContentLength64 = input.Length;
                 input.CopyTo(ctx.Response.OutputStream);
                 return;
@@ -115,11 +117,13 @@ public sealed class SchematicWebServer : IDisposable
             if (query.Length > 0)
             {
                 if (!_searchGate.Wait(0)) { Send(ctx, 429, "Поиск уже выполняется. Повторите позже."); return; }
-                List<SchematicHit> hits;
-                try { hits = Search(query); }
+                SearchResult search;
+                try { search = Search(query); }
                 finally { _searchGate.Release(); }
-                html.Append("<p>Найдено: ").Append(hits.Count).Append(" (не более 200)</p><ul>");
-                foreach (var hit in hits)
+                html.Append("<p>Найдено: ").Append(search.Hits.Count).Append(" (не более 200)</p>");
+                if (search.Incomplete) html.Append("<p>Поиск неполный: часть папок недоступна или достигнут предел. Уточните запрос и проверьте доступ к папкам.</p>");
+                html.Append("<p>PDF и изображения откроются в браузере; DWG и DXF скачиваются и требуют совместимой программы.</p><ul>");
+                foreach (var hit in search.Hits)
                 {
                     var id = Guid.NewGuid().ToString("N");
                     if (_files.Count >= 10000) _files.Clear();
@@ -165,11 +169,13 @@ public sealed class SchematicWebServer : IDisposable
         ctx.Response.Headers.Add("Set-Cookie", $"schematic_session={token}; Path=/schematics/; Secure; HttpOnly; SameSite=Strict");
         ctx.Response.Redirect("/schematics/");
     }
-    private List<SchematicHit> Search(string query)
+    private sealed record SearchResult(List<SchematicHit> Hits, bool Incomplete);
+    private SearchResult Search(string query)
     {
         var tokens = SchematicService.QueryTokens(query);
         var results = new List<SchematicHit>();
-        if (tokens.Length == 0) return results;
+        if (tokens.Length == 0) return new(results, false);
+        var incomplete = false;
         var pending = new Stack<string>();
         pending.Push(_root);
         var visited = 0;
@@ -182,9 +188,10 @@ public sealed class SchematicWebServer : IDisposable
                     if ((File.GetAttributes(sub) & FileAttributes.ReparsePoint) == 0) pending.Push(sub);
                 foreach (var file in Directory.EnumerateFiles(dir))
                 {
-                    if (!IsSafePath(_root, file)) continue;
+                    if (!SchematicService.SchematicExtensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase)) continue;
+                    if (!IsSafePath(_root, file)) { incomplete = true; continue; }
                     using var verified = OpenVerifiedFile(_root, file, _finalRoot);
-                    if (verified is null) continue;
+                    if (verified is null) { incomplete = true; continue; }
                     var name = string.Equals(dir, _root, StringComparison.OrdinalIgnoreCase)
                         ? Path.GetFileNameWithoutExtension(file) : Path.GetFileName(dir);
                     var hit = new SchematicHit(name, file);
@@ -192,9 +199,9 @@ public sealed class SchematicWebServer : IDisposable
                     if (results.Count >= 200) break;
                 }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { incomplete = true; }
         }
-        return results.OrderBy(h => h.CabinetName, StringComparer.OrdinalIgnoreCase).ToList();
+        return new(results.OrderBy(h => h.CabinetName, StringComparer.OrdinalIgnoreCase).ToList(), SearchIsIncomplete(incomplete, pending.Count, results.Count));
     }
     public static bool IsSafePath(string root, string file)
     {
@@ -215,6 +222,14 @@ public sealed class SchematicWebServer : IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return false; }
     }
+    internal static bool SearchIsIncomplete(bool errors, int pending, int count) => errors || pending > 0 || count >= 200;
+
+    internal static string? BrowserContentType(string file) => Path.GetExtension(file).ToLowerInvariant() switch
+    {
+        ".pdf" => "application/pdf", ".png" => "image/png", ".jpg" or ".jpeg" => "image/jpeg",
+        ".gif" => "image/gif", ".bmp" => "image/bmp", _ => null
+    };
+
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct FindData
     {

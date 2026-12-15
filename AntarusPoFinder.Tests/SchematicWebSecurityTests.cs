@@ -76,4 +76,19 @@ public class SchematicWebSecurityTests
         }
         finally { Directory.Delete(temp, true); }
     }
+    [Theory]
+    [InlineData("drawing.PDF", "application/pdf")]
+    [InlineData("drawing.png", "image/png")]
+    [InlineData("drawing.dwg", null)]
+    [InlineData("drawing.html", null)]
+    public void OnlyBrowserSupportedFileTypesOpenInline(string path, string? contentType)
+        => Assert.Equal(contentType, SchematicWebServer.BrowserContentType(path));
+    [Fact]
+    public void SearchWarnsAboutErrorsAndLimits()
+    {
+        Assert.False(SchematicWebServer.SearchIsIncomplete(false, 0, 0));
+        Assert.True(SchematicWebServer.SearchIsIncomplete(true, 0, 0));
+        Assert.True(SchematicWebServer.SearchIsIncomplete(false, 1, 0));
+        Assert.True(SchematicWebServer.SearchIsIncomplete(false, 0, 200));
+    }
 }
