@@ -220,7 +220,7 @@ public sealed class SchematicWebServer : IDisposable
         }
         return new(results.OrderBy(h => h.CabinetName, StringComparer.OrdinalIgnoreCase).ToList(), SearchIsIncomplete(incomplete || Exhausted(), pending.Count, results.Count));
     }
-    public static bool IsSafePath(string root, string file)
+    public static bool IsSafePath(string root, string file, bool checkDefaultExtension = true)
     {
         try
         {
@@ -235,7 +235,7 @@ public sealed class SchematicWebServer : IDisposable
                 if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0 &&
                     (!string.Equals(current, full, StringComparison.OrdinalIgnoreCase) || !IsDeduplicatedFile(current))) return false;
             }
-            return File.Exists(full) && SchematicService.SchematicExtensions.Contains(Path.GetExtension(full), StringComparer.OrdinalIgnoreCase);
+            return File.Exists(full) && (!checkDefaultExtension || SchematicService.SchematicExtensions.Contains(Path.GetExtension(full), StringComparer.OrdinalIgnoreCase));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return false; }
     }

@@ -36,6 +36,10 @@ public static partial class MobileSite
     /// «ничего не найдено» — как нормальный ответ на запрос.</summary>
     public sealed record Page(int Status, string Html);
 
+    /// <summary>Идентификатор не содержит путь; выдавать файл разрешено только по нему.</summary>
+    public sealed record SchematicItem(string Id, string Name, string FileName);
+    public sealed record SchematicResult(IReadOnlyList<SchematicItem> Hits, bool Incomplete = false, string? Error = null);
+
     /// <summary>Разобрать путь после токена и отдать страницу.</summary>
     /// <param name="path">Хвост адреса БЕЗ токена и без query: «» или «v/17».</param>
     /// <param name="queryString">То, что после «?», как пришло с провода.</param>
@@ -46,13 +50,16 @@ public static partial class MobileSite
     /// бы, что страницу больше не проверить без настоящего диска. Передаётся
     /// <see cref="IoMapDocs.For"/>; null — раздел карты на карточке просто не появится.</param>
     public static Page Render(Database db, string? path, string? queryString, string linkBase,
-        Func<int, IoMapDoc?>? ioMap = null, string? schematicUrl = null)
+        Func<int, IoMapDoc?>? ioMap = null, string? schematicUrl = null, SchematicResult? schematics = null)
     {
         var trimmed = (path ?? "").Trim('/');
         var query = ParseQuery(queryString);
 
         if (trimmed.Length == 0)
-            return new Page(200, SearchPage(db, query.GetValueOrDefault("q", ""), linkBase, schematicUrl));
+            return new Page(200, SearchPage(db, query.GetValueOrDefault("q", ""), linkBase));
+
+        if (trimmed == "s")
+            return new Page(200, SchematicSearchPage(query.GetValueOrDefault("q", ""), linkBase, schematics));
 
         // Параметры ПЧ/УПП живут отдельным адресом, а не вторым режимом того же: закладка на
         // телефоне одна, а наладчик у шкафа приходит либо за прошивкой, либо за настройками, и
@@ -87,12 +94,10 @@ public static partial class MobileSite
 
     // ── Поиск ────────────────────────────────────────────────────────────────
 
-    private static string SearchPage(Database db, string q, string linkBase, string? schematicUrl)
+    private static string SearchPage(Database db, string q, string linkBase)
     {
         var body = new StringBuilder();
         body.Append(Nav(linkBase, q, paramMode: false));
-        if (Uri.TryCreate(schematicUrl, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && string.IsNullOrEmpty(uri.UserInfo))
-            body.Append($"<p><a href=\"{Esc(uri.AbsoluteUri)}\">Поиск схем для проектировщиков (вход AD)</a></p>");
         body.Append(SearchForm($"{Esc(linkBase)}/", q, "Шкаф, контроллер, версия"));
 
         if (string.IsNullOrWhiteSpace(q))
@@ -128,6 +133,33 @@ public static partial class MobileSite
             body.Append($"""<p class="muted">Показаны первые {MaxResults} — уточните запрос.</p>""");
 
         return Shell("Поиск прошивки", body.ToString());
+    }
+
+    private static string SchematicSearchPage(string q, string linkBase, SchematicResult? result)
+    {
+        var body = new StringBuilder();
+        body.Append(Nav(linkBase, q, paramMode: false, schematicMode: true));
+        body.Append(SearchForm($"{Esc(linkBase)}/s", q, "Название шкафа или схемы"));
+        if (string.IsNullOrWhiteSpace(q))
+            body.Append("<p class=\"muted\">Введите название шкафа или схемы.</p>");
+        else if (result is null)
+            body.Append("<p class=\"muted\">Поиск схем сейчас недоступен.</p>");
+        else if (!string.IsNullOrWhiteSpace(result.Error))
+            body.Append($"<p class=\"muted\">{Esc(result.Error)}</p>");
+        else
+        {
+            if (result.Hits.Count == 0) body.Append("<p class=\"muted\">Ничего не нашлось.</p>");
+            else
+            {
+                body.Append("<ul class=\"list\">");
+                foreach (var hit in result.Hits.Take(MaxResults))
+                    body.Append($"<li><a href=\"{Esc(linkBase)}/s/file/{Esc(hit.Id)}\"><span class=\"name\">{Esc(hit.Name)}</span><span class=\"ver\">{Esc(hit.FileName)}</span></a></li>");
+                body.Append("</ul>");
+                if (result.Hits.Count > MaxResults) body.Append($"<p class=\"muted\">Показаны первые {MaxResults} — уточните запрос.</p>");
+            }
+            if (result.Incomplete) body.Append("<p class=\"muted\">Поиск завершён не полностью; уточните запрос или повторите позже.</p>");
+        }
+        return Shell("Поиск схем", body.ToString());
     }
 
     // ── Карточка версии ──────────────────────────────────────────────────────
@@ -548,13 +580,14 @@ public static partial class MobileSite
     /// <summary>Переключатель между прошивками и параметрами. Запрос переносится в ссылку: человек
     /// набрал слово не в том разделе, и заставлять его набирать то же самое заново на экранной
     /// клавиатуре — худшее, что можно сделать с поиском на телефоне.</summary>
-    private static string Nav(string linkBase, string q, bool paramMode)
+    private static string Nav(string linkBase, string q, bool paramMode, bool schematicMode = false)
     {
         var tail = string.IsNullOrWhiteSpace(q) ? "" : "?q=" + Esc(Uri.EscapeDataString(q));
         return $"""
             <div class="tabs">
-            <a class="tab{(paramMode ? "" : " on")}" href="{Esc(linkBase)}/{tail}">Прошивки</a>
+            <a class="tab{(paramMode || schematicMode ? "" : " on")}" href="{Esc(linkBase)}/{tail}">Прошивки</a>
             <a class="tab{(paramMode ? " on" : "")}" href="{Esc(linkBase)}/p{tail}">Параметры ПЧ/УПП</a>
+            <a class="tab{(schematicMode ? " on" : "")}" href="{Esc(linkBase)}/s{tail}">Схемы</a>
             </div>
             """;
     }

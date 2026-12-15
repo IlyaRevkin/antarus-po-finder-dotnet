@@ -1,0 +1,50 @@
+using AntarusPoFinder.App.Services;
+using AntarusPoFinder.Core.Data;
+using AntarusPoFinder.Core.Services;
+using AntarusPoFinder.Tests.TestHelpers;
+using Xunit;
+
+namespace AntarusPoFinder.Tests;
+
+public class MobileSchematicSearchTests
+{
+    [Fact]
+    public void SearchUsesConfiguredExtensionsAndOpaqueLinks_AndOpenIsBoundToRoot()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "mobile-scheme-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var cabinet = Path.Combine(root, "КНС-123"); Directory.CreateDirectory(cabinet);
+            File.WriteAllText(Path.Combine(cabinet, "Электрическая.pdf"), "sample");
+            File.WriteAllText(Path.Combine(cabinet, "Параметры.txt"), "secret");
+            var service = new MobileSchematicSearch();
+            var result = service.Search(root, new[] { ".pdf" }, "КНС 123");
+            var hit = Assert.Single(result.Hits);
+            Assert.Equal("КНС-123", hit.Name);
+            Assert.DoesNotContain(root, hit.Id);
+            Assert.Null(service.Open(root, "../../Параметры.txt"));
+            Assert.Null(service.Open(Path.GetTempPath(), hit.Id));
+            var opened = service.Open(root, hit.Id);
+            Assert.NotNull(opened);
+            using (opened!.Value.Stream) Assert.Equal("Электрическая.pdf", opened.Value.FileName);
+            Assert.Empty(service.Search(root, new[] { ".dwg" }, "КНС").Hits);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public void SchemeTabPreservesQueryAndEscapesResults()
+    {
+        using var temp = new TempDb();
+        using var db = new Database(temp.Path);
+        var main = MobileSite.Render(db, "", "?q=P0-10", "/token");
+        Assert.Contains("/token/s?q=P0-10", main.Html);
+        var result = new MobileSite.SchematicResult(new[] { new MobileSite.SchematicItem("abc", "<script>", "x.pdf") });
+        var page = MobileSite.Render(db, "s", "?q=abc", "/token", schematics: result);
+        Assert.Contains("/token/s/file/abc", page.Html);
+        Assert.Contains("&lt;script&gt;", page.Html);
+        Assert.DoesNotContain("<script>", page.Html);
+        Assert.DoesNotContain("8766", page.Html);
+    }
+}
