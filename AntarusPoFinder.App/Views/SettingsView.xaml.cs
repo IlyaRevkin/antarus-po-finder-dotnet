@@ -458,7 +458,7 @@ public partial class SettingsView : UserControl
         new SettingsMenuItem("Прошивки и справочники", TabBtnTags, TagsTab, "Теги", "Icon.Tag"),
         new SettingsMenuItem("Загрузка и печать", TabBtnLoader, LoaderTab, "Лоадер", "Icon.Download"),
         new SettingsMenuItem("Загрузка и печать", TabBtnPrinting, PrintingTab, "Печать", "Icon.Print"),
-        new SettingsMenuItem("Данные и доступ", TabBtnNetwork, null, "Сетевые диски", "Icon.Drive"),
+        new SettingsMenuItem("Данные и доступ", TabBtnNetwork, NetworkTab, "Сетевые диски", "Icon.Drive"),
         new SettingsMenuItem("Данные и доступ", TabBtnConnection, ConnectionTab, "Вход и обмен данными", "Icon.Link"),
         new SettingsMenuItem("Данные и доступ", TabBtnHosting, HostingTab, "Хранилище", "Icon.Cloud"),
         new SettingsMenuItem("Данные и доступ", TabBtnUsers, UsersTab, "Пользователи", "Icon.Users"),
@@ -509,11 +509,6 @@ public partial class SettingsView : UserControl
         var active = allTabs.FirstOrDefault(b => Equals(b.Tag, "Active"));
         if (active is null || active.Visibility != Visibility.Visible)
             Tab_Click(allTabs.First(b => b.Visibility == Visibility.Visible), new RoutedEventArgs());
-    }
-
-    private void NetworkSettings_Click(object sender, RoutedEventArgs e)
-    {
-        _host.Navigate("network");
     }
 
     private void BuildSidebar()
@@ -728,6 +723,7 @@ public partial class SettingsView : UserControl
             "hierarchy" => TabBtnHierarchy,
             "loader" => TabBtnLoader,
             "design" => TabBtnDesign,
+            "network" => TabBtnNetwork,
             // «Тикеты» в бете живут вкладкой настроек, а не пунктом меню (см. RolesConfig.BetaNavItems),
             // и в обход страниц поэтому не попадают вовсе. Именно на этой вкладке и пряталась вёрстка,
             // на которую пожаловался Илья: страница прокручивалась целиком, унося кнопки за край окна.
@@ -781,6 +777,7 @@ public partial class SettingsView : UserControl
         else if (sender == TabBtnReservations) { ReservationsTab.Visibility = Visibility.Visible; LoadReservationsTab(); }
         else if (sender == TabBtnTags) { TagsTab.Visibility = Visibility.Visible; LoadTagsTab(); }
         else if (sender == TabBtnTickets) { TicketsTab.Visibility = Visibility.Visible; ShowServicePage(TicketsTab, "tickets"); }
+        else if (sender == TabBtnNetwork) { NetworkTab.Visibility = Visibility.Visible; ShowServicePage(NetworkTab, "network"); }
         else if (sender == TabBtnHosting) { HostingTab.Visibility = Visibility.Visible; ShowServicePage(HostingTab, "hosting"); }
         else if (sender == TabBtnEmail) { EmailTab.Visibility = Visibility.Visible; LoadEmailTab(); }
         else if (sender == TabBtnQuickApps) QuickAppsTab.Visibility = Visibility.Visible;
@@ -1073,6 +1070,7 @@ public partial class SettingsView : UserControl
             host.Content = pageId switch
             {
                 "tickets" => new TicketsView(_services, _host),
+                "network" => new NetworkSyncView(_services, _host),
                 // HostingView просит именно модель главного окна, а не интерфейс хоста: ей нужны
                 // команды перехода. В настройках хост — он же и есть, просто типизирован шире.
                 "hosting" => _host as ViewModels.MainWindowViewModel is { } vm ? new HostingView(_services, vm) : null,
@@ -1086,6 +1084,7 @@ public partial class SettingsView : UserControl
         switch (host.Content)
         {
             case TicketsView tickets: tickets.RefreshIfActive(); break;
+            case NetworkSyncView network: network.ReloadForNavigation(); break;
             case HostingView hosting: hosting.RefreshIfActive(); break;
         }
     }

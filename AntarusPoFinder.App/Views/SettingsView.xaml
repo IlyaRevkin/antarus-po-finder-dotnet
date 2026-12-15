@@ -119,8 +119,8 @@
                  слишком много». Наверху остаётся то, куда ходят по работе; резервация номеров,
                  лоадер, печать, пользователи и уборка диска нужны считанные разы в месяц и занимали
                  ряд наравне с ежедневным. Сами вкладки никуда не делись и открываются отсюда. -->
-            <!-- Ссылка на существующую страницу сетевых дисков в обоих вариантах меню. -->
-            <Button x:Name="TabBtnNetwork" Style="{StaticResource NavButton}" Padding="16,8" Margin="0,0,4,0" Click="NetworkSettings_Click">
+            <!-- Настройки дисков открываются внутри настроек, сохраняя меню разделов. -->
+            <Button x:Name="TabBtnNetwork" Style="{StaticResource NavButton}" Padding="16,8" Margin="0,0,4,0" Click="Tab_Click">
                 <TextBlock Text="Сетевые диски" Style="{StaticResource NavButtonContentText}"/>
             </Button>
             <Button x:Name="TabBtnMore" Style="{StaticResource NavButton}" Padding="16,8" Margin="4,0,0,0"
@@ -2248,6 +2248,7 @@
              «Прошивки»/«Резервация»/«Пользователи» (см. примечание у MainScrollViewer выше).
              Содержимое — тот же TicketsView, кладётся кодом при первом заходе (ShowServicePage). -->
         <ContentControl x:Name="TicketsTab" Visibility="Collapsed"/>
+        <ContentControl x:Name="NetworkTab" Visibility="Collapsed"/>
         </Grid>
     </Grid>
 </UserControl>

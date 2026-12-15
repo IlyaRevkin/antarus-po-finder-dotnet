@@ -107,6 +107,9 @@ public partial class NetworkSyncView : UserControl
         RefreshIfActive();
     }
 
+    /// <summary>При возврате на вкладку перечитываем пути: их могли изменить на отдельной странице дисков.</summary>
+    public void ReloadForNavigation() => Load();
+
     private void RefreshTestFirmware()
     {
         var path = _services.FirmwareTestProfilePath;

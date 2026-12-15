@@ -272,7 +272,7 @@ public partial class ViewsRenderTests
     }
 
     [Fact]
-    public void SettingsMenu_NetworkUsesExistingRoute_AndCountKeepsIcon()
+    public void SettingsMenu_NetworkStaysInSettings_AndCountKeepsIcon()
     {
         Ui.Run(() =>
         {
@@ -287,7 +287,11 @@ public partial class ViewsRenderTests
             {
                 cfg.SetDesignExperimentEnabled(DesignExperiments.SettingsMenu.GroupedNavigation, true);
                 view.TabBtnNetwork.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Assert.Equal("network", host.LastNavigatedPage);
+                Assert.Null(host.LastNavigatedPage);
+                Assert.IsType<NetworkSyncView>(view.NetworkTab.Content);
+                Assert.Equal(Visibility.Visible, view.NetworkTab.Visibility);
+                Assert.Equal(Visibility.Collapsed, view.GeneralTab.Visibility);
+                Assert.Equal("Active", view.TabBtnNetwork.Tag);
                 var group = db.GetAllEquipmentGroups().First();
                 var subtype = db.GetSubtypesForGroup(group.Id!.Value).First();
                 var controller = db.GetAllControllerModels().First();
@@ -304,13 +308,21 @@ public partial class ViewsRenderTests
                     var content = Assert.IsType<Grid>(view.TabBtnModeration.Content);
                     Assert.Single(content.Children.OfType<System.Windows.Shapes.Path>());
                     Assert.Equal("Модерация (1)", Assert.Single(content.Children.OfType<TextBlock>()).Text);
-                    Assert.Equal(Visibility.Visible, view.GeneralTab.Visibility);
+                    Assert.Equal(Visibility.Collapsed, view.GeneralTab.Visibility);
                 }
                 cfg.SetDesignExperimentEnabled(DesignExperiments.SettingsMenu.GroupedNavigation, false);
                 Assert.Equal("Модерация (1)", view.TabBtnModeration.Content);
                 host.Navigate("sentinel");
                 view.TabBtnNetwork.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Assert.Equal("network", host.LastNavigatedPage);
+                Assert.Equal("sentinel", host.LastNavigatedPage);
+                Assert.Equal(Visibility.Visible, view.NetworkTab.Visibility);
+                view.TabBtnGeneral.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(Visibility.Visible, view.GeneralTab.Visibility);
+                Assert.Equal(Visibility.Collapsed, view.NetworkTab.Visibility);
+                var changedRoot = Path.Combine(Path.GetTempPath(), "network-settings-new-root");
+                cfg.SetRootPath(changedRoot);
+                view.TabBtnNetwork.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(changedRoot, Assert.IsType<NetworkSyncView>(view.NetworkTab.Content).RootPathInput.Text);
                 cfg.SetDesignExperimentEnabled(DesignExperiments.SettingsMenu.GroupedNavigation, true);
                 if (isBeta)
                     Assert.Equal("Модерация (1)", Assert.Single(Assert.IsType<Grid>(view.TabBtnModeration.Content).Children.OfType<TextBlock>()).Text);
