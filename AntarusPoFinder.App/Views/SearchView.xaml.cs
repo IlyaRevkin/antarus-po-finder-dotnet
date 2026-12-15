@@ -3425,9 +3425,8 @@ public partial class SearchView : UserControl
     /// бесполезен — он одинаков у всей линейки, и по нему нужный файл не найти.</summary>
     private void CopyName(HierarchyResult result)
     {
-        var text = FirmwareNaming
-            .CopyableVersionName(result.VersionRaw, result.IsOpc, result.RequestNum, result.CabinetSn)
-            .ToUpperInvariant();
+        var text = FirmwareNaming.CardCopyText(result.SourceName, result.Name, result.VersionRaw,
+            result.IsOpc, result.RequestNum, result.CabinetSn);
         // Пустой текст отклика — сознательно: кнопка сама становится «✓ Скопировано»,
         // см. ClipboardSafe.TrySetTextWithNote и тикет про «хлам уведомление».
         if (!ClipboardSafe.TrySetTextWithNote(text, this, _host, ""))

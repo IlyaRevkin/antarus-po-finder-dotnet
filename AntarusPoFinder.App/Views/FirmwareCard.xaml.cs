@@ -509,7 +509,7 @@ public partial class FirmwareCard : UserControl
         if (showSource)
         {
             SourceNameLabel.Text = $"Исходное название: {sourceName}";
-            SourceNameLabel.ToolTip = "Нажмите, чтобы скопировать исходное название файла.";
+            SourceNameLabel.ToolTip = "Нажмите, чтобы скопировать оба названия одной строкой.";
         }
 
         // ⚠️ АВТОР ОТДЕЛЬНОЙ СТРОКОЙ НА КАРТОЧКЕ НЕ ПОКАЗЫВАЕТСЯ — он уехал под значок «i»
@@ -1391,17 +1391,8 @@ public partial class FirmwareCard : UserControl
 
     private void SourceName_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
-        var source = Result?.SourceName;
-        if (string.IsNullOrWhiteSpace(source)) return;
-        try
-        {
-            Clipboard.SetText(source);
-            SourceNameLabel.ToolTip = "Исходное название скопировано";
-        }
-        catch (System.Runtime.InteropServices.ExternalException)
-        {
-            SourceNameLabel.ToolTip = "Не удалось скопировать: буфер обмена занят";
-        }
+        FlashCopyFeedback();
+        CopyNameRequested?.Invoke(this, EventArgs.Empty);
         e.Handled = true;
     }
 

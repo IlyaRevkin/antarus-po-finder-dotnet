@@ -162,6 +162,18 @@ public static class FirmwareNaming
     public static string CopyableVersionName(string versionRaw, bool isOpc, string requestNum, string cabinetSn) =>
         isOpc ? versionRaw + OpcMarkers(requestNum, cabinetSn) : versionRaw;
 
+    /// <summary>Оба названия одной строкой для переписки и заявок.</summary>
+    public static string CardCopyText(string? sourceName, string? finderName, string versionRaw,
+        bool isOpc, string requestNum, string cabinetSn)
+    {
+        static string OneLine(string? value) => (value ?? "").Replace('\r', ' ').Replace('\n', ' ').Trim();
+        var source = OneLine(sourceName);
+        var name = OneLine(finderName);
+        var version = OneLine(CopyableVersionName(versionRaw ?? "", isOpc, requestNum ?? "", cabinetSn ?? ""));
+        var finder = string.Join(" ", new[] { name, version }.Where(s => s.Length > 0));
+        return $"Исходное название: {(source.Length == 0 ? "не указано" : source)} Название в структуре Finder: {finder}";
+    }
+
     /// <summary>Обратная операция к BuildFirmwareFilename для двух ОПЦ-меток: «_(01312)» → номер
     /// заявки, «_SN00042» → заводской SN. Нужна досмотру диска (HierarchyService.ImportFwCandidates):
     /// версию, загруженную на другой машине, он видит только как папку с файлом, а заявки и SN нет

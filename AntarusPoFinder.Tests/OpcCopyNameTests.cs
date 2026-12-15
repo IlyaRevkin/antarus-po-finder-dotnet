@@ -14,6 +14,21 @@ namespace AntarusPoFinder.Tests;
 /// его некуда вставить.</summary>
 public class OpcCopyNameTests
 {
+    [Fact]
+    public void Карточка_копирует_оба_названия_одной_строкой_с_метками_опц()
+    {
+        var text = FirmwareNaming.CardCopyText("Исходник.psl", "КНС SMH4", "2.1.0004.0002", true, "01312", "00042");
+        Assert.Equal("Исходное название: Исходник.psl Название в структуре Finder: КНС SMH4 2.1.0004.0002_(01312)_SN00042", text);
+        Assert.DoesNotContain("\n", text);
+    }
+
+    [Fact]
+    public void Карточка_честно_показывает_отсутствующее_исходное_название()
+    {
+        var text = FirmwareNaming.CardCopyText(null, "КНС", "2.1.0004.0002", false, "", "");
+        Assert.Equal("Исходное название: не указано Название в структуре Finder: КНС 2.1.0004.0002", text);
+    }
+
     private static FwVersionNumber Version(string raw) => FwVersionNumber.Parse(raw)!;
 
     /// <summary>Главное: скопированное и имя файла на диске — одно и то же (без расширения).
