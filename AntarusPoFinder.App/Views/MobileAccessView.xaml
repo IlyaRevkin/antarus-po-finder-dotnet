@@ -38,7 +38,7 @@
 
             <TextBlock Text="ЗАЩИТА МОБИЛЬНОГО ДОСТУПА" Style="{StaticResource MutedText}" FontWeight="SemiBold" Margin="0,0,0,6"/>
             <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,8"
-                       Text="Все разделы открываются по одному адресу после входа в доменную учётную запись. Нужен доверенный на устройствах HTTPS-сертификат с IP этого компьютера в SAN; пароль не сохраняется."/>
+                       Text="Без настройки HTTPS работает прежний доступ по секретному адресу и QR, без входа. Для поиска схем и доменной авторизации администратор настраивает доверенный HTTPS-сертификат с IP этого компьютера в SAN."/>
             <StackPanel x:Name="MobileSecurityAdminPanel">
                 <TextBlock Text="IPv4-адрес этого компьютера" Margin="0,0,0,4"/>
                 <TextBox x:Name="MobileSecurityAddress" Margin="0,0,0,8" LostFocus="MobileSecuritySettings_LostFocus"/>

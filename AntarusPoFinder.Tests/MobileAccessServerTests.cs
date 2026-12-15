@@ -15,6 +15,26 @@ namespace AntarusPoFinder.Tests;
 /// на машине открыта сама программа.</summary>
 public class MobileAccessServerTests
 {
+    [Fact]
+    public void MissingSecurityConfiguration_RestoresLegacyAccess_WithoutDowngradingPartialConfiguration()
+    {
+        Assert.True(AntarusPoFinder.App.Views.MobileAccessView.UseLegacyAccess("", ""));
+        Assert.False(AntarusPoFinder.App.Views.MobileAccessView.UseLegacyAccess("10.0.67.61", ""));
+        Assert.False(AntarusPoFinder.App.Views.MobileAccessView.UseLegacyAccess("", "1234"));
+    }
+
+    [Theory]
+    [InlineData("/tok/s?q=test")]
+    [InlineData("/tok/s/file/abc")]
+    [InlineData("/tok/S/file/abc")]
+    public async Task LegacyQrAccess_DoesNotExposeSchematics(string path)
+    {
+        using var server = Start();
+        using var http = Client();
+        var response = await http.GetAsync($"http://127.0.0.1:{server.Port}{path}");
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
     private static MobileAccessServer Start(string token = "tok") =>
         new(0, token, (path, query) => new MobileSite.Page(200, $"путь=[{path}] запрос=[{query}]"));
 

@@ -187,6 +187,14 @@ public sealed class MobileAccessServer : IDisposable
 
             var tail = path.Length > pathToken.Length ? path[(pathToken.Length + 1)..] : "";
 
+            if (_authentication is null && (string.Equals(tail.Trim('/'), "s", StringComparison.OrdinalIgnoreCase)
+                || tail.TrimStart('/').StartsWith("s/", StringComparison.OrdinalIgnoreCase)))
+            {
+                Write(stream, 403, "text/html; charset=utf-8", MobileSite.Message("Схемы",
+                    "Поиск схем доступен после настройки защищённого входа HTTPS."));
+                return;
+            }
+
             var authenticatedUser = "";
             if (_authentication is not null && !_authentication.Authorize(stream, lines, method, tail, body, client.Client.RemoteEndPoint, Token, Port, out authenticatedUser))
                 return;

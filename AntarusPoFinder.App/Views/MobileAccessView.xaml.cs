@@ -38,6 +38,8 @@ public partial class MobileAccessView : UserControl
     private static MobileSchematicSearch? _schematics;
     private bool _securitySettingsLoaded;
     internal static bool MayManageSecurity(string? role) => AppSessions.IsAdmin(role);
+    internal static bool UseLegacyAccess(string? address, string? thumbprint) =>
+        string.IsNullOrWhiteSpace(address) && string.IsNullOrWhiteSpace(thumbprint);
     private bool CanManageSecurity => MayManageSecurity(_services.Cfg.CurrentRole());
     private static string MobileSecuritySettingsPath => Path.Combine(ConfigService.AppData, "mobile-security-settings.json");
     private sealed record MobileSecuritySettings(string Address, string Thumbprint);
@@ -138,7 +140,8 @@ public partial class MobileAccessView : UserControl
                 Render,
                 IoMap,
                 SubmitBug,
-                CreateAuthentication(),
+                UseLegacyAccess(MobileSecurityAddress.Text, MobileCertificateThumbprint.Text)
+                    ? null : CreateAuthentication(),
                 SubmitAuthenticatedBug,
                 OpenSchematic);
         }
@@ -160,9 +163,11 @@ public partial class MobileAccessView : UserControl
         }
 
         UrlBox.Text = _server.Url;
-        StateText.Text = _server.Url.StartsWith("https://127.0.0.1", System.StringComparison.Ordinal)
+        StateText.Text = _server.Url.Contains("://127.0.0.1", System.StringComparison.Ordinal)
             ? "Сети нет — с телефона этот адрес не откроется."
-            : "Откройте адрес в браузере телефона и добавьте в закладки — дальше код сканировать не нужно.";
+            : _server.Url.StartsWith("http://", System.StringComparison.Ordinal)
+                ? "Откройте QR на телефоне. Доступ защищён только секретным адресом, без входа; поиск схем отключён до настройки HTTPS."
+                : "Откройте адрес в браузере телефона и добавьте в закладки — дальше код сканировать не нужно.";
         ShowQr(_server.Url);
     }
 
