@@ -112,6 +112,20 @@ public partial class MobileAccessView : UserControl
             return;
         }
 
+        if (System.Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX") == "1")
+        {
+            _server?.Dispose();
+            _server = null;
+            _schematics?.Dispose();
+            _schematics = null;
+            StateText.Text = "В тестовом профиле мобильный сервер отключён.";
+            UrlBox.Text = "";
+            QrImage.Source = null;
+            CopyButton.IsEnabled = false;
+            ResetButton.IsEnabled = false;
+            return;
+        }
+
         CopyButton.IsEnabled = true;
         ResetButton.IsEnabled = true;
 
