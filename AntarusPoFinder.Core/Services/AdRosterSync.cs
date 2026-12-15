@@ -19,6 +19,7 @@ public record AdRosterSyncResult(int Added, int RoleChanged, int Confirmed, int 
     IReadOnlyList<string> OtherDomainLogins)
 {
     public int OtherDomain => OtherDomainLogins.Count;
+    public IReadOnlyList<string> PendingLogins { get; init; } = Array.Empty<string>();
 }
 
 /// <summary>ПРИВЕСТИ РОСТЕР «Пользователи» К ТОМУ, ЧТО РЕАЛЬНО В ДОМЕНЕ.
@@ -91,13 +92,12 @@ public static class AdRosterSync
     {
         var allMembers = members.ToList();
         var resolved = ResolveRoles(allMembers);
-        foreach (var ambiguous in allMembers.Where(m => m.Role.Length == 0))
-            resolved.Remove(AppUserAuthService.NormalizeAdLogin(ambiguous.Login));
         var observed = new HashSet<string>(allMembers.Where(m => !string.IsNullOrWhiteSpace(m.Login))
             .Select(m => AppUserAuthService.NormalizeAdLogin(m.Login)), StringComparer.OrdinalIgnoreCase);
         var checkedAt = now.ToString("yyyy-MM-dd HH:mm");
         int added = 0, changed = 0, confirmed = 0, missing = 0;
         var otherDomain = new List<string>();
+        var pending = new List<string>();
 
         foreach (var (login, role) in resolved)
         {
@@ -128,15 +128,13 @@ public static class AdRosterSync
         }
 
         // Общая AD-группа подтверждает членство, но не конкретную роль приложения.
-        // Существующие права не меняем, новым выдаём минимальную роль.
+        // Существующие права не меняем, новых оставляем без учётной записи и рабочей роли.
         foreach (var login in observed.Where(login => login.Length > 0 && !resolved.ContainsKey(login)))
         {
             var existing = db.FindAppUserByLogin(login);
             if (existing is null)
             {
-                var created = db.CreateAppUserFromDomain(login, "naladchik", checkedAt);
-                db.SetAppUserRole(created.Id!.Value, "naladchik", AppUserRoleSource.Unknown);
-                added++;
+                pending.Add(login);
             }
             else
             {
@@ -163,6 +161,6 @@ public static class AdRosterSync
                 missing++;
             }
 
-        return new AdRosterSyncResult(added, changed, confirmed, missing, otherDomain);
+        return new AdRosterSyncResult(added, changed, confirmed, missing, otherDomain) { PendingLogins = pending };
     }
 }

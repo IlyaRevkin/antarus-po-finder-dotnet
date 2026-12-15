@@ -35,9 +35,6 @@ public static class RoleFromGroups
         var claimed = groups.Where(g => !string.IsNullOrWhiteSpace(g)).Select(g => g.Trim()).ToList();
         if (claimed.Count == 0) return null;
 
-        if (RolesHighestFirst.Any(role => IsSharedGroup(cfg, role) &&
-            claimed.Any(g => Matches(g, cfg.Get($"ad_group_{role}").Trim())))) return null;
-
         foreach (var role in RolesHighestFirst)
         {
             var configured = cfg.Get($"ad_group_{role}").Trim();
@@ -55,6 +52,10 @@ public static class RoleFromGroups
             !string.IsNullOrWhiteSpace(cfg.Get($"ad_group_{other}")) &&
             Matches(group, cfg.Get($"ad_group_{other}").Trim())));
     }
+
+    public static bool HasSharedMembership(ConfigService cfg, IEnumerable<string>? groups) =>
+        groups is not null && groups.Where(g => !string.IsNullOrWhiteSpace(g)).Any(g =>
+            RolesHighestFirst.Any(role => IsSharedGroup(cfg, role) && Matches(g.Trim(), cfg.Get($"ad_group_{role}").Trim())));
 
     private static bool Matches(string claimed, string configured) =>
         string.Equals(claimed, configured, StringComparison.OrdinalIgnoreCase)

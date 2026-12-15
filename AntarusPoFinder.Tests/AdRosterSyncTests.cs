@@ -27,9 +27,19 @@ public class AdRosterSyncTests
         db.SetAppUserRole(existing.Id!.Value, "programmer");
         var result = AdRosterSync.Apply(db, new[] { new AdGroupMember("", "pavlov.n"), new AdGroupMember("", "new.user") }, true, Now);
         Assert.Equal("programmer", db.FindAppUserByLogin("pavlov.n")!.Role);
-        Assert.Equal("naladchik", db.FindAppUserByLogin("new.user")!.Role);
-        Assert.Equal("", db.FindAppUserByLogin("new.user")!.FirstLoginAt);
+        Assert.Null(db.FindAppUserByLogin("new.user"));
+        Assert.Contains("new.user", result.PendingLogins);
         Assert.Equal(0, result.NotFoundInDomain);
+    }
+
+    [Fact]
+    public void SharedMembershipDoesNotOverrideUniqueRole()
+    {
+        using var dbFile = new TempDb();
+        using var db = new Database(dbFile.Path);
+        var result = AdRosterSync.Apply(db, new[] { new AdGroupMember("", "pavlov.n"), new AdGroupMember("programmer", "pavlov.n") }, true, Now);
+        Assert.Equal("programmer", db.FindAppUserByLogin("pavlov.n")!.Role);
+        Assert.Empty(result.PendingLogins);
     }
     private static DateTime Now => new(2026, 11, 5, 12, 0, 0);
 

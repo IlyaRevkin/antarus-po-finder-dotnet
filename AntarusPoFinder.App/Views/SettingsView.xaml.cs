@@ -3357,11 +3357,12 @@ public partial class SettingsView : UserControl
     {
         public AppUser Record { get; init; } = null!;
         public bool SessionOnly => Record.Id is null;
+        public bool PendingDomain { get; init; }
         public string AdLogin => Record.AdLogin;
-        public string RoleLabel => SessionOnly ? "не подтверждена" : RolesConfig.RoleLabel(Record.Role);
+        public string RoleLabel => PendingDomain ? "ожидает назначения" : SessionOnly ? "не подтверждена" : RolesConfig.RoleLabel(Record.Role);
         /// <summary>«Откуда роль» — см. AppUserRoleSource. Именно этого столбца не хватало, чтобы
         /// по таблице можно было ответить на вопрос «почему роль не та».</summary>
-        public string RoleSourceLabel => SessionOnly ? "Из сеанса · не учётная запись" : AppUserRoleSource.Label(Record);
+        public string RoleSourceLabel => PendingDomain ? "Из AD · роль не определена" : SessionOnly ? "Из сеанса · не учётная запись" : AppUserRoleSource.Label(Record);
         public string DomainCheckLabel => AppUserRoleSource.CheckLabel(Record);
         /// <summary>«Домен входа» — из какого домена этот человек входил в последний раз. Ответ на
         /// «а другие к какому домену относятся»: про свой компьютер Windows отвечает сама
@@ -3369,7 +3370,7 @@ public partial class SettingsView : UserControl
         public string LogonDomainLabel => AppUserRoleSource.LogonDomainLabel(Record);
         public string FirstLoginAt => Record.FirstLoginAt;
         public string LastLoginAt => Record.LastLoginAt;
-        public string GroupsDetails => SessionOnly
+        public string GroupsDetails => PendingDomain ? "Общая AD-группа не определяет роль. Выберите роль и нажмите «Сменить роль»." : SessionOnly
             ? "Имя записано в сеансе и может быть именем Windows. Вход по AD не подтверждён; роль назначить нельзя."
             : Record.AdGroupsCapturedAt.Length == 0
             ? $"Снимка групп ещё нет. {AttemptStatus}"
@@ -3384,11 +3385,15 @@ public partial class SettingsView : UserControl
     /// UsersFilterInput/ApplyUsersFilter). Пользователей обычно не так много, чтобы городить
     /// запрос к БД под каждое нажатие клавиши — фильтруем уже загруженный список.</summary>
     private List<UserRow> _allUsersData = new();
+    private List<string> _pendingDomainUsers = new();
 
     private void LoadUsersTab()
     {
         _allUsersData = _services.Db.GetAppUsers().Select(u => new UserRow { Record = u }).ToList();
         var known = new HashSet<string>(_allUsersData.Select(u => AppUserAuthService.NormalizeAdLogin(u.AdLogin)), StringComparer.OrdinalIgnoreCase);
+        foreach (var name in _pendingDomainUsers)
+            if (known.Add(AppUserAuthService.NormalizeAdLogin(name)))
+                _allUsersData.Add(new UserRow { Record = new AppUser { AdLogin = name }, PendingDomain = true });
         foreach (var session in _services.Db.GetSessions())
         {
             var name = session.UserLogin.Trim();
@@ -3483,6 +3488,7 @@ public partial class SettingsView : UserControl
             // Домен передаётся в сверку: по нему видно, кого спрашивать было бессмысленно —
             // человека, который входит из другого домена, в этих группах нет и быть не должно.
             var result = AdRosterSync.Apply(_services.Db, scan.Members, scan.Complete, DateTime.Now, domain);
+            _pendingDomainUsers = result.PendingLogins.ToList();
             LoadUsersTab();
 
             // Правда должна доехать до остальных машин, иначе сверку пришлось бы делать на каждой.
@@ -3520,12 +3526,13 @@ public partial class SettingsView : UserControl
 
         if (scan.Probes.Where(p => p.Configured).Any(p => RoleFromGroups.GroupNamesMatch(p.GroupName, RoleFromGroups.SharedCorporateGroup) || scan.Probes.Any(other => other.Configured &&
             other.Role != p.Role && RoleFromGroups.GroupNamesMatch(other.GroupName, p.GroupName))))
-            lines.Add("Общая AD-группа подтверждает членство, но не определяет роль. Существующие роли сохранены, новые пользователи получают минимальную роль.");
+            lines.Add("Общая AD-группа подтверждает членство, но не определяет роль. Существующие роли сохранены, новые ожидают назначения без рабочей роли.");
 
         lines.Add("");
         lines.Add($"Заведено новых: {result.Added}");
         lines.Add($"Ролей исправлено: {result.RoleChanged}");
         lines.Add($"Подтверждено прежних: {result.Confirmed}");
+        if (result.PendingLogins.Count > 0) lines.Add($"Ожидают назначения роли: {result.PendingLogins.Count}");
 
         if (scan.Complete)
             lines.Add($"В домене не найдено (оставлены как были): {result.NotFoundInDomain}");
@@ -3559,9 +3566,9 @@ public partial class SettingsView : UserControl
     {
         if (!DataGridClickGuard.IsOverDataRow(e)) return;
         if (UsersGrid.SelectedItem is not UserRow row) return;
-        if (row.SessionOnly) return;
+        if (row.SessionOnly && !row.PendingDomain) return;
 
-        UserRoleCombo.SelectedValue = row.Record.Role;
+        UserRoleCombo.SelectedValue = row.PendingDomain ? null : row.Record.Role;
         UserRoleCombo.Focus();
         UserRoleCombo.IsDropDownOpen = true;
     }
@@ -3573,7 +3580,7 @@ public partial class SettingsView : UserControl
             AppMessageBox.Show("Выберите пользователя в таблице.", "Пользователи", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        if (row.SessionOnly)
+        if (row.SessionOnly && !row.PendingDomain)
         {
             AppMessageBox.Show("Это имя из сеанса; вход по AD не подтверждён. Назначить роль можно после входа пользователя по AD.", "Пользователи", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
@@ -3590,7 +3597,15 @@ public partial class SettingsView : UserControl
             return;
         }
 
-        _services.Db.SetAppUserRole(row.Record.Id!.Value, selected.RoleId);
+        if (row.PendingDomain)
+        {
+            var user = _services.Db.FindAppUserByLogin(AppUserAuthService.NormalizeAdLogin(row.AdLogin));
+            if (user is not null && !RolesConfig.CanAssignUserRole(_services.Cfg.CurrentRole(), user.Role, selected.RoleId)) return;
+            user ??= _services.Db.CreateAppUserFromDomain(AppUserAuthService.NormalizeAdLogin(row.AdLogin), selected.RoleId, DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
+            _services.Db.SetAppUserRole(user.Id!.Value, selected.RoleId);
+            _pendingDomainUsers.Remove(row.AdLogin);
+        }
+        else _services.Db.SetAppUserRole(row.Record.Id!.Value, selected.RoleId);
         LoadUsersTab();
         _host.ShowStatus($"Роль «{row.AdLogin}» изменена на «{selected.Label}»", category: NotificationCategory.SettingsChanged);
     }

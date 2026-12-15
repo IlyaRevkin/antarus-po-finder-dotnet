@@ -57,8 +57,14 @@ public static class WindowsGroupAuth
         DetectRoleForUser(cfg, domain, login, password, out _);
 
     public static string? DetectRoleForUser(ConfigService cfg, string domain, string login, string password,
-        out Task<AdGroupList> groups)
+        out Task<AdGroupList> groups) => DetectRoleForUser(cfg, domain, login, password, out groups, out _);
+
+    public static string? DetectRoleForUser(ConfigService cfg, string domain, string login, string password,
+        out Task<AdGroupList> groups, out bool sharedMembership)
     {
+        // Если каталог не ответил, нельзя считать общую группу отсутствующей и заводить
+        // нового наладчика по умолчанию. Известная отдельная роль всё равно имеет приоритет.
+        sharedMembership = RoleFromGroups.RolesHighestFirst.Any(role => RoleFromGroups.IsSharedGroup(cfg, role));
         groups = Task.FromResult(new AdGroupList(new(), false,
             "Сведения о группах не снялись: учётная запись в каталоге недоступна.")
             { ObservedAt = DateTime.UtcNow.ToString("O") });
@@ -71,6 +77,8 @@ public static class WindowsGroupAuth
             user = UserPrincipal.FindByIdentity(ctx, login);
             if (user is null) return null;
 
+            sharedMembership = false;
+
             foreach (var role in RoleFromGroups.RolesHighestFirst)
             {
                 var group = cfg.Get($"ad_group_{role}");
@@ -78,13 +86,14 @@ public static class WindowsGroupAuth
                 try
                 {
                     using var groupPrincipal = GroupPrincipal.FindByIdentity(ctx, group);
+                    if (groupPrincipal is null && RoleFromGroups.IsSharedGroup(cfg, role)) sharedMembership = true;
                     if (groupPrincipal is not null && user.IsMemberOf(groupPrincipal))
                     {
-                        if (RoleFromGroups.IsSharedGroup(cfg, role)) { detectedRole = null; break; }
+                        if (RoleFromGroups.IsSharedGroup(cfg, role)) { sharedMembership = true; continue; }
                         detectedRole ??= role;
                     }
                 }
-                catch { /* Отказ одной группы не мешает проверить следующую роль. */ }
+                catch { if (RoleFromGroups.IsSharedGroup(cfg, role)) sharedMembership = true; }
             }
 
             // Сначала заканчиваем прежнюю проверку роли, затем передаём владение в фон.

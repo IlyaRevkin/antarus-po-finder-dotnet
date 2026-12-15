@@ -168,7 +168,7 @@ public partial class AdStartupLoginDialog : Window
         // У AD-провайдера identity.Groups пуст намеренно: роль определяется прямым запросом групп в
         // AD — тем же вызовом, что и до появления слоя провайдеров. Ветка «группы пришли claim'ом»
         // живёт в SsoAuth_Click ниже и считает роль по тем же настройкам через RoleFromGroups.
-        var groupRole = WindowsGroupAuth.DetectRoleForUser(_cfg, domain, login, password, out var groupSnapshot);
+        var groupRole = WindowsGroupAuth.DetectRoleForUser(_cfg, domain, login, password, out var groupSnapshot, out var sharedMembership);
 
         string role;
         var isNewUser = false;
@@ -181,6 +181,11 @@ public partial class AdStartupLoginDialog : Window
         }
         else
         {
+            if (sharedMembership && _services.Db.FindAppUserByLogin(normalized) is null)
+            {
+                ShowError("Общая AD-группа не определяет роль. Попросите администратора назначить её в списке пользователей.");
+                return;
+            }
             isNewUser = _services.Db.FindAppUserByLogin(normalized) is null;
             var user = _services.Db.TouchOrCreateAppUser(normalized);
             role = user.Role;
@@ -244,6 +249,11 @@ public partial class AdStartupLoginDialog : Window
             var isNewUser = false;
             if (role is null)
             {
+                if (RoleFromGroups.HasSharedMembership(_cfg, identity.Groups) && _services.Db.FindAppUserByLogin(normalized) is null)
+                {
+                    ShowError("Общая AD-группа не определяет роль. Попросите администратора назначить её в списке пользователей.");
+                    return;
+                }
                 isNewUser = _services.Db.FindAppUserByLogin(normalized) is null;
                 var user = _services.Db.TouchOrCreateAppUser(normalized);
                 role = user.Role;

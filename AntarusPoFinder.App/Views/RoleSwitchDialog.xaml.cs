@@ -116,7 +116,7 @@ public partial class RoleSwitchDialog : Window
 
         var normalized = AppUserAuthService.NormalizeAdLogin(login);
 
-        var groupRole = WindowsGroupAuth.DetectRoleForUser(_cfg, domain, login, password, out var groupSnapshot);
+        var groupRole = WindowsGroupAuth.DetectRoleForUser(_cfg, domain, login, password, out var groupSnapshot, out var sharedMembership);
         if (groupRole is not null)
         {
             RecordRememberChoice(normalized);
@@ -131,6 +131,12 @@ public partial class RoleSwitchDialog : Window
         }
 
         var isNewUser = _db.FindAppUserByLogin(normalized) is null;
+        if (isNewUser && sharedMembership)
+        {
+            ErrorText.Text = "Общая AD-группа не определяет роль. Попросите администратора назначить её в списке пользователей.";
+            ErrorText.Visibility = Visibility.Visible;
+            return;
+        }
         var user = _db.TouchOrCreateAppUser(normalized);
         // Тот же факт, что и в окне входа: из какого домена человек вошёл (см. AppUser.LogonDomain).
         if (user.Id is not null) _db.RecordAppUserLogonDomain(user.Id.Value, domain);

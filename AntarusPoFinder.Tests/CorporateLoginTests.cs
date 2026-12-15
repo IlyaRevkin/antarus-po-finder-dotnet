@@ -25,7 +25,7 @@ public class CorporateLoginTests
             cfg.Set("ad_group_programmer", "Staff");
             cfg.Set("ad_group_naladchik", "Technicians");
             Assert.Null(RoleFromGroups.Detect(cfg, new[] { "Staff" }));
-            Assert.Null(RoleFromGroups.Detect(cfg, new[] { "Staff", "Technicians" }));
+            Assert.Equal("naladchik", RoleFromGroups.Detect(cfg, new[] { "Staff", "Technicians" }));
         }
     }
 
@@ -37,6 +37,8 @@ public class CorporateLoginTests
         {
             cfg.Set("ad_group_superadmin", RoleFromGroups.SharedCorporateGroup);
             Assert.Null(RoleFromGroups.Detect(cfg, new[] { RoleFromGroups.SharedCorporateGroup }));
+            Assert.True(RoleFromGroups.HasSharedMembership(cfg, new[] { RoleFromGroups.SharedCorporateGroup }));
+            Assert.False(RoleFromGroups.HasSharedMembership(cfg, new[] { "other" }));
             Assert.Null(RoleFromGroups.Detect(cfg, new[] { "CN=ant антарус разработка и наладка асутп,OU=Groups,DC=elita,DC=local" }));
             Assert.Null(RoleFromGroups.Detect(cfg, new[] { "/Other/Staff", "/ANT/" + RoleFromGroups.SharedCorporateGroup }));
             Assert.False(RoleFromGroups.GroupNamesMatch("CN=Admins,OU=One,DC=elita", "CN=Admins,OU=Two,DC=elita"));
