@@ -16,6 +16,15 @@ namespace AntarusPoFinder.Tests;
 
 public partial class ViewsRenderTests
 {
+    private static StackPanel PreviewVersions(FirmwareCard card)
+    {
+        Assert.True(card.IsTestPreview);
+        Assert.Equal("Текущая версия не подтверждена", ((TextBlock)card.FindName("MetaLabel")).Text);
+        var actions = (Panel)card.FindName("ActionsPanel");
+        var button = Assert.Single(actions.Children.OfType<Button>());
+        Assert.StartsWith("Версии (", button.Content.ToString());
+        return Assert.IsType<StackPanel>(button.Tag);
+    }
     [Theory]
     [InlineData(false, "Текущая версия не определена")]
     [InlineData(true, "Другая выключенная версия — текущая")]
@@ -33,8 +42,8 @@ public partial class ViewsRenderTests
                 .Invoke(view, new object[] { rows });
             var results = (Panel)view.FindName("ResultsPanel");
             Assert.Contains(results.Children.OfType<TextBlock>(), x => x.Text.Contains("Версии для обзора"));
-            var group = Assert.IsType<Expander>(Assert.Single(results.Children.OfType<Border>()).Child);
-            var version = Assert.Single(Assert.IsType<StackPanel>(group.Content).Children.OfType<Grid>());
+            var group = Assert.Single(results.Children.OfType<FirmwareCard>());
+            var version = Assert.Single(PreviewVersions(group).Children.OfType<Grid>());
             var summary = Assert.Single(version.Children.OfType<StackPanel>());
             Assert.Contains(summary.Children.OfType<TextBlock>(), x => x.Text.Contains(expected));
             Assert.Empty(version.Children.OfType<Button>());
@@ -56,9 +65,8 @@ public partial class ViewsRenderTests
             typeof(SearchView).GetMethod("AddSandboxUnverifiedCards", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(view, new object[] { rows });
             var results = (Panel)view.FindName("ResultsPanel");
-            var border = Assert.Single(results.Children.OfType<Border>());
-            var expander = Assert.IsType<Expander>(border.Child);
-            var versions = Assert.IsType<StackPanel>(expander.Content);
+            var border = Assert.Single(results.Children.OfType<FirmwareCard>());
+            var versions = PreviewVersions(border);
             var panel = Assert.Single(versions.Children.OfType<Grid>());
             Assert.Empty(panel.Children.OfType<FirmwareCard>());
             var stacks = panel.Children.OfType<StackPanel>().ToArray();
@@ -90,11 +98,10 @@ public partial class ViewsRenderTests
                     new FirmwareSandboxUnverified("НГР", "КНС", "SMH4", "2.1.0004.0003", @"C:\test\ПО\opc", "opc.psl", "", "", true, "Нет совпадения") };
                 typeof(SearchView).GetMethod("AddSandboxUnverifiedCards", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(view, new object[] { rows });
                 var results = (Panel)view.FindName("ResultsPanel");
-                var groups = results.Children.OfType<Border>().Select(b => Assert.IsType<Expander>(b.Child)).ToArray();
+                var groups = results.Children.OfType<FirmwareCard>().ToArray();
                 Assert.Equal(2, groups.Length);
-                Assert.Equal(2, Assert.IsType<StackPanel>(groups[0].Content).Children.Count);
-                Assert.Equal(1, Assert.IsType<StackPanel>(groups[1].Content).Children.Count);
-                groups[0].IsExpanded = true;
+                Assert.Equal(2, PreviewVersions(groups[0]).Children.Count);
+                Assert.Single(PreviewVersions(groups[1]).Children);
                 view.Measure(new System.Windows.Size(1000, 800)); view.Arrange(new System.Windows.Rect(0, 0, 1000, 800)); view.UpdateLayout();
                 var image = new System.Windows.Media.Imaging.RenderTargetBitmap(1000, 800, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
                 image.Render(view);
@@ -144,15 +151,13 @@ public partial class ViewsRenderTests
             typeof(AppServices).GetField("_firmwareTestIndex", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(services, index);
             var changed = (EventHandler)typeof(AppServices).GetField("FirmwareTestProfileChanged", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(services)!;
             changed(services, EventArgs.Empty);
-            Assert.Empty(results.Children.OfType<FirmwareCard>());
+            Assert.All(results.Children.OfType<FirmwareCard>(), card => Assert.True(card.IsTestPreview));
             Assert.Contains(results.Children.OfType<Button>(), b => b.Content.ToString()!.Contains("замечания"));
-            var testCard = Assert.Single(results.Children.OfType<Border>());
-            var expander = Assert.IsType<Expander>(testCard.Child);
-            Assert.False(expander.IsExpanded);
-            var versions = Assert.IsType<StackPanel>(expander.Content);
+            var testCard = Assert.Single(results.Children.OfType<FirmwareCard>());
+            var versions = PreviewVersions(testCard);
             Assert.Contains(versions.Children.OfType<Grid>(), p => p.Children.OfType<StackPanel>().Any(s => s.Children.OfType<TextBlock>().Any(t => t.Text.Contains("new.psl"))));
             services.DisableFirmwareTestProfile();
-            Assert.Empty(results.Children.OfType<Border>());
+            Assert.DoesNotContain(results.Children.OfType<FirmwareCard>(), card => card.IsTestPreview);
             search.Invoke(view, new object[] { "separatetestword" });
             Assert.NotEmpty(results.Children.OfType<FirmwareCard>());
         });

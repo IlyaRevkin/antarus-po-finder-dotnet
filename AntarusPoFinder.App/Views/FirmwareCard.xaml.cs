@@ -251,6 +251,9 @@ public partial class FirmwareCard : UserControl
     private readonly ConfigService? _config;
     private FirmwareCardFlags? _lastFlags;
     private bool _compact;
+    private Action? _testPreviewVersions;
+    private string _testPreviewButtonText = "";
+    public bool IsTestPreview => _testPreviewVersions is not null;
     private readonly int _syncStatusIndex;
 
     public FirmwareCard() : this(null) { }
@@ -289,6 +292,11 @@ public partial class FirmwareCard : UserControl
     private void RefreshDesign()
     {
         if (_lastFlags is null || _compact == (_config?.UseDesignExperiment(DesignExperiments.FirmwareCard.CompactLayout) == true)) return;
+        if (_testPreviewVersions is not null)
+        {
+            ConfigureTestPreview(Result, _testPreviewButtonText, _testPreviewVersions);
+            return;
+        }
         // Режим мог поменяться через другую карточку после последнего обхода диска.
         Configure(Result, _lastFlags with { ConnectionMode = _connectionMode });
     }
@@ -771,6 +779,32 @@ public partial class FirmwareCard : UserControl
             _syncStatusShown = true;
             ShowInitialSyncStatus(flags);
         }
+    }
+
+    /// <summary>Только обзор новой структуры: версию и связь с базой не придумываем.</summary>
+    public void ConfigureTestPreview(HierarchyResult result, string buttonText, Action showVersions)
+    {
+        _testPreviewVersions = showVersions;
+        _testPreviewButtonText = buttonText;
+        Configure(result, new FirmwareCardFlags());
+        VersionLabel.Text = "";
+        VersionLabel.ToolTip = null;
+        BugIcon.Visibility = Visibility.Collapsed;
+        InfoIcon.Visibility = Visibility.Collapsed;
+        CopyRow.Visibility = Visibility.Collapsed;
+        SourceNameLabel.Visibility = Visibility.Collapsed;
+        CompatibilityLabel.Visibility = Visibility.Collapsed;
+        ReplacementLabel.Visibility = Visibility.Collapsed;
+        SyncStatusLabel.Visibility = Visibility.Collapsed;
+        TagsView.Visibility = Visibility.Collapsed;
+        ExecutionPanel.Visibility = Visibility.Collapsed;
+        MetaLabel.Text = "Текущая версия не подтверждена";
+        MetaLabel.Visibility = Visibility.Visible;
+        var header = CardContent.Children.OfType<Grid>().FirstOrDefault();
+        if (header is not null) { header.IsHitTestVisible = false; header.ToolTip = null; }
+        MorePanel.Children.Clear();
+        ActionsPanel.Children.Clear();
+        ActionsPanel.Children.Add(MakeActionButton(buttonText, (_, _) => showVersions()));
     }
 
     private bool _syncStatusShown;

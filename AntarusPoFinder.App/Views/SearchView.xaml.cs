@@ -766,7 +766,8 @@ public partial class SearchView : UserControl
         if (items.Count == 0) return;
         ResultsPanel.Children.Add(new TextBlock { Text = $"Версии для обзора: {items.Count}. Загрузка и изменение отключены до проверки текущего состояния.",
             FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 8) });
-        var groups = FirmwareTestGrouping.Create(items, x => x.Group, x => x.Subtype, x => x.Controller, x => x.IsOpc);
+        var groups = FirmwareTestGrouping.Create(items, x => x.Group, x => x.Subtype, x => x.Controller, x => x.IsOpc,
+            x => FirmwareTestGrouping.OpcIdentity(x.Folder, x.Filename));
         foreach (var group in groups.Take(300))
         {
             var versions = new StackPanel();
@@ -816,20 +817,39 @@ public partial class SearchView : UserControl
             }
             versions.Children.Add(panel);
             }
-            ResultsPanel.Children.Add(CreateTestGroupCard(group.Equipment, group.Subtype, group.Controller, group.IsOpc, group.Versions.Count, versions));
+            var first = group.Versions[0];
+            ResultsPanel.Children.Add(CreateTestGroupCard(group.Equipment, group.Subtype, group.Controller, group.IsOpc, group.Versions.Count, versions, first.Folder, first.Filename));
         }
         if (groups.Count > 300) ResultsPanel.Children.Add(new TextBlock { Text = "Показаны первые 300 групп. Уточните запрос.", TextWrapping = TextWrapping.Wrap });
     }
 
-    private Border CreateTestGroupCard(string equipment, string subtype, string controller, bool isOpc, int count, StackPanel versions)
+    private FirmwareCard CreateTestGroupCard(string equipment, string subtype, string controller, bool isOpc, int count, StackPanel versions, string folder, string filename)
     {
         var title = string.Join(" / ", new[] { equipment, subtype, controller }.Where(x => !string.IsNullOrWhiteSpace(x)));
-        if (isOpc) title += " · ОПЦ";
-        var header = new StackPanel();
-        header.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
-        header.Children.Add(new TextBlock { Text = $"Версий: {count} · статус не определён", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0) });
-        var expander = new Expander { Header = header, Content = versions, IsExpanded = false };
-        return new Border { Style = (Style)FindResource("CardBorder"), Margin = new Thickness(0, 0, 0, 8), Child = expander };
+        var request = "";
+        var serial = "";
+        if (isOpc)
+        {
+            var identity = FirmwareTestGrouping.OpcIdentity(folder, filename);
+            if (!identity.StartsWith("PATH:", StringComparison.Ordinal))
+            {
+                var parts = identity.Split('|');
+                request = parts[0]["REQUEST:".Length..];
+                serial = parts[1]["SERIAL:".Length..];
+            }
+        }
+        var card = new FirmwareCard(_services.Cfg);
+        card.ConfigureTestPreview(new HierarchyResult { Name = title, EquipmentType = equipment,
+            SubtypeName = subtype, Controller = controller, IsOpc = isOpc, RequestNum = request, CabinetSn = serial }, $"Версии ({count})", () =>
+        {
+            var scroll = new ScrollViewer { Content = versions, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            var dialog = new Window { Title = $"Версии — {title}", Width = 760, Height = 560,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = Window.GetWindow(this), Content = scroll };
+            dialog.ShowDialog();
+            scroll.Content = null;
+        });
+        ((Button)((Panel)card.FindName("ActionsPanel")).Children[0]).Tag = versions;
+        return card;
     }
 
     private void PerformFirmwareSearch(string query)
@@ -1065,7 +1085,8 @@ public partial class SearchView : UserControl
     private void PerformTestFirmwareSearch(FirmwareTestIndex index, string query)
     {
         var matches = index.Search(query);
-        var groups = FirmwareTestGrouping.Create(matches, x => x.Group, x => x.Subtype, x => x.Controller, x => x.IsOpc);
+        var groups = FirmwareTestGrouping.Create(matches, x => x.Group, x => x.Subtype, x => x.Controller, x => x.IsOpc,
+            x => FirmwareTestGrouping.OpcIdentity(x.Folder, x.Filename));
         _foundCount = groups.Count;
         _foundFiltered = false;
         UpdateFoundLabel();
@@ -1160,7 +1181,8 @@ public partial class SearchView : UserControl
             panel.Children.Add(actions);
             versions.Children.Add(panel);
             }
-            ResultsPanel.Children.Add(CreateTestGroupCard(group.Equipment, group.Subtype, group.Controller, group.IsOpc, group.Versions.Count, versions));
+            var first = group.Versions[0];
+            ResultsPanel.Children.Add(CreateTestGroupCard(group.Equipment, group.Subtype, group.Controller, group.IsOpc, group.Versions.Count, versions, first.Folder, first.Filename));
         }
         if (groups.Count > 300)
             ResultsPanel.Children.Add(new TextBlock { Text = "Показаны первые 300 групп. Уточните запрос.", TextWrapping = TextWrapping.Wrap });
