@@ -619,44 +619,9 @@ public partial class HostingView : UserControl
     private async void PublishMissing_Click(object sender, RoutedEventArgs e) =>
         await PublishAsync(_items, onlyMissing: true, "Выкладка недостающего");
 
-    private async void PublishSelected_Click(object sender, RoutedEventArgs e)
-    {
-        var selected = ItemsGrid.SelectedItems.OfType<Row>().Select(r => r.Item).ToList();
-        if (selected.Count != 1)
-        {
-            AppMessageBox.Show("Выберите одну конкретную инструкцию.", "Хранилище", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-        var item = selected[0];
-        if (string.IsNullOrWhiteSpace(item.SourcePath) || !File.Exists(item.SourcePath) ||
-            !string.Equals(Path.GetExtension(item.SourcePath), ".pdf", StringComparison.OrdinalIgnoreCase))
-        {
-            AppMessageBox.Show("Нужен существующий PDF инструкции. Публикация папок и других файлов отключена.", "Хранилище", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
-        var settings = _services.InstructionS3();
-        long length;
-        try { length = new FileInfo(item.SourcePath).Length; }
-        catch (Exception ex) { AppMessageBox.Show($"Не удалось проверить размер: {ex.Message}", "Хранилище", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
-        if (length > settings.MaxFileBytes && settings.HardSizeLimit)
-        {
-            AppMessageBox.Show("Инструкция превышает допустимый размер и не опубликована.", "Хранилище", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
-        var sizeWarning = length > settings.MaxFileBytes ? "\n\nВнимание: файл превышает рекомендуемый размер." : "";
-        var answer = AppMessageBox.Show($"Проверьте документ: это именно инструкция, а не ТЗ или другой файл?\n\nФайл: {item.SourcePath}\nАдрес: {item.Url}\n\nБудет отправлен только этот PDF. Существующий документ по адресу не перезаписывается.{sizeWarning}",
-            "Подтверждение инструкции", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
-        if (answer != MessageBoxResult.Yes) return;
-        try
-        {
-            var bytes = await File.ReadAllBytesAsync(item.SourcePath);
-            var result = await new S3Client().PutConfirmedInstructionIfAbsentAsync(settings, item.ObjectKey, bytes);
-            AppMessageBox.Show(result.Ok ? "Инструкция опубликована." : $"Инструкция не опубликована: {result.Error}",
-                "Хранилище", MessageBoxButton.OK, result.Ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
-        }
-        catch (Exception ex) { AppMessageBox.Show($"Не удалось прочитать инструкцию: {ex.Message}", "Хранилище", MessageBoxButton.OK, MessageBoxImage.Warning); }
-    }
-
+    private void PublishSelected_Click(object sender, RoutedEventArgs e) =>
+        AppMessageBox.Show("Публикация инструкций временно отключена: отправка открытых данных в S3 запрещена.",
+            "Хранилище", MessageBoxButton.OK, MessageBoxImage.Warning);
     private async void RepublishAll_Click(object sender, RoutedEventArgs e)
     {
         var reply = AppMessageBox.Show(

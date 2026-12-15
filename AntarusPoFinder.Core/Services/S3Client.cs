@@ -92,25 +92,9 @@ public sealed class S3Client
     public Task<Result> PutBytesAsync(S3Settings s, string key, byte[] content, string contentType,
         CancellationToken ct = default) => Task.FromResult(Result.Fail("Отправка данных в S3 приостановлена; тикеты и RustDesk через S3 недоступны."));
 
-    /// <summary>Только для явно подтверждённой пользователем инструкции. Существующий QR-адрес не заменяется.</summary>
-    public async Task<Result> PutConfirmedInstructionIfAbsentAsync(S3Settings s, string key, byte[] pdf, CancellationToken ct = default)
-    {
-        if (!s.CanPublish) return Result.Fail("Хранилище не настроено.");
-        if (!SandboxWriteAllowed(s, key, IsSandbox())) return Result.Fail("Запись в тестовый каталог new приостановлена.");
-        if (s.HardSizeLimit && pdf.LongLength > s.MaxFileBytes) return Result.Fail("Инструкция превышает допустимый размер и не опубликована.");
-        if (!InstructionPdfPolicy.IsAllowed(pdf)) return Result.Fail("Выберите корректный PDF инструкции без вложений.");
-        try
-        {
-            using var request = BuildRequest(s, HttpMethod.Put, key, pdf, "application/pdf", DateTimeOffset.UtcNow);
-            request.Headers.TryAddWithoutValidation("If-None-Match", "*");
-            using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-            if (response.StatusCode == HttpStatusCode.PreconditionFailed || response.StatusCode == HttpStatusCode.Conflict)
-                return Result.Fail("По этому адресу уже есть документ. Он сохранён, QR не изменён; безопасная замена пока недоступна.");
-            if (!response.IsSuccessStatusCode) return Result.Fail(await DescribeFailureAsync(response, ct).ConfigureAwait(false));
-            return Result.Success(PublicUrl(s, key));
-        }
-        catch (Exception ex) { return Result.Fail(Explain(ex)); }
-    }
+    /// <summary>Открытую загрузку PDF запрещает правило шифрования всего содержимого S3.</summary>
+    public Task<Result> PutConfirmedInstructionIfAbsentAsync(S3Settings s, string key, byte[] pdf, CancellationToken ct = default) =>
+        Task.FromResult(Result.Fail("Публикация инструкций временно отключена: отправка открытых данных в S3 запрещена."));
 
     internal Task<Result> PutInstructionAsync(S3Settings s, string key, byte[] content, CancellationToken ct = default) =>
         Task.FromResult(Result.Fail("Автоматическая публикация приостановлена: выберите и подтвердите инструкцию вручную."));

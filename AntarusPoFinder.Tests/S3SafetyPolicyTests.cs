@@ -43,7 +43,7 @@ public class S3SafetyPolicyTests
     }
 
     [Fact]
-    public async Task ConfirmedInstructionRequiresAbsentObjectAndPreservesExistingAddress()
+    public async Task ConfirmedInstructionCannotUploadPlaintext()
     {
         using var pdf = new PdfDocument();
         pdf.AddPage();
@@ -53,14 +53,13 @@ public class S3SafetyPolicyTests
         var client = new S3Client(new HttpClient(handler));
         var result = await client.PutConfirmedInstructionIfAbsentAsync(Settings(), "instructions/a.pdf", stream.ToArray());
         Assert.False(result.Ok);
-        Assert.Equal("*", handler.Condition);
-        Assert.Equal(1, handler.Requests);
+        Assert.Equal(0, handler.Requests);
     }
 
     [Theory]
-    [InlineData(true, false, 0)]
-    [InlineData(false, true, 1)]
-    public async Task ConfirmedInstructionRespectsSizeMode(bool hard, bool allowed, int requests)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConfirmedInstructionIsBlockedRegardlessOfSizeMode(bool hard)
     {
         using var pdf = new PdfDocument();
         pdf.AddPage();
@@ -69,8 +68,8 @@ public class S3SafetyPolicyTests
         var settings = Settings() with { MaxFileBytes = 1, HardSizeLimit = hard };
         var handler = new Counter();
         var result = await new S3Client(new HttpClient(handler)).PutConfirmedInstructionIfAbsentAsync(settings, "instructions/a.pdf", stream.ToArray());
-        Assert.Equal(allowed, result.Ok);
-        Assert.Equal(requests, handler.Requests);
+        Assert.False(result.Ok);
+        Assert.Equal(0, handler.Requests);
     }
 
     [Fact]
