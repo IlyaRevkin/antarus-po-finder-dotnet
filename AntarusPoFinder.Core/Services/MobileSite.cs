@@ -46,13 +46,13 @@ public static partial class MobileSite
     /// бы, что страницу больше не проверить без настоящего диска. Передаётся
     /// <see cref="IoMapDocs.For"/>; null — раздел карты на карточке просто не появится.</param>
     public static Page Render(Database db, string? path, string? queryString, string linkBase,
-        Func<int, IoMapDoc?>? ioMap = null)
+        Func<int, IoMapDoc?>? ioMap = null, string? schematicUrl = null)
     {
         var trimmed = (path ?? "").Trim('/');
         var query = ParseQuery(queryString);
 
         if (trimmed.Length == 0)
-            return new Page(200, SearchPage(db, query.GetValueOrDefault("q", ""), linkBase));
+            return new Page(200, SearchPage(db, query.GetValueOrDefault("q", ""), linkBase, schematicUrl));
 
         // Параметры ПЧ/УПП живут отдельным адресом, а не вторым режимом того же: закладка на
         // телефоне одна, а наладчик у шкафа приходит либо за прошивкой, либо за настройками, и
@@ -87,10 +87,12 @@ public static partial class MobileSite
 
     // ── Поиск ────────────────────────────────────────────────────────────────
 
-    private static string SearchPage(Database db, string q, string linkBase)
+    private static string SearchPage(Database db, string q, string linkBase, string? schematicUrl)
     {
         var body = new StringBuilder();
         body.Append(Nav(linkBase, q, paramMode: false));
+        if (Uri.TryCreate(schematicUrl, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && string.IsNullOrEmpty(uri.UserInfo))
+            body.Append($"<p><a href=\"{Esc(uri.AbsoluteUri)}\">Поиск схем для проектировщиков (вход AD)</a></p>");
         body.Append(SearchForm($"{Esc(linkBase)}/", q, "Шкаф, контроллер, версия"));
 
         if (string.IsNullOrWhiteSpace(q))

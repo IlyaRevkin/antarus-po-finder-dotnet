@@ -3,6 +3,8 @@ using System.IO;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 using AntarusPoFinder.Core.Services;
 
 namespace AntarusPoFinder.App.Services;
@@ -94,7 +96,8 @@ public sealed class SchematicWebServer : IDisposable
             {
                 var id = path["/schematics/file/".Length..];
                 if (!_files.TryGetValue(id, out var file) || !IsSafePath(_root, file)) { Send(ctx, 404, "Файл недоступен."); return; }
-                using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+                using var input = OpenVerifiedFile(_root, file);
+                if (input is null) { Send(ctx, 404, "Файл недоступен."); return; }
                 ctx.Response.ContentType = "application/octet-stream";
                 ctx.Response.Headers["Content-Disposition"] = "attachment; filename*=UTF-8''" + Uri.EscapeDataString(Path.GetFileName(file));
                 ctx.Response.ContentLength64 = input.Length;
@@ -205,6 +208,38 @@ public sealed class SchematicWebServer : IDisposable
             return File.Exists(full) && SchematicService.SchematicExtensions.Contains(Path.GetExtension(full), StringComparer.OrdinalIgnoreCase);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return false; }
+    }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security,
+        uint creation, uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetFinalPathNameByHandleW(SafeFileHandle handle, StringBuilder path, uint length, uint flags);
+
+    private static string? FinalPath(SafeFileHandle handle)
+    {
+        var buffer = new StringBuilder(32768);
+        var count = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Capacity, 0);
+        return count == 0 || count >= buffer.Capacity ? null : buffer.ToString();
+    }
+
+    // Validate the opened handle, not merely the pathname checked before opening.
+    private static FileStream? OpenVerifiedFile(string root, string file)
+    {
+        try
+        {
+            using var rootHandle = CreateFileW(root, 0x80, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero);
+            if (rootHandle.IsInvalid) return null;
+            var finalRoot = FinalPath(rootHandle);
+            if (finalRoot is null) return null;
+            var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var finalFile = FinalPath(stream.SafeFileHandle);
+            if (finalFile is not null && finalFile.StartsWith(Path.TrimEndingDirectorySeparator(finalRoot) + "\\", StringComparison.OrdinalIgnoreCase))
+                return stream;
+            stream.Dispose();
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return null; }
     }
     private static void Send(HttpListenerContext context, int status, string message, bool html = false)
     {

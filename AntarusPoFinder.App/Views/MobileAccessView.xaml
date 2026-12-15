@@ -39,6 +39,9 @@
             <TextBlock Text="ПОИСК СХЕМ В БРАУЗЕРЕ" Style="{StaticResource MutedText}" FontWeight="SemiBold" Margin="0,0,0,6"/>
             <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,8"
                        Text="Отдельный HTTPS-сервер проверяет логин и пароль в AD. Доступ получают только перечисленные доменные пользователи. До запуска администратор должен привязать доверенный сертификат и разрешить URL в HTTP.sys."/>
+            <StackPanel x:Name="SchematicAdminPanel">
+            <TextBlock Text="Папка только со схемами (без прошивок и ТЗ)" Margin="0,0,0,4"/>
+            <TextBox x:Name="SchematicRoot" Margin="0,0,0,8" LostFocus="SchematicSettings_LostFocus"/>
             <TextBlock Text="Разрешённые учётные записи (ДОМЕН\логин, по одной в строке)" Margin="0,0,0,4"/>
             <TextBox x:Name="SchematicAllowed" AcceptsReturn="True" Height="70" VerticalScrollBarVisibility="Auto" Margin="0,0,0,8" LostFocus="SchematicSettings_LostFocus"/>
             <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
@@ -48,6 +51,7 @@
                 <TextBox x:Name="SchematicPort" Text="8766" Width="75" Margin="0,0,8,0" LostFocus="SchematicSettings_LostFocus"/>
                 <Button Content="Запустить поиск схем" Click="StartSchematics_Click" Margin="0,0,8,0"/>
                 <Button Content="Остановить" Click="StopSchematics_Click"/>
+            </StackPanel>
             </StackPanel>
             <TextBlock x:Name="SchematicState" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,18" Text="Выключено."/>
 

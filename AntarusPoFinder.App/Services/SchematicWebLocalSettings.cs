@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace AntarusPoFinder.App.Services;
 
 /// <summary>Локальные параметры страницы поиска схем. Пароли и состояние запуска не хранятся.</summary>
-public sealed record SchematicWebLocalSettings(string Address, int Port, string[] Allowed)
+public sealed record SchematicWebLocalSettings(string Address, int Port, string[] Allowed, string Root = "")
 {
     public static SchematicWebLocalSettings Defaults => new("10.0.67.61", 8766, Array.Empty<string>());
 
@@ -16,7 +16,7 @@ public sealed record SchematicWebLocalSettings(string Address, int Port, string[
             var value = JsonSerializer.Deserialize<SchematicWebLocalSettings>(File.ReadAllText(path));
             if (value is null || string.IsNullOrWhiteSpace(value.Address) || value.Port is < 1 or > 65535 || value.Allowed is null)
                 return Defaults;
-            return new(value.Address.Trim(), value.Port, value.Allowed.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).ToArray());
+            return new(value.Address.Trim(), value.Port, value.Allowed.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).ToArray(), value.Root ?? "");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
         {

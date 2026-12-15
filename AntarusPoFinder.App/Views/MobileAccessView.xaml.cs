@@ -35,6 +35,8 @@ public partial class MobileAccessView : UserControl
     private static MobileAccessServer? _server;
     private static SchematicWebServer? _schematicServer;
     private bool _schematicSettingsLoaded;
+    private static string? _schematicUrl;
+    private bool CanManageSchematics => AppSessions.IsAdmin(_services.Cfg.CurrentRole());
     private static string SchematicSettingsPath => Path.Combine(ConfigService.AppData, "schematic-web-settings.json");
 
     public MobileAccessView(AppServices services, IAppHost host)
@@ -54,8 +56,11 @@ public partial class MobileAccessView : UserControl
             SchematicAddress.Text = settings.Address;
             SchematicPort.Text = settings.Port.ToString();
             SchematicAllowed.Text = string.Join(System.Environment.NewLine, settings.Allowed);
+            SchematicRoot.Text = settings.Root;
             _schematicSettingsLoaded = true;
         }
+        SchematicAdminPanel.Visibility = CanManageSchematics ? Visibility.Visible : Visibility.Collapsed;
+        SchematicState.Text = _schematicUrl is null ? "Поиск схем выключен. Настроить его может администратор." : $"Поиск схем: {_schematicUrl}";
         EnabledCheck.IsChecked = _services.Cfg.MobileAccessEnabled();
         Apply(_services.Cfg.MobileAccessEnabled());
     }
@@ -64,13 +69,13 @@ public partial class MobileAccessView : UserControl
 
     private void SaveSchematicSettings()
     {
-        if (!_schematicSettingsLoaded || !int.TryParse(SchematicPort.Text, out var port) || port is < 1 or > 65535 ||
+        if (!CanManageSchematics || !_schematicSettingsLoaded || !int.TryParse(SchematicPort.Text, out var port) || port is < 1 or > 65535 ||
             string.IsNullOrWhiteSpace(SchematicAddress.Text)) return;
         try
         {
             var allowed = SchematicAllowed.Text.Split(new[] { '\r', '\n' }, System.StringSplitOptions.RemoveEmptyEntries)
                 .Select(x => x.Trim()).Where(x => x.Length > 0).ToArray();
-            new SchematicWebLocalSettings(SchematicAddress.Text.Trim(), port, allowed).Save(SchematicSettingsPath);
+            new SchematicWebLocalSettings(SchematicAddress.Text.Trim(), port, allowed, SchematicRoot.Text.Trim()).Save(SchematicSettingsPath);
         }
         catch (System.Exception ex) when (ex is System.ArgumentException or System.IO.IOException or System.UnauthorizedAccessException)
         {
@@ -91,6 +96,7 @@ public partial class MobileAccessView : UserControl
 
     private void StartSchematics_Click(object sender, RoutedEventArgs e)
     {
+        if (!CanManageSchematics) return;
         if (System.Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX") == "1") { SchematicState.Text = "В тестовом профиле сетевой сервер отключён."; return; }
         if (_schematicServer is not null) { SchematicState.Text = "Сервер уже запущен. Для изменения списка сначала остановите его."; return; }
         if (!int.TryParse(SchematicPort.Text, out var port) || port is < 1 or > 65535) { SchematicState.Text = "Укажите корректный порт."; return; }
@@ -99,7 +105,8 @@ public partial class MobileAccessView : UserControl
         {
             var allowed = SchematicAllowed.Text.Split(new[] { '\r', '\n' }, System.StringSplitOptions.RemoveEmptyEntries);
             var address = SchematicAddress.Text.Trim();
-            _schematicServer = new SchematicWebServer(address, port, _services.Cfg.SecondDiskPath(), allowed);
+            _schematicServer = new SchematicWebServer(address, port, SchematicRoot.Text.Trim(), allowed);
+            _schematicUrl = $"https://{address}:{port}/schematics/";
             SchematicState.Text = $"Запущен: https://{address}:{port}/schematics/ — вход только для указанных пользователей AD. Требуется доверенный TLS-сертификат с этим IP в SAN и привязка сертификата к порту в HTTP.sys.";
         }
         catch (System.Exception ex) when (ex is System.ArgumentException or System.IO.IOException or System.Net.HttpListenerException or System.UnauthorizedAccessException)
@@ -110,6 +117,8 @@ public partial class MobileAccessView : UserControl
 
     private void StopSchematics_Click(object sender, RoutedEventArgs e)
     {
+        if (!CanManageSchematics) return;
+        _schematicUrl = null;
         _schematicServer?.Dispose();
         _schematicServer = null;
         SchematicState.Text = "Выключено.";
@@ -163,7 +172,7 @@ public partial class MobileAccessView : UserControl
     {
         try
         {
-            return Dispatcher.Invoke(() => MobileSite.Render(_services.Db, path, query, "/" + _server!.Token, IoMap));
+            return Dispatcher.Invoke(() => MobileSite.Render(_services.Db, path, query, "/" + _server!.Token, IoMap, _schematicUrl));
         }
         catch (System.Exception ex)
         {
