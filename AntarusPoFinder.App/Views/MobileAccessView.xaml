@@ -36,24 +36,15 @@
                     HorizontalAlignment="Left" Click="Reset_Click" Margin="0,0,0,20"
                     ToolTip="Выдать новый токен. Прежние закладки и коды перестанут работать"/>
 
-            <TextBlock Text="ПОИСК СХЕМ В БРАУЗЕРЕ" Style="{StaticResource MutedText}" FontWeight="SemiBold" Margin="0,0,0,6"/>
+            <TextBlock Text="ЗАЩИТА МОБИЛЬНОГО ДОСТУПА" Style="{StaticResource MutedText}" FontWeight="SemiBold" Margin="0,0,0,6"/>
             <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,8"
-                       Text="Отдельный HTTPS-сервер проверяет логин и пароль в AD. Доступ получают только перечисленные доменные пользователи. До запуска администратор должен привязать доверенный сертификат и разрешить URL в HTTP.sys."/>
-            <StackPanel x:Name="SchematicAdminPanel">
-            <TextBlock Text="Папка только со схемами (без прошивок и ТЗ)" Margin="0,0,0,4"/>
-            <TextBox x:Name="SchematicRoot" Margin="0,0,0,8" LostFocus="SchematicSettings_LostFocus"/>
-            <TextBlock Text="Разрешённые учётные записи (ДОМЕН\логин, по одной в строке)" Margin="0,0,0,4"/>
-            <TextBox x:Name="SchematicAllowed" AcceptsReturn="True" Height="70" VerticalScrollBarVisibility="Auto" Margin="0,0,0,8" LostFocus="SchematicSettings_LostFocus"/>
-            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                <TextBlock Text="IPv4" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                <TextBox x:Name="SchematicAddress" Text="10.0.67.61" Width="115" Margin="0,0,8,0" LostFocus="SchematicSettings_LostFocus"/>
-                <TextBlock Text="Порт" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                <TextBox x:Name="SchematicPort" Text="8766" Width="75" Margin="0,0,8,0" LostFocus="SchematicSettings_LostFocus"/>
-                <Button Content="Запустить поиск схем" Click="StartSchematics_Click" Margin="0,0,8,0"/>
-                <Button Content="Остановить" Click="StopSchematics_Click"/>
+                       Text="Все разделы открываются по одному адресу после входа в доменную учётную запись. Нужен доверенный на устройствах HTTPS-сертификат с IP этого компьютера в SAN; пароль не сохраняется."/>
+            <StackPanel x:Name="MobileSecurityAdminPanel">
+                <TextBlock Text="IPv4-адрес этого компьютера" Margin="0,0,0,4"/>
+                <TextBox x:Name="MobileSecurityAddress" Margin="0,0,0,8" LostFocus="MobileSecuritySettings_LostFocus"/>
+                <TextBlock Text="Отпечаток сертификата HTTPS (хранилище Windows)" Margin="0,0,0,4"/>
+                <TextBox x:Name="MobileCertificateThumbprint" Margin="0,0,0,8" LostFocus="MobileSecuritySettings_LostFocus"/>
             </StackPanel>
-            </StackPanel>
-            <TextBlock x:Name="SchematicState" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,18" Text="Выключено."/>
 
             <TextBlock Text="ЧЕГО ЭТА СТРАНИЦА НЕ УМЕЕТ" Style="{StaticResource MutedText}" FontWeight="SemiBold" Margin="0,0,0,6"/>
             <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap"

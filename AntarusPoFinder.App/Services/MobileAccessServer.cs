@@ -1,6 +1,8 @@
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Net.Security;
+using System.Security.Authentication;
 using System.Text;
 using AntarusPoFinder.Core.Services;
 
@@ -52,7 +54,11 @@ public sealed class MobileAccessServer : IDisposable
     private readonly Func<string, string, MobileSite.Page> _render;
     private readonly Func<int, IoMapDoc?>? _ioMap;
     private readonly Func<string, (MobileSite.Page Page, bool Created)>? _submitBug;
+    private readonly Func<string, string, (MobileSite.Page Page, bool Created)>? _submitAuthenticatedBug;
+    private readonly Func<string, (FileStream Stream, string FileName)?>? _schematicFile;
     private readonly BugLimiter _bugs = new();
+    private readonly MobileAccessAuthentication? _authentication;
+    private readonly SemaphoreSlim _connections = new(32);
     private volatile bool _running;
 
     public int Port { get; }
@@ -85,18 +91,24 @@ public sealed class MobileAccessServer : IDisposable
     /// поднятый без этого, обязан остаться читающим.</param>
     public MobileAccessServer(int port, string token, Func<string, string, MobileSite.Page> render,
         Func<int, IoMapDoc?>? ioMap = null,
-        Func<string, (MobileSite.Page Page, bool Created)>? submitBug = null)
+        Func<string, (MobileSite.Page Page, bool Created)>? submitBug = null,
+        MobileAccessAuthentication? authentication = null,
+        Func<string, string, (MobileSite.Page Page, bool Created)>? submitAuthenticatedBug = null,
+        Func<string, (FileStream Stream, string FileName)?>? schematicFile = null)
     {
         _render = render;
         _ioMap = ioMap;
         _submitBug = submitBug;
+        _submitAuthenticatedBug = submitAuthenticatedBug;
+        _schematicFile = schematicFile;
+        _authentication = authentication;
         Token = token;
-        _listener = new TcpListener(IPAddress.Any, port);
+        _listener = new TcpListener(authentication is null ? IPAddress.Any : IPAddress.Parse(authentication.Address), port);
         _listener.Start();
         // Реальный порт из сокета, а не параметр: при port=0 (тесты) его выбирает ОС, и узнать его
         // можно только после Start().
         Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
-        Url = $"http://{LocalIp()}:{Port}/{Token}/";
+        Url = $"{(authentication is null ? "http" : "https")}://{authentication?.Address ?? LocalIp()}:{Port}/{Token}/";
 
         _running = true;
         new Thread(ServeLoop) { IsBackground = true }.Start();
@@ -117,7 +129,8 @@ public sealed class MobileAccessServer : IDisposable
             // штатный выход из цикла, а не ошибка.
             try { client = _listener.AcceptTcpClient(); }
             catch { return; }
-            ThreadPool.QueueUserWorkItem(_ => Handle(client));
+            if (!_connections.Wait(0)) { client.Dispose(); continue; }
+            ThreadPool.QueueUserWorkItem(_ => { try { Handle(client); } finally { _connections.Release(); } });
         }
     }
 
@@ -126,7 +139,10 @@ public sealed class MobileAccessServer : IDisposable
         using var _ = client;
         try
         {
-            using var stream = client.GetStream();
+            client.ReceiveTimeout = 15000;
+            client.SendTimeout = 15000;
+            using var network = client.GetStream();
+            using Stream stream = _authentication is null ? network : AuthenticateTls(network, _authentication);
 
             var header = ReadHeader(stream);
             if (header is null) return;
@@ -171,9 +187,13 @@ public sealed class MobileAccessServer : IDisposable
 
             var tail = path.Length > pathToken.Length ? path[(pathToken.Length + 1)..] : "";
 
+            var authenticatedUser = "";
+            if (_authentication is not null && !_authentication.Authorize(stream, lines, method, tail, body, client.Client.RemoteEndPoint, Token, Port, out authenticatedUser))
+                return;
+
             if (isPost)
             {
-                HandlePost(stream, tail, body, contentLength);
+                HandlePost(stream, tail, body, contentLength, authenticatedUser);
                 Interlocked.Increment(ref _served);
                 Request?.Invoke();
                 return;
@@ -181,6 +201,12 @@ public sealed class MobileAccessServer : IDisposable
             if (method != "GET" && method != "HEAD")
             {
                 Write(stream, 405, "text/plain; charset=utf-8", "Только чтение.");
+                return;
+            }
+
+            if (tail.StartsWith("s/file/", StringComparison.Ordinal))
+            {
+                WriteSchematicFile(stream, tail[7..], method == "HEAD");
                 return;
             }
 
@@ -194,7 +220,8 @@ public sealed class MobileAccessServer : IDisposable
             }
 
             var page = _render(tail, query);
-            Write(stream, page.Status, "text/html; charset=utf-8", page.Html);
+            var html = _authentication is null ? page.Html : AddLogout(page.Html, Token);
+            Write(stream, page.Status, "text/html; charset=utf-8", html);
 
             Interlocked.Increment(ref _served);
             Request?.Invoke();
@@ -215,9 +242,9 @@ public sealed class MobileAccessServer : IDisposable
     ///       сеть, и устройство в той же сети с нашим токеном не должно иметь возможности ни забить
     ///       базу тикетами, ни занять собой поток приложения.</description></item>
     /// </list></summary>
-    private void HandlePost(NetworkStream stream, string tail, string body, int declaredLength)
+    private void HandlePost(Stream stream, string tail, string body, int declaredLength, string authenticatedUser)
     {
-        if (_submitBug is null || !string.Equals(tail.Trim('/'), "bug", StringComparison.Ordinal))
+        if ((_authentication is null ? _submitBug is null : _submitAuthenticatedBug is null) || !string.Equals(tail.Trim('/'), "bug", StringComparison.Ordinal))
         {
             Write(stream, 405, "text/html; charset=utf-8", MobileSite.Message("Мобильный доступ",
                 "С телефона заводится только жалоба на прошивку — больше отсюда ничего не меняется."));
@@ -235,7 +262,7 @@ public sealed class MobileAccessServer : IDisposable
             return;
         }
 
-        var (page, created) = _submitBug(body);
+        var (page, created) = _authentication is null ? _submitBug!(body) : _submitAuthenticatedBug!(body, authenticatedUser);
         if (created) _bugs.Note(DateTime.UtcNow);
         Write(stream, page.Status, "text/html; charset=utf-8", page.Html);
     }
@@ -286,7 +313,7 @@ public sealed class MobileAccessServer : IDisposable
         }
     }
 
-    private static string ReadBody(NetworkStream stream, int length)
+    private static string ReadBody(Stream stream, int length)
     {
         var buffer = new byte[length];
         var read = 0;
@@ -307,7 +334,7 @@ public sealed class MobileAccessServer : IDisposable
     /// пишется в сокет: файл лежит на сетевом диске, и отдавать его поблочно означало бы держать
     /// открытым хэндл к шаре всё время медленной передачи на телефон, а размер здесь ограничен
     /// <see cref="MaxFileBytes"/> — лишней памяти это не стоит.</summary>
-    private void WriteIoMapFile(NetworkStream stream, int fwVersionId)
+    private void WriteIoMapFile(Stream stream, int fwVersionId)
     {
         var doc = _ioMap?.Invoke(fwVersionId);
         if (doc is null)
@@ -365,6 +392,26 @@ public sealed class MobileAccessServer : IDisposable
         _ => "application/octet-stream",
     };
 
+    private static string AddLogout(string html, string token)
+    {
+        var form = $"<form method=\"post\" action=\"/{WebUtility.HtmlEncode(token)}/logout\"><button type=\"submit\">Выйти</button></form>";
+        var end = html.LastIndexOf("</body>", StringComparison.OrdinalIgnoreCase);
+        return end < 0 ? html + form : html.Insert(end, form);
+    }
+
+    private void WriteSchematicFile(Stream stream, string id, bool head)
+    {
+        var result = _schematicFile?.Invoke(id);
+        if (result is null) { Write(stream, 404, "text/plain; charset=utf-8", "Файл схемы недоступен."); return; }
+        using var file = result.Value.Stream;
+        if (file.Length > 128L * 1024 * 1024) { Write(stream, 413, "text/plain; charset=utf-8", "Файл слишком большой."); return; }
+        var (type, disposition) = SchematicWebServer.FileHeaders(result.Value.FileName);
+        var header = Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: {type}\r\nContent-Disposition: {disposition}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; sandbox\r\nContent-Length: {file.Length}\r\nConnection: close\r\n\r\n");
+        stream.Write(header);
+        if (!head) file.CopyTo(stream);
+        stream.Flush();
+    }
+
     /// <summary>Путь без ведущих слэшей и query-строка отдельно. Отдельным методом (и публичным)
     /// ради тестов: «/токен», «/токен/», «/токен/v/7?q=1» обязаны разбираться одинаково.</summary>
     public static (string Path, string Query) SplitPath(string rawPath)
@@ -373,7 +420,7 @@ public sealed class MobileAccessServer : IDisposable
         return (split[0].Trim('/'), split.Length > 1 ? split[1] : "");
     }
 
-    private static string? ReadHeader(NetworkStream stream)
+    private static string? ReadHeader(Stream stream)
     {
         var buffer = new List<byte>();
         while (buffer.Count < 16384)
@@ -388,7 +435,7 @@ public sealed class MobileAccessServer : IDisposable
         return null;
     }
 
-    private static void Drain(NetworkStream stream, int length)
+    private static void Drain(Stream stream, int length)
     {
         try
         {
@@ -404,7 +451,7 @@ public sealed class MobileAccessServer : IDisposable
         catch { /* best-effort, ответ всё равно пишется следом */ }
     }
 
-    private static void Write(NetworkStream stream, int status, string contentType, string body)
+    private static void Write(Stream stream, int status, string contentType, string body)
     {
         try
         {
@@ -429,6 +476,13 @@ public sealed class MobileAccessServer : IDisposable
         405 => "Method Not Allowed",
         _ => "OK",
     };
+
+    private static SslStream AuthenticateTls(Stream transport, MobileAccessAuthentication auth)
+    {
+        var ssl = new SslStream(transport, leaveInnerStreamOpen: false);
+        ssl.AuthenticateAsServer(auth.Certificate, false, SslProtocols.Tls12 | SslProtocols.Tls13, false);
+        return ssl;
+    }
 
     /// <summary>Адрес этой машины в той сети, через которую она выходит наружу. Петля в ответе
     /// означает, что сети нет вовсе, — ссылку в этом случае телефон не откроет, и это видно по
