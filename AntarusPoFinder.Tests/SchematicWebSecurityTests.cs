@@ -91,4 +91,25 @@ public class SchematicWebSecurityTests
         Assert.True(SchematicWebServer.SearchIsIncomplete(false, 1, 0));
         Assert.True(SchematicWebServer.SearchIsIncomplete(false, 0, 200));
     }
+    [Fact]
+    public void SessionMustBeUnexpiredAndExplicitlyAllowed()
+    {
+        var now = DateTime.UtcNow;
+        var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { @"ANTARUS\designer" };
+        Assert.True(SchematicWebServer.IsSessionAllowed(@"ANTARUS\designer", now.AddMinutes(1), now, allowed));
+        Assert.False(SchematicWebServer.IsSessionAllowed(@"ANTARUS\designer", now, now, allowed));
+        Assert.False(SchematicWebServer.IsSessionAllowed(@"ANTARUS\other", now.AddMinutes(1), now, allowed));
+    }
+    [Theory]
+    [InlineData("scheme.pdf", "application/pdf", "inline")]
+    [InlineData("scheme.tiff", "application/octet-stream", "attachment")]
+    [InlineData("scheme.dwg", "application/octet-stream", "attachment")]
+    public void ResponseHeadersRestrictInlineFormats(string file, string expectedType, string expectedDisposition)
+    {
+        var (type, disposition) = SchematicWebServer.FileHeaders(file);
+        Assert.Equal(expectedType, type);
+        Assert.StartsWith(expectedDisposition + ";", disposition);
+        Assert.DoesNotContain("\r", disposition);
+        Assert.DoesNotContain("\n", disposition);
+    }
 }

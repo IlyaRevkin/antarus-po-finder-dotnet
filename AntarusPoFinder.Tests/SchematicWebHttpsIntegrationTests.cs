@@ -21,6 +21,7 @@ public class SchematicWebHttpsIntegrationTests
         var root = Path.Combine(Path.GetTempPath(), "schematic-https-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         var document = Path.Combine(root, "Щит 42.pdf"); File.WriteAllText(document, "TEST-SCHEMATIC");
+        File.WriteAllText(Path.Combine(root, "Щит 77.dwg"), "TEST-DWG");
         var backendPort = Port(); var proxyPort = Port();
         try
         {
@@ -34,6 +35,7 @@ public class SchematicWebHttpsIntegrationTests
             var anonymous = await client.GetAsync("/schematics/?q=42");
             Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
             Assert.DoesNotContain("TEST-SCHEMATIC", await anonymous.Content.ReadAsStringAsync());
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/schematics/file/123" )).StatusCode);
             var wrong = await client.PostAsync("/schematics/login", new FormUrlEncodedContent(new Dictionary<string,string> {
                 ["user"] = @"ELITA\designer", ["password"] = "wrong" }));
             Assert.Equal(HttpStatusCode.Forbidden, wrong.StatusCode);
@@ -45,7 +47,17 @@ public class SchematicWebHttpsIntegrationTests
             var html = await search.Content.ReadAsStringAsync();
             var match = System.Text.RegularExpressions.Regex.Match(html, "/schematics/file/[a-f0-9]{32}");
             Assert.True(match.Success);
-            Assert.Equal("TEST-SCHEMATIC", await client.GetStringAsync(match.Value));
+            var pdf = await client.GetAsync(match.Value);
+            Assert.Equal("TEST-SCHEMATIC", await pdf.Content.ReadAsStringAsync());
+            Assert.Equal("application/pdf", pdf.Content.Headers.ContentType?.MediaType);
+            Assert.Equal("inline", pdf.Content.Headers.ContentDisposition?.DispositionType);
+            var cad = await client.GetStringAsync("/schematics/?q=77");
+            var cadMatch = System.Text.RegularExpressions.Regex.Match(cad, "/schematics/file/[a-f0-9]{32}");
+            Assert.True(cadMatch.Success);
+            var dwg = await client.GetAsync(cadMatch.Value);
+            Assert.Equal("TEST-DWG", await dwg.Content.ReadAsStringAsync());
+            Assert.Equal("application/octet-stream", dwg.Content.Headers.ContentType?.MediaType);
+            Assert.Equal("attachment", dwg.Content.Headers.ContentDisposition?.DispositionType);
             var logout = await client.PostAsync("/schematics/logout", new ByteArrayContent(Array.Empty<byte>()));
             Assert.Equal(HttpStatusCode.Redirect, logout.StatusCode);
             Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(match.Value)).StatusCode);
@@ -112,6 +124,9 @@ public class SchematicWebHttpsIntegrationTests
                 var result = new StringBuilder($"HTTP/1.1 {(int)response.StatusCode} {response.ReasonPhrase}\r\nContent-Length: {payload.Length}\r\nConnection: close\r\n");
                 foreach (var h in response.Headers)
                     if (h.Key.Equals("Set-Cookie", StringComparison.OrdinalIgnoreCase) || h.Key.Equals("Location", StringComparison.OrdinalIgnoreCase))
+                        foreach (var value in h.Value) result.Append(h.Key).Append(": ").Append(value).Append("\r\n");
+                foreach (var h in response.Content.Headers)
+                    if (h.Key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase) || h.Key.Equals("Content-Disposition", StringComparison.OrdinalIgnoreCase))
                         foreach (var value in h.Value) result.Append(h.Key).Append(": ").Append(value).Append("\r\n");
                 result.Append("\r\n"); await ssl.WriteAsync(Encoding.ASCII.GetBytes(result.ToString())); await ssl.WriteAsync(payload); await ssl.FlushAsync();
             }

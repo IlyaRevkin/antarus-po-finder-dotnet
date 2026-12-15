@@ -1,5 +1,6 @@
 ﻿using System.Collections.Concurrent;
 using System.IO;
+using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -19,6 +20,7 @@ public sealed class SchematicWebServer : IDisposable
     private readonly ConcurrentDictionary<string, string> _files = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _stop = new();
     private readonly SemaphoreSlim _searchGate = new(1, 1);
+    private readonly SemaphoreSlim _requestGate = new(16, 16);
     private readonly bool _localTestOnly;
     private readonly Func<string, string, string, bool> _validateAd;
     private readonly ConcurrentDictionary<string, (string User, DateTime Expires)> _sessions = new();
@@ -67,7 +69,13 @@ public sealed class SchematicWebServer : IDisposable
             HttpListenerContext context;
             try { context = await _listener.GetContextAsync().ConfigureAwait(false); }
             catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException or InvalidOperationException) { return; }
-            _ = Task.Run(() => Handle(context));
+            if (!_requestGate.Wait(0))
+            {
+                try { Send(context, 503, "Сервер занят. Повторите позже."); } catch { }
+                finally { try { context.Response.Close(); } catch { } }
+                continue;
+            }
+            _ = Task.Run(() => { try { Handle(context); } finally { _requestGate.Release(); } });
         }
     }
     private void Handle(HttpListenerContext ctx)
@@ -81,7 +89,7 @@ public sealed class SchematicWebServer : IDisposable
             var path = ctx.Request.Url?.AbsolutePath ?? "";
             if (path == "/schematics/login" && ctx.Request.HttpMethod == "POST") { Login(ctx); return; }
             var token = ctx.Request.Cookies["schematic_session"]?.Value ?? "";
-            if (!_sessions.TryGetValue(token, out var session) || session.Expires <= DateTime.UtcNow || !_allowed.Contains(session.User))
+            if (!_sessions.TryGetValue(token, out var session) || !IsSessionAllowed(session.User, session.Expires, DateTime.UtcNow, _allowed))
             {
                 if (token.Length > 0) _sessions.TryRemove(token, out _);
                 Send(ctx, 401, "<!doctype html><meta charset=\"utf-8\"><title>Вход в поиск схем</title><h1>Вход в поиск схем</h1><form action=\"/schematics/login\" method=\"post\"><label>Домен\\логин <input name=\"user\" maxlength=\"200\" required></label><br><label>Пароль <input type=\"password\" name=\"password\" maxlength=\"512\" required></label><br><button>Войти</button></form>", true);
@@ -101,10 +109,10 @@ public sealed class SchematicWebServer : IDisposable
                 if (!_files.TryGetValue(id, out var file) || !IsSafePath(_root, file)) { Send(ctx, 404, "Файл недоступен."); return; }
                 using var input = OpenVerifiedFile(_root, file, _finalRoot);
                 if (input is null) { Send(ctx, 404, "Файл недоступен."); return; }
-                var type = BrowserContentType(file);
-                ctx.Response.ContentType = type ?? "application/octet-stream";
+                var (contentType, disposition) = FileHeaders(file);
+                ctx.Response.ContentType = contentType;
                 ctx.Response.Headers["Content-Security-Policy"] = "default-src 'none'; sandbox";
-                ctx.Response.Headers["Content-Disposition"] = (type is null ? "attachment" : "inline") + "; filename*=UTF-8''" + Uri.EscapeDataString(Path.GetFileName(file));
+                ctx.Response.Headers["Content-Disposition"] = disposition;
                 ctx.Response.ContentLength64 = input.Length;
                 input.CopyTo(ctx.Response.OutputStream);
                 return;
@@ -122,7 +130,7 @@ public sealed class SchematicWebServer : IDisposable
                 finally { _searchGate.Release(); }
                 html.Append("<p>Найдено: ").Append(search.Hits.Count).Append(" (не более 200)</p>");
                 if (search.Incomplete) html.Append("<p>Поиск неполный: часть папок недоступна или достигнут предел. Уточните запрос и проверьте доступ к папкам.</p>");
-                html.Append("<p>PDF и изображения откроются в браузере; DWG и DXF скачиваются и требуют совместимой программы.</p><ul>");
+                html.Append("<p>PDF, PNG, JPG и BMP открываются в браузере; TIFF, DWG и DXF скачиваются и требуют совместимой программы.</p><ul>");
                 foreach (var hit in search.Hits)
                 {
                     var id = Guid.NewGuid().ToString("N");
@@ -179,15 +187,24 @@ public sealed class SchematicWebServer : IDisposable
         var pending = new Stack<string>();
         pending.Push(_root);
         var visited = 0;
-        while (pending.Count > 0 && results.Count < 200 && visited++ < 50000 && !_stop.IsCancellationRequested)
+        var filesVisited = 0;
+        var timer = Stopwatch.StartNew();
+        bool Exhausted() => timer.Elapsed >= TimeSpan.FromSeconds(15) || filesVisited >= 20000 || _stop.IsCancellationRequested;
+        while (pending.Count > 0 && results.Count < 200 && visited++ < 50000 && !Exhausted())
         {
             var dir = pending.Pop();
             try
             {
                 foreach (var sub in Directory.EnumerateDirectories(dir))
+                {
+                    if (Exhausted() || pending.Count >= 10000) { incomplete = true; break; }
                     if ((File.GetAttributes(sub) & FileAttributes.ReparsePoint) == 0) pending.Push(sub);
+                    else incomplete = true;
+                }
                 foreach (var file in Directory.EnumerateFiles(dir))
                 {
+                    if (Exhausted()) { incomplete = true; break; }
+                    filesVisited++;
                     if (!SchematicService.SchematicExtensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase)) continue;
                     if (!IsSafePath(_root, file)) { incomplete = true; continue; }
                     using var verified = OpenVerifiedFile(_root, file, _finalRoot);
@@ -201,7 +218,7 @@ public sealed class SchematicWebServer : IDisposable
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { incomplete = true; }
         }
-        return new(results.OrderBy(h => h.CabinetName, StringComparer.OrdinalIgnoreCase).ToList(), SearchIsIncomplete(incomplete, pending.Count, results.Count));
+        return new(results.OrderBy(h => h.CabinetName, StringComparer.OrdinalIgnoreCase).ToList(), SearchIsIncomplete(incomplete || Exhausted(), pending.Count, results.Count));
     }
     public static bool IsSafePath(string root, string file)
     {
@@ -223,6 +240,16 @@ public sealed class SchematicWebServer : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return false; }
     }
     internal static bool SearchIsIncomplete(bool errors, int pending, int count) => errors || pending > 0 || count >= 200;
+
+    internal static bool IsSessionAllowed(string user, DateTime expires, DateTime now, IReadOnlySet<string> allowed)
+        => expires > now && allowed.Contains(user);
+
+    internal static (string ContentType, string Disposition) FileHeaders(string file)
+    {
+        var type = BrowserContentType(file);
+        return (type ?? "application/octet-stream", (type is null ? "attachment" : "inline") +
+            "; filename*=UTF-8''" + Uri.EscapeDataString(Path.GetFileName(file)));
+    }
 
     internal static string? BrowserContentType(string file) => Path.GetExtension(file).ToLowerInvariant() switch
     {
