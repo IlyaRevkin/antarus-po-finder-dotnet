@@ -97,6 +97,7 @@ public sealed class S3Client
     {
         if (!s.CanPublish) return Result.Fail("Хранилище не настроено.");
         if (!SandboxWriteAllowed(s, key, IsSandbox())) return Result.Fail("Запись в тестовый каталог new приостановлена.");
+        if (s.HardSizeLimit && pdf.LongLength > s.MaxFileBytes) return Result.Fail("Инструкция превышает допустимый размер и не опубликована.");
         if (!InstructionPdfPolicy.IsAllowed(pdf)) return Result.Fail("Выберите корректный PDF инструкции без вложений.");
         try
         {

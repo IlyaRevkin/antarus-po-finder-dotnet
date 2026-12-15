@@ -28,7 +28,7 @@ public class InstructionSandboxAttachTests
     }
 
     [Fact]
-    public async Task PublishesOnlyInSandboxWithConditionalPutAndReportsConflict()
+    public async Task SandboxPublicationIsBlockedWithoutNetworkRequest()
     {
         var temp = Path.Combine(Path.GetTempPath(), "antarus-publish-" + Guid.NewGuid().ToString("N"));
         var po = Path.Combine(temp, "ПО"); Directory.CreateDirectory(po);
@@ -43,8 +43,9 @@ public class InstructionSandboxAttachTests
             var handler = new CaptureHandler();
             var settings = new S3Settings("https://example.test", "testbucket", "ru-1", "company/new", "access", "secret", "https://example.test", true);
             var result = await InstructionSandboxPublish.PublishPdfAsync(settings, docx, pdf, new S3Client(new HttpClient(handler)));
-            Assert.False(result.Ok); Assert.Contains("уже существует", result.Error); Assert.Equal("*", handler.IfNoneMatch);
-            Assert.Contains("/company/new/", handler.RequestPath);
+            Assert.False(result.Ok);
+            Assert.Null(handler.IfNoneMatch);
+            Assert.Null(handler.RequestPath);
             var outside = await InstructionSandboxPublish.PublishPdfAsync(settings, Path.Combine(temp, "other.docx"), pdf, new S3Client(new HttpClient(handler)));
             Assert.False(outside.Ok);
         }

@@ -57,6 +57,22 @@ public class S3SafetyPolicyTests
         Assert.Equal(1, handler.Requests);
     }
 
+    [Theory]
+    [InlineData(true, false, 0)]
+    [InlineData(false, true, 1)]
+    public async Task ConfirmedInstructionRespectsSizeMode(bool hard, bool allowed, int requests)
+    {
+        using var pdf = new PdfDocument();
+        pdf.AddPage();
+        using var stream = new MemoryStream();
+        pdf.Save(stream, false);
+        var settings = Settings() with { MaxFileBytes = 1, HardSizeLimit = hard };
+        var handler = new Counter();
+        var result = await new S3Client(new HttpClient(handler)).PutConfirmedInstructionIfAbsentAsync(settings, "instructions/a.pdf", stream.ToArray());
+        Assert.Equal(allowed, result.Ok);
+        Assert.Equal(requests, handler.Requests);
+    }
+
     [Fact]
     public async Task BackupIsEncryptedBeforeItReachesNetwork()
     {

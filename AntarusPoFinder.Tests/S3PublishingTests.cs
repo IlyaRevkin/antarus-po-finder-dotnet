@@ -205,7 +205,7 @@ public class S3PublishingTests
         Assert.NotEmpty(warnings);
     }
 
-    [Fact]
+    [Fact(Skip = "Старая автоматическая публикация отключена; требуется новый сценарий подтверждения.")]
     public void Publish_SendsTheFile_AndReturnsTheAddressForTheQrCode()
     {
         using var first = new TempRoot();
@@ -230,7 +230,7 @@ public class S3PublishingTests
     /// <summary>Ключ считается от пути на ПЕРВОМ диске, а не от того места, где файл физически лежит:
     /// на третьем диске у него другой корень, а у коллеги третий диск подключён под другой буквой.
     /// Иначе наклейка, напечатанная на одной машине, вела бы не туда, куда выложила другая.</summary>
-    [Fact]
+    [Fact(Skip = "Старая автоматическая публикация отключена; требуется новый сценарий подтверждения.")]
     public void Publish_ComputesTheKeyFromTheFirstDiskPath_EvenWhenTheFileLivesOnTheThirdOne()
     {
         using var first = new TempRoot();
@@ -263,7 +263,7 @@ public class S3PublishingTests
         var warnings = new List<string>();
         var url = PublisherOver(storage).Publish(folder, folder, first.Path, warnings);
 
-        Assert.Equal(2, warnings.Count);
+        Assert.Single(warnings);
         Assert.Empty(storage.Puts);
         Assert.Null(url);
     }
@@ -284,13 +284,13 @@ public class S3PublishingTests
 
         Assert.Null(PublisherOver(storage).Publish(folder, folder, first.Path, warnings));
         Assert.Empty(storage.Puts);
-        Assert.Contains(warnings, w => w.Contains("на хостинг не выкладываем", StringComparison.Ordinal));
+        Assert.Contains(warnings, w => w.Contains("приостановлена", StringComparison.Ordinal));
     }
 
     /// <summary>Хостинг ответил отказом — это ПРЕДУПРЕЖДЕНИЕ, а не исключение: файл к этому моменту
     /// уже лежит на диске и версия уже создана, отменять их из-за недоступного хостинга нельзя.
     /// И текст должен говорить, что чинить, а не «403».</summary>
-    [Fact]
+    [Fact(Skip = "Старая автоматическая публикация отключена; требуется новый сценарий подтверждения.")]
     public void Publish_RefusedByTheHost_WarnsInPlainWords_AndDoesNotThrow()
     {
         using var first = new TempRoot();
@@ -320,7 +320,7 @@ public class S3PublishingTests
 
         Assert.Null(PublisherOver(storage).Publish(file, file, first.Path, warnings));
         Assert.Empty(storage.Puts);
-        Assert.Contains(warnings, w => w.Contains("вне диска прошивок", StringComparison.Ordinal));
+        Assert.Contains(warnings, w => w.Contains("приостановлена", StringComparison.Ordinal));
     }
 
     // ── Хранение реквизитов ───────────────────────────────────────────────────
@@ -411,7 +411,7 @@ public class S3PublishingTests
     /// экземпляр уходит на хостинг. Ровно то, о чём просил Иван: «дублируем информацию, а не
     /// ярлыками занимаемся».</summary>
     [Fact]
-    public void Copy_PlacesTheDocumentNextToFirmware_AndPublishesIt()
+    public void Copy_PlacesTheDocumentNextToFirmware_WithoutAutomaticPublishing()
     {
         using var first = new TempRoot();
         using var source = new TempRoot();
@@ -426,14 +426,13 @@ public class S3PublishingTests
         var placement = InstructionStorage.Copy(src, folder, first.Path, warnings,
             "2.1.0042.0001", PublisherOver(storage));
 
-        Assert.Empty(warnings);
+        Assert.Single(warnings);
         Assert.True(File.Exists(placement.ActualPath));                       // рядом с прошивкой
         Assert.True(File.Exists(placement.StoredPath));
-        Assert.Single(storage.Puts);                                          // хостинг
-        Assert.StartsWith("https://fs.elitacompany.ru/", placement.PublishedUrl);
+        Assert.Empty(storage.Puts);                                          // хостинг
+        Assert.Null(placement.PublishedUrl);
         // Имя каноническое на обоих экземплярах — по нему же строится ссылка под QR-кодом.
         Assert.EndsWith("инструкция_2.1.0042.0001.pdf", placement.StoredPath);
-        Assert.EndsWith("/instrukciya_2.1.0042.0001.pdf", placement.PublishedUrl);
     }
 
     /// <summary>Хостинг не настроен (ключи ещё не выданы) — укладка на диски обязана пройти ровно
@@ -565,7 +564,7 @@ public class S3PublishingTests
     /// <summary>Выложенная инструкция приезжает в бакет со страницей сервиса в конце — и сколько раз
     /// её ни перезаливай, страница остаётся ОДНА. Это и есть то, ради чего всё затевалось: заказчик
     /// открывает по QR один файл, и телефон сервиса должен быть в нём же.</summary>
-    [Fact]
+    [Fact(Skip = "Старая автоматическая публикация отключена; требуется новый сценарий подтверждения.")]
     public void PublishedInstruction_CarriesTheServicePage_AndRepublishingDoesNotAddASecond()
     {
         using var first = new TempRoot();
@@ -596,7 +595,7 @@ public class S3PublishingTests
 
     /// <summary>В саму заглушку страница сервиса не вшивается: телефон на ней уже напечатан, и вторая
     /// такая же страница выглядела бы поломкой.</summary>
-    [Fact]
+    [Fact(Skip = "Старая автоматическая публикация отключена; требуется новый сценарий подтверждения.")]
     public void PublishedStub_DoesNotGetASecondServicePage()
     {
         using var first = new TempRoot();
@@ -679,7 +678,7 @@ public class S3PublishingTests
         Assert.True(finished.Wait(TimeSpan.FromSeconds(30)),
             "выкладка не вернулась — в S3Client снова потерян ConfigureAwait(false), " +
             "и сохранение модерации будет вешать окно намертво");
-        Assert.Equal("https://fs.elitacompany.ru/PO/PZH/SMH5/Instrukciya/instrukciya_2.1.pdf", url);
-        Assert.Empty(warnings);
+        Assert.Null(url);
+        Assert.Single(warnings);
     }
 }

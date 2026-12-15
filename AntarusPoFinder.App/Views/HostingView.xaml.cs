@@ -634,13 +634,23 @@ public partial class HostingView : UserControl
             AppMessageBox.Show("Нужен существующий PDF инструкции. Публикация папок и других файлов отключена.", "Хранилище", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        var answer = AppMessageBox.Show($"Проверьте документ: это именно инструкция, а не ТЗ или другой файл?\n\nФайл: {item.SourcePath}\nАдрес: {item.Url}\n\nБудет отправлен только этот PDF. Существующий документ по адресу не перезаписывается.",
+        var settings = _services.InstructionS3();
+        long length;
+        try { length = new FileInfo(item.SourcePath).Length; }
+        catch (Exception ex) { AppMessageBox.Show($"Не удалось проверить размер: {ex.Message}", "Хранилище", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+        if (length > settings.MaxFileBytes && settings.HardSizeLimit)
+        {
+            AppMessageBox.Show("Инструкция превышает допустимый размер и не опубликована.", "Хранилище", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        var sizeWarning = length > settings.MaxFileBytes ? "\n\nВнимание: файл превышает рекомендуемый размер." : "";
+        var answer = AppMessageBox.Show($"Проверьте документ: это именно инструкция, а не ТЗ или другой файл?\n\nФайл: {item.SourcePath}\nАдрес: {item.Url}\n\nБудет отправлен только этот PDF. Существующий документ по адресу не перезаписывается.{sizeWarning}",
             "Подтверждение инструкции", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
         if (answer != MessageBoxResult.Yes) return;
         try
         {
             var bytes = await File.ReadAllBytesAsync(item.SourcePath);
-            var result = await new S3Client().PutConfirmedInstructionIfAbsentAsync(_services.InstructionS3(), item.ObjectKey, bytes);
+            var result = await new S3Client().PutConfirmedInstructionIfAbsentAsync(settings, item.ObjectKey, bytes);
             AppMessageBox.Show(result.Ok ? "Инструкция опубликована." : $"Инструкция не опубликована: {result.Error}",
                 "Хранилище", MessageBoxButton.OK, result.Ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
         }
