@@ -18,8 +18,9 @@ public class MobileSchematicSearchTests
             var cabinet = Path.Combine(root, "КНС-123"); Directory.CreateDirectory(cabinet);
             File.WriteAllText(Path.Combine(cabinet, "Электрическая.pdf"), "sample");
             File.WriteAllText(Path.Combine(cabinet, "Параметры.txt"), "secret");
-            var service = new MobileSchematicSearch();
+            using var service = new MobileSchematicSearch();
             var result = service.Search(root, new[] { ".pdf" }, "КНС 123");
+            Assert.True(SpinWait.SpinUntil(() => !(result = service.Search(root, new[] { ".pdf" }, "КНС 123")).Running, TimeSpan.FromSeconds(5)));
             var hit = Assert.Single(result.Hits);
             Assert.Equal("КНС-123", hit.Name);
             Assert.DoesNotContain(root, hit.Id);
@@ -28,7 +29,10 @@ public class MobileSchematicSearchTests
             var opened = service.Open(root, hit.Id);
             Assert.NotNull(opened);
             using (opened!.Value.Stream) Assert.Equal("Электрическая.pdf", opened.Value.FileName);
-            Assert.Empty(service.Search(root, new[] { ".dwg" }, "КНС").Hits);
+            var noDwg = service.Search(root, new[] { ".dwg" }, "КНС");
+            Assert.True(SpinWait.SpinUntil(() => !(noDwg = service.Search(root, new[] { ".dwg" }, "КНС")).Running, TimeSpan.FromSeconds(5)));
+            Assert.Empty(noDwg.Hits);
+            Assert.Null(service.Open(root, hit.Id));
         }
         finally { Directory.Delete(root, true); }
     }
@@ -46,5 +50,8 @@ public class MobileSchematicSearchTests
         Assert.Contains("&lt;script&gt;", page.Html);
         Assert.DoesNotContain("<script>", page.Html);
         Assert.DoesNotContain("8766", page.Html);
+        var running = MobileSite.Render(db, "s", "?q=abc", "/token", schematics: new(Array.Empty<MobileSite.SchematicItem>(), Running: true));
+        Assert.Contains("Поиск продолжается", running.Html);
+        Assert.Contains("/token/s?q=abc", running.Html);
     }
 }

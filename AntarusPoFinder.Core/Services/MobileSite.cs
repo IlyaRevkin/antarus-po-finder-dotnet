@@ -38,7 +38,7 @@ public static partial class MobileSite
 
     /// <summary>Идентификатор не содержит путь; выдавать файл разрешено только по нему.</summary>
     public sealed record SchematicItem(string Id, string Name, string FileName);
-    public sealed record SchematicResult(IReadOnlyList<SchematicItem> Hits, bool Incomplete = false, string? Error = null);
+    public sealed record SchematicResult(IReadOnlyList<SchematicItem> Hits, bool Incomplete = false, string? Error = null, bool Running = false);
 
     /// <summary>Разобрать путь после токена и отдать страницу.</summary>
     /// <param name="path">Хвост адреса БЕЗ токена и без query: «» или «v/17».</param>
@@ -157,7 +157,9 @@ public static partial class MobileSite
                 body.Append("</ul>");
                 if (result.Hits.Count > MaxResults) body.Append($"<p class=\"muted\">Показаны первые {MaxResults} — уточните запрос.</p>");
             }
-            if (result.Incomplete) body.Append("<p class=\"muted\">Поиск завершён не полностью; уточните запрос или повторите позже.</p>");
+            if (result.Running)
+                body.Append($"<p class=\"muted\">Поиск продолжается. <a href=\"{Esc(linkBase)}/s?q={Esc(Uri.EscapeDataString(q))}\">Обновить результаты</a></p>");
+            else if (result.Incomplete) body.Append("<p class=\"muted\">Поиск завершён не полностью; часть диска недоступна или превышен лимит обхода.</p>");
         }
         return Shell("Поиск схем", body.ToString());
     }
