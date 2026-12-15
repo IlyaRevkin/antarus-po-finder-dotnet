@@ -22,6 +22,29 @@ namespace AntarusPoFinder.Tests;
 /// HttpMessageHandler (see AppUpdateService.SetHttpClientForTests).</summary>
 public class AppUpdateServiceTests
 {
+    [Fact]
+    public async Task BetaUpdate_FindsPublishedRevisionTenAndItsChecksum()
+    {
+        if (!AntarusPoFinder.Core.Domain.AppIdentity.IsBeta) return;
+        const string releasesJson = """
+            [{"tag_name":"beta-v3.1.1.10","prerelease":true,"assets":[
+              {"name":"AntarusPoFinderBeta-3.1.1.10.exe","browser_download_url":"https://example.invalid/beta.exe","size":185017137},
+              {"name":"AntarusPoFinderBeta-3.1.1.10.exe.sha256","browser_download_url":"https://example.invalid/beta.sha256","size":64}
+            ]}]
+            """;
+        try
+        {
+            AppUpdateService.SetHttpClientForTests(new HttpClient(new FakeHttpMessageHandler(_ =>
+                new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(releasesJson) })));
+            var result = await AppUpdateService.CheckForUpdatesAsync(null);
+            var release = Assert.Single(result.Releases);
+            Assert.Equal(new Version(3, 1, 1, 10), release.Version);
+            Assert.True(release.Version > new Version(3, 1, 1, 9));
+            Assert.Equal("https://example.invalid/beta.sha256", release.Sha256Url);
+        }
+        finally { AppUpdateService.ResetHttpClientForTests(); }
+    }
+
     /// <summary>Routes every request to a caller-supplied responder instead of hitting the real
     /// network — the standard seam for testing HttpClient-based code deterministically.</summary>
     private sealed class FakeHttpMessageHandler : HttpMessageHandler
