@@ -61,7 +61,12 @@ public partial class MainWindow
         {
             button ??= current as Button;
             if (current == ExperimentSidebar || current == ExperimentSidebarHeader) return button;
-            current = VisualTreeHelper.GetParent(current);
+            current = current switch
+            {
+                Visual or System.Windows.Media.Media3D.Visual3D => VisualTreeHelper.GetParent(current),
+                FrameworkContentElement content => content.Parent,
+                _ => null,
+            };
         }
         return null;
     }

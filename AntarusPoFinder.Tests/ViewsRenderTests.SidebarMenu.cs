@@ -18,6 +18,27 @@ namespace AntarusPoFinder.Tests;
 
 public partial class ViewsRenderTests
 {
+    [Fact]
+    public void SidebarMenu_KeyboardFocusOnGitHubLink_DoesNotThrow()
+    {
+        Ui.Run(() =>
+        {
+            using var file = new TempDb();
+            using var db = new Database(file.Path);
+            var cfg = new ConfigService(db);
+            var services = new AppServices(db, cfg, new HierarchyService(db));
+            var window = SidebarWindow(services, out _);
+            var link = DesignDescendants((DependencyObject)window.Content).OfType<TextBlock>()
+                .SelectMany(text => text.Inlines.OfType<System.Windows.Documents.Hyperlink>())
+                .Single(item => item.NavigateUri?.Host == "github.com");
+            window.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, 0, null, link)
+                { RoutedEvent = Keyboard.GotKeyboardFocusEvent });
+            window.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, 0, link, null)
+                { RoutedEvent = Keyboard.LostKeyboardFocusEvent });
+            Assert.Null(window.SidebarFocusToolTip);
+        });
+    }
+
     [Theory]
     [InlineData("programmer")]
     [InlineData("administrator")]
