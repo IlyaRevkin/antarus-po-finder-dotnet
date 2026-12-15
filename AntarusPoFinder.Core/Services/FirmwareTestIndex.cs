@@ -16,10 +16,11 @@ public sealed class FirmwareTestIndex
     public string Folder { get; }
     public string IndexPath { get; }
     public IReadOnlyList<FirmwareTestTreeIssue> Issues { get; }
+    public bool IsPartial { get; }
     public int UnrecognizedCount => Issues.Count;
     public int Count => _rows.Count;
-    private FirmwareTestIndex(string folder, string indexPath, List<Row> rows, IReadOnlyList<FirmwareTestTreeIssue> issues)
-    { Folder = folder; IndexPath = indexPath; _rows = rows; Issues = issues; }
+    private FirmwareTestIndex(string folder, string indexPath, List<Row> rows, IReadOnlyList<FirmwareTestTreeIssue> issues, bool isPartial)
+    { Folder = folder; IndexPath = indexPath; _rows = rows; Issues = issues; IsPartial = isPartial; }
 
     // PlanFwSync reads the working DB on its calling thread; only filesystem reads run in background.
     public static async Task<FirmwareTestIndex> CreateAsync(HierarchyService hierarchy, string folder, string localIndexDirectory)
@@ -32,9 +33,51 @@ public sealed class FirmwareTestIndex
     private static FirmwareTestIndex Create(FwSyncPlan plan, string root, string localIndexDirectory)
     {
         var audit = FirmwareTestTreeAudit.Inspect(root, plan);
-        if (!audit.Complete)
-            throw new IOException("Не удалось безопасно прочитать всё тестовое дерево; проверьте доступ и ссылки.");
-        var scan = HierarchyService.ScanFwDisk(plan);
+        if (audit.Issues.Any(i => i.Reason.StartsWith(FirmwareTestTreeAudit.ReadError, StringComparison.Ordinal)))
+            throw new IOException("Не удалось безопасно прочитать тестовое дерево; проверьте доступ.");
+        var issues = audit.Issues.ToList();
+        var skipped = false;
+        bool PathWithoutLinks(string path)
+        {
+            try
+            {
+                var full = Path.GetFullPath(path);
+                if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return false;
+                var current = root;
+                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) return false;
+                foreach (var part in Path.GetRelativePath(root, full).Split(Path.DirectorySeparatorChar))
+                {
+                    current = Path.Combine(current, part);
+                    if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) return false;
+                }
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return false; }
+        }
+        bool SafeVersion(string version)
+        {
+            try
+            {
+                if (!PathWithoutLinks(version)) throw new IOException("Путь содержит ссылку или недоступен");
+                var pending = new Stack<string>();
+                pending.Push(version);
+                while (pending.TryPop(out var dir))
+                    foreach (var child in Directory.EnumerateFileSystemEntries(dir))
+                    {
+                        var attrs = File.GetAttributes(child);
+                        if (!FirmwareTestReparse.SafeEntry(child, attrs)) throw new IOException("В версии обнаружена ссылка или неизвестный reparse point");
+                        if ((attrs & FileAttributes.Directory) != 0) pending.Push(child);
+                    }
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                skipped = true;
+                issues.Add(new(version, "Версия пропущена: " + ex.Message));
+                return false;
+            }
+        }
+        var scan = HierarchyService.ScanFwDisk(plan, PathWithoutLinks, SafeVersion);
         if (scan.Errors.Count != 0)
             throw new IOException("Ошибка чтения тестовой папки: " + scan.Errors[0]);
         var rows = scan.Candidates.Select(c => new Row(c.Target.GroupName, c.Target.SubtypeName,
@@ -62,7 +105,7 @@ public sealed class FirmwareTestIndex
             }
             tx.Commit();
         }
-        return new(root, dbPath, rows, audit.Issues);
+        return new(root, dbPath, rows, issues, !audit.Complete || skipped);
     }
 
     public IReadOnlyList<Row> Search(string query)
@@ -85,7 +128,7 @@ public sealed class FirmwareTestIndex
             var prefix = Folder + Path.DirectorySeparatorChar;
             if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return null;
             var current = Folder;
-            if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) return null;
+            if (!FirmwareTestReparse.SafeDirectoryChain(current)) return null;
             foreach (var part in Path.GetRelativePath(Folder, full).Split(Path.DirectorySeparatorChar))
             {
                 current = Path.Combine(current, part);

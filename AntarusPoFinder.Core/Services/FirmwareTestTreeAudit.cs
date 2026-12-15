@@ -42,8 +42,7 @@ public static class FirmwareTestTreeAudit
         if (!string.Equals(Path.GetFileName(root), HierarchyService.FolderPo, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Выберите папку ПО внутри тестового дерева.", nameof(testPoFolder));
         if (!Directory.Exists(root)) throw new DirectoryNotFoundException(root);
-        if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0)
-            throw new IOException("Тестовая папка является ссылкой.");
+        if (!FirmwareTestReparse.SafeDirectoryChain(root)) throw new IOException("Путь тестовой папки недоступен или содержит ссылку.");
 
         var comparison = StringComparer.OrdinalIgnoreCase;
         var prefix = root + Path.DirectorySeparatorChar;
@@ -89,7 +88,7 @@ public static class FirmwareTestTreeAudit
                         complete = false;
                         continue;
                     }
-                    if ((attrs & FileAttributes.ReparsePoint) != 0)
+                    if (!FirmwareTestReparse.SafeEntry(child, attrs))
                     {
                         issues.Add(new(child, LinkNotFollowed));
                         complete = false;

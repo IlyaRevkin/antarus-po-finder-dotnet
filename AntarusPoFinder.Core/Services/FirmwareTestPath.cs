@@ -15,6 +15,7 @@ public static class FirmwareTestPath
         try
         {
             var root = Path.GetFullPath(testPoFolder);
+            if (!FirmwareTestReparse.SafeDirectoryChain(root)) return null;
             if (!string.Equals(Path.GetFileName(Path.TrimEndingDirectorySeparator(root)), "ПО", StringComparison.OrdinalIgnoreCase))
                 return null;
             var parts = storedPath.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries);
@@ -30,7 +31,7 @@ public static class FirmwareTestPath
             foreach (var part in tail)
             {
                 current = Path.Combine(current, part);
-                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) return null;
+                if (!FirmwareTestReparse.SafeEntry(current, File.GetAttributes(current))) return null;
             }
             return candidate;
         }

@@ -12,6 +12,7 @@ public static class FirmwareTestCache
     {
         ArgumentNullException.ThrowIfNull(index);
         ArgumentNullException.ThrowIfNull(row);
+        if (index.IsPartial) throw new IOException("Неполный просмотр: копирование файлов отключено.");
         var source = index.ExistingFolder(row) ?? throw new IOException("Тестовая папка недоступна или содержит ссылку.");
         var selectedFile = index.ExistingFile(row) ?? throw new IOException("Файл прошивки недоступен или содержит ссылку.");
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(localCacheRoot));
@@ -49,7 +50,7 @@ public static class FirmwareTestCache
         foreach (var path in Directory.EnumerateFileSystemEntries(source))
         {
             var attrs = File.GetAttributes(path);
-            if ((attrs & FileAttributes.ReparsePoint) != 0) throw new IOException("Тестовая папка содержит ссылку: " + path);
+            if (!FirmwareTestReparse.SafeEntry(path, attrs)) throw new IOException("Тестовая папка содержит ссылку: " + path);
             var target = Path.Combine(destination, Path.GetFileName(path));
             if ((attrs & FileAttributes.Directory) != 0)
             {

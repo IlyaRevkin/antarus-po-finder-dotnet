@@ -14,6 +14,49 @@ namespace AntarusPoFinder.Tests;
 public class FirmwareTestIndexTests
 {
     [Fact]
+    public void DedupTagRequiresFileAndExactTag()
+    {
+        const uint reparse = (uint)FileAttributes.ReparsePoint;
+        Assert.True(FirmwareTestReparse.IsSafeDedupTag(reparse, 0x80000013));
+        Assert.False(FirmwareTestReparse.IsSafeDedupTag(reparse, 0xA000000C));
+        Assert.False(FirmwareTestReparse.IsSafeDedupTag(reparse | (uint)FileAttributes.Directory, 0x80000013));
+        Assert.False(FirmwareTestReparse.IsSafeDedupTag(0, 0x80000013));
+    }
+
+    [Fact]
+    public async Task PartialIndexNeverReadsThroughLinkedVersion()
+    {
+        using var temp = new TempDb();
+        using var db = new Database(temp.Path);
+        using var root = new TempRoot();
+        using var outside = new TempRoot();
+        var po = Path.Combine(root.Path, "new", "ПО");
+        var controller = Path.Combine(po, "НГР", "КНС", "SMH4");
+        var safe = Path.Combine(controller, "2.1.001.0001.20260101_0000");
+        Directory.CreateDirectory(safe);
+        File.WriteAllText(Path.Combine(safe, "safe.psl"), "safe");
+        File.WriteAllText(Path.Combine(outside.Path, "outside.psl"), "outside");
+        var linked = Path.Combine(controller, "2.1.001.0002.20260101_0000");
+        var linkedFileVersion = Path.Combine(controller, "2.1.001.0003.20260101_0000");
+        Directory.CreateDirectory(linkedFileVersion);
+        try
+        {
+            Directory.CreateSymbolicLink(linked, outside.Path);
+            File.CreateSymbolicLink(Path.Combine(linkedFileVersion, "linked.psl"), Path.Combine(outside.Path, "outside.psl"));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        { return; } // Windows without developer mode / symlink privilege.
+        var index = await FirmwareTestIndex.CreateAsync(new HierarchyService(db), po, Path.Combine(root.Path, "index"));
+        Assert.True(index.IsPartial);
+        Assert.Contains(index.Issues, i => i.Reason == FirmwareTestTreeAudit.LinkNotFollowed);
+        var safeRow = Assert.Single(index.Search("safe.psl"));
+        Assert.Throws<IOException>(() => FirmwareTestCache.Create(index, safeRow, Path.Combine(root.Path, "cache")));
+        Assert.Empty(index.Search("outside.psl"));
+        Assert.Empty(index.Search("linked.psl"));
+        Assert.Equal("outside", File.ReadAllText(Path.Combine(outside.Path, "outside.psl")));
+    }
+
+    [Fact]
     public async Task IndexUsesOnlyTestFolderAndLeavesWorkingDatabaseAndFilesUntouched()
     {
         using var temp = new TempDb();

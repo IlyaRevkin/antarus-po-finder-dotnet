@@ -85,7 +85,7 @@ public static class FirmwareSandboxParamImport
                 foreach (var child in Directory.EnumerateDirectories(directory)) pending.Push(child);
                 foreach (var file in Directory.EnumerateFiles(directory))
                 {
-                    if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0)
+                    if (!FirmwareTestReparse.SafeEntry(file, File.GetAttributes(file)))
                     { warnings.Add($"{file}: ссылка пропущена."); continue; }
                     if (TextExtensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase)) result.Add(file);
                 }
@@ -127,7 +127,7 @@ public static class FirmwareSandboxParamImport
         {
             for (var item = new FileInfo(candidate).Directory; item is not null && item.FullName.StartsWith(root, StringComparison.OrdinalIgnoreCase); item = item.Parent)
                 if ((item.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("путь истории содержит ссылку");
-            if ((File.GetAttributes(candidate) & FileAttributes.ReparsePoint) != 0 || new FileInfo(candidate).Length > MaxTextBytes)
+            if (!FirmwareTestReparse.SafeEntry(candidate, File.GetAttributes(candidate)) || new FileInfo(candidate).Length > MaxTextBytes)
                 throw new IOException("история содержит ссылку или слишком велика");
             var (text, _) = TextFileEncoding.DecodeAs(File.ReadAllBytes(candidate), null);
             return text.Trim();

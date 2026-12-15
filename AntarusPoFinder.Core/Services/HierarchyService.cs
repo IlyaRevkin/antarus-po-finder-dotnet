@@ -1136,7 +1136,8 @@ public class HierarchyService
     /// <summary>Дисковая фаза: обход папок версий и чтение CHANGELOG.md. Ничего не пишет и в БД не
     /// ходит — это та самая часть, которая на сетевом диске занимает секунды-минуты и должна идти
     /// в фоновом потоке.</summary>
-    public static FwDiskScan ScanFwDisk(FwSyncPlan plan)
+    public static FwDiskScan ScanFwDisk(FwSyncPlan plan, Func<string, bool>? canScanTarget = null,
+        Func<string, bool>? canScanVersion = null)
     {
         var candidates = new List<FwDiskCandidate>();
         var errors = new List<string>();
@@ -1144,6 +1145,7 @@ public class HierarchyService
 
         foreach (var target in plan.Targets)
         {
+            if (canScanTarget is not null && !canScanTarget(target.ControllerPath)) continue;
             if (!Directory.Exists(target.ControllerPath)) continue;
 
             IEnumerable<string> versionDirs;
@@ -1154,6 +1156,7 @@ public class HierarchyService
             {
                 var parsed = FwVersionNumber.Parse(Path.GetFileName(versionDir));
                 if (parsed is null) continue;
+                if (canScanVersion is not null && !canScanVersion(versionDir)) continue;
                 if (target.KnownVersions.Contains(parsed.Raw)) { skipped++; continue; }
 
                 var filename = ReadFirmwareFilename(versionDir, errors);
@@ -1169,6 +1172,7 @@ public class HierarchyService
 
         foreach (var opc in plan.OpcTargets ?? new List<FwOpcSyncTarget>())
         {
+            if (canScanTarget is not null && !canScanTarget(opc.OpcPath)) continue;
             if (!Directory.Exists(opc.OpcPath)) continue;
 
             IEnumerable<string> versionDirs;
@@ -1177,6 +1181,7 @@ public class HierarchyService
 
             foreach (var versionDir in versionDirs)
             {
+                if (canScanVersion is not null && !canScanVersion(versionDir)) continue;
                 // Имя папки ОПЦ больше не обязано быть номером версии (этап 5): номер ищется по
                 // цепочке имя папки → CHANGELOG.md → имя файла прошивки. Ничего не дало — пропускаем:
                 // запись с выдуманным номером хуже, чем ненайденная папка.

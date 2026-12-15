@@ -1065,7 +1065,7 @@ public partial class SearchView : UserControl
         UpdateFoundLabel();
         ResultsPanel.Children.Add(new TextBlock
         {
-            Text = $"Тестовый просмотр: {index.Folder}. Статусы не определены; загрузка в ПЛК и правка базы отключены. " +
+            Text = $"{(index.IsPartial ? "НЕПОЛНЫЙ ПРОСМОТР: ссылки и затронутые версии пропущены; открытие файлов и папок отключено. " : "")}Тестовый просмотр: {index.Folder}. Статусы не определены; загрузка в ПЛК и правка базы отключены. " +
                    $"В индексе {index.Count}, замечаний к дереву: {index.UnrecognizedCount}.",
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10),
         });
@@ -1128,6 +1128,7 @@ public partial class SearchView : UserControl
                 }
                 catch (Exception ex) { AppMessageBox.Show(ex.Message, "Тестовая папка", MessageBoxButton.OK, MessageBoxImage.Warning); }
             };
+            open.IsEnabled = !index.IsPartial;
             actions.Children.Add(open);
             if (!string.IsNullOrWhiteSpace(row.Filename))
             {
@@ -1146,6 +1147,7 @@ public partial class SearchView : UserControl
                     catch (Exception ex) { AppMessageBox.Show(ex.Message, "Тестовая папка", MessageBoxButton.OK, MessageBoxImage.Warning); }
                     finally { openFile.Content = oldLabel; openFile.IsEnabled = true; }
                 };
+                openFile.IsEnabled = !index.IsPartial;
                 actions.Children.Add(openFile);
             }
             Grid.SetColumn(actions, 1);

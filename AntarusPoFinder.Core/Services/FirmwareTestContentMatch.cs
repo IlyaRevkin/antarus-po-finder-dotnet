@@ -76,7 +76,7 @@ public static class FirmwareTestContentMatch
             !string.Equals(Path.GetFileName(name), name, StringComparison.Ordinal))
             throw new IOException("Не указан безопасный главный файл.");
         var root = Path.GetFullPath(folder);
-        if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0) throw new IOException("Ссылка в папке версии.");
+        if (!FirmwareTestReparse.SafeDirectoryChain(root)) throw new IOException("Ссылка в пути папки версии.");
         var found = new List<(FileKind Kind, string Path)>();
         foreach (var dir in VersionLayout.FirmwareFolders(root))
         {
@@ -84,7 +84,7 @@ public static class FirmwareTestContentMatch
             foreach (var path in Directory.EnumerateFileSystemEntries(dir))
             {
                 var attributes = File.GetAttributes(path);
-                if ((attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("Ссылка в папке прошивки.");
+                if (!FirmwareTestReparse.SafeEntry(path, attributes)) throw new IOException("Ссылка в папке прошивки.");
                 if ((attributes & FileAttributes.Directory) != 0 &&
                     string.Equals(dir, root, StringComparison.OrdinalIgnoreCase) && VersionLayout.IsVersionOwnFolder(Path.GetFileName(path)))
                     continue;
@@ -180,6 +180,7 @@ public static class FirmwareTestContentMatch
     private static Dictionary<string, string> Manifest(string folder)
     {
         var root = Path.GetFullPath(folder);
+        if (!FirmwareTestReparse.SafeDirectoryChain(root)) throw new IOException("Ссылка в пути версии.");
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var pending = new Stack<string>();
         pending.Push(root);
@@ -189,7 +190,7 @@ public static class FirmwareTestContentMatch
             foreach (var path in Directory.EnumerateFileSystemEntries(dir))
             {
                 var attr = File.GetAttributes(path);
-                if ((attr & FileAttributes.ReparsePoint) != 0) throw new IOException("Ссылка в версии.");
+                if (!FirmwareTestReparse.SafeEntry(path, attr)) throw new IOException("Ссылка в версии.");
                 if ((attr & FileAttributes.Directory) != 0) { pending.Push(path); continue; }
                 using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
                 result.Add(Path.GetRelativePath(root, path), Convert.ToHexString(SHA256.HashData(stream)));
