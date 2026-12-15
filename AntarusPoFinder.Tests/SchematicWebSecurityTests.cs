@@ -57,4 +57,23 @@ public class SchematicWebSecurityTests
         }
         finally { Directory.Delete(temp, true); }
     }
+    [Fact]
+    public void OpenedHandleMustResolveInsideTheConfiguredRoot()
+    {
+        var temp = Path.Combine(Path.GetTempPath(), "schematic-handle-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(temp, "schematics");
+        Directory.CreateDirectory(root);
+        try
+        {
+            var inside = Path.Combine(root, "scheme.pdf");
+            var outside = Path.Combine(temp, "outside.pdf");
+            File.WriteAllText(inside, "scheme");
+            File.WriteAllText(outside, "private");
+            using var safe = SchematicWebServer.OpenVerifiedFile(root, inside);
+            using var escaped = SchematicWebServer.OpenVerifiedFile(root, outside);
+            Assert.NotNull(safe);
+            Assert.Null(escaped);
+        }
+        finally { Directory.Delete(temp, true); }
+    }
 }

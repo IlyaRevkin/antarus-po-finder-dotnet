@@ -14,6 +14,7 @@ public sealed class SchematicWebServer : IDisposable
 {
     private readonly HttpListener _listener = new();
     private readonly string _root;
+    private readonly string _finalRoot;
     private readonly HashSet<string> _allowed;
     private readonly ConcurrentDictionary<string, string> _files = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _stop = new();
@@ -40,6 +41,8 @@ public sealed class SchematicWebServer : IDisposable
         _root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         if (!Directory.Exists(_root)) throw new DirectoryNotFoundException("Папка схем недоступна.");
         if ((File.GetAttributes(_root) & FileAttributes.ReparsePoint) != 0) throw new IOException("Корень схем не должен быть ссылкой.");
+        using (var rootHandle = CreateFileW(_root, 0x80, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero))
+            _finalRoot = rootHandle.IsInvalid ? throw new IOException("Корень схем недоступен.") : FinalPath(rootHandle) ?? throw new IOException("Не удалось определить конечный путь папки схем.");
         _allowed = new HashSet<string>(allowed.Select(x => x.Trim()).Where(x => x.Contains('\\') && x.Length > 2), StringComparer.OrdinalIgnoreCase);
         if (_allowed.Count == 0) throw new ArgumentException("Укажите хотя бы одну доменную учётную запись в виде ДОМЕН\\логин.");
         Port = port;
@@ -96,7 +99,7 @@ public sealed class SchematicWebServer : IDisposable
             {
                 var id = path["/schematics/file/".Length..];
                 if (!_files.TryGetValue(id, out var file) || !IsSafePath(_root, file)) { Send(ctx, 404, "Файл недоступен."); return; }
-                using var input = OpenVerifiedFile(_root, file);
+                using var input = OpenVerifiedFile(_root, file, _finalRoot);
                 if (input is null) { Send(ctx, 404, "Файл недоступен."); return; }
                 ctx.Response.ContentType = "application/octet-stream";
                 ctx.Response.Headers["Content-Disposition"] = "attachment; filename*=UTF-8''" + Uri.EscapeDataString(Path.GetFileName(file));
@@ -180,6 +183,8 @@ public sealed class SchematicWebServer : IDisposable
                 foreach (var file in Directory.EnumerateFiles(dir))
                 {
                     if (!IsSafePath(_root, file)) continue;
+                    using var verified = OpenVerifiedFile(_root, file, _finalRoot);
+                    if (verified is null) continue;
                     var name = string.Equals(dir, _root, StringComparison.OrdinalIgnoreCase)
                         ? Path.GetFileNameWithoutExtension(file) : Path.GetFileName(dir);
                     var hit = new SchematicHit(name, file);
@@ -203,12 +208,35 @@ public sealed class SchematicWebServer : IDisposable
             foreach (var segment in Path.GetRelativePath(basePath, full).Split(Path.DirectorySeparatorChar))
             {
                 current = Path.Combine(current, segment);
-                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) return false;
+                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0 &&
+                    (!string.Equals(current, full, StringComparison.OrdinalIgnoreCase) || !IsDeduplicatedFile(current))) return false;
             }
             return File.Exists(full) && SchematicService.SchematicExtensions.Contains(Path.GetExtension(full), StringComparer.OrdinalIgnoreCase);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return false; }
     }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct FindData
+    {
+        public uint Attributes, CreationLow, CreationHigh, AccessLow, AccessHigh, WriteLow, WriteHigh;
+        public uint SizeHigh, SizeLow, ReparseTag, Reserved;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Name;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)] public string AlternateName;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr FindFirstFileW(string path, out FindData data);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool FindClose(IntPtr handle);
+
+    private static bool IsDeduplicatedFile(string path)
+    {
+        var handle = FindFirstFileW(path, out var data);
+        if (handle == new IntPtr(-1)) return false;
+        try { return (data.Attributes & (uint)FileAttributes.Directory) == 0 && data.ReparseTag == 0x80000013; }
+        finally { FindClose(handle); }
+    }
+
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security,
         uint creation, uint flags, IntPtr template);
@@ -224,14 +252,14 @@ public sealed class SchematicWebServer : IDisposable
     }
 
     // Validate the opened handle, not merely the pathname checked before opening.
-    private static FileStream? OpenVerifiedFile(string root, string file)
+    internal static FileStream? OpenVerifiedFile(string root, string file, string? expectedRoot = null)
     {
         try
         {
             using var rootHandle = CreateFileW(root, 0x80, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero);
             if (rootHandle.IsInvalid) return null;
             var finalRoot = FinalPath(rootHandle);
-            if (finalRoot is null) return null;
+            if (finalRoot is null || (expectedRoot is not null && !string.Equals(finalRoot, expectedRoot, StringComparison.OrdinalIgnoreCase))) return null;
             var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
             var finalFile = FinalPath(stream.SafeFileHandle);
             if (finalFile is not null && finalFile.StartsWith(Path.TrimEndingDirectorySeparator(finalRoot) + "\\", StringComparison.OrdinalIgnoreCase))
