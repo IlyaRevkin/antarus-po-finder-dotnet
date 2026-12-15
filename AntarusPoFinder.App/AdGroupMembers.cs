@@ -27,7 +27,10 @@ public record AdGroupScan(List<AdGroupProbe> Probes, string? FatalError)
     public bool AnyConfigured => Probes.Any(p => p.Configured);
     public bool Complete => FatalError is null && AnyConfigured && Probes.Where(p => p.Configured).All(p => p.Ok);
     public IEnumerable<AdGroupMember> Members =>
-        Probes.Where(p => p.Ok).SelectMany(p => p.Logins.Select(l => new AdGroupMember(p.Role, l)));
+        Probes.Where(p => p.Ok).SelectMany(p => p.Logins.Select(l => new AdGroupMember(
+            (RoleFromGroups.GroupNamesMatch(p.GroupName, RoleFromGroups.SharedCorporateGroup) || Probes.Any(other => other.Configured && other.Role != p.Role &&
+                RoleFromGroups.GroupNamesMatch(other.GroupName, p.GroupName))
+                ) ? "" : p.Role, l)));
 }
 
 /// <summary>ПЕРЕЧИСЛИТЬ СОСТАВ НАСТРОЕННЫХ AD-ГРУПП — обратная сторона

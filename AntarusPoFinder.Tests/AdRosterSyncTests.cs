@@ -18,6 +18,19 @@ namespace AntarusPoFinder.Tests;
 /// „Пользователи", и если даже отображается, не у всех верная роль».</summary>
 public class AdRosterSyncTests
 {
+    [Fact]
+    public void SharedGroupDoesNotChangeKnownRoleOrElevateNewUser()
+    {
+        using var dbFile = new TempDb();
+        using var db = new Database(dbFile.Path);
+        var existing = db.TouchOrCreateAppUser("pavlov.n");
+        db.SetAppUserRole(existing.Id!.Value, "programmer");
+        var result = AdRosterSync.Apply(db, new[] { new AdGroupMember("", "pavlov.n"), new AdGroupMember("", "new.user") }, true, Now);
+        Assert.Equal("programmer", db.FindAppUserByLogin("pavlov.n")!.Role);
+        Assert.Equal("naladchik", db.FindAppUserByLogin("new.user")!.Role);
+        Assert.Equal("", db.FindAppUserByLogin("new.user")!.FirstLoginAt);
+        Assert.Equal(0, result.NotFoundInDomain);
+    }
     private static DateTime Now => new(2026, 11, 5, 12, 0, 0);
 
     [Fact]

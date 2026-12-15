@@ -3356,11 +3356,12 @@ public partial class SettingsView : UserControl
     private class UserRow
     {
         public AppUser Record { get; init; } = null!;
+        public bool SessionOnly => Record.Id is null;
         public string AdLogin => Record.AdLogin;
-        public string RoleLabel => RolesConfig.RoleLabel(Record.Role);
+        public string RoleLabel => SessionOnly ? "не подтверждена" : RolesConfig.RoleLabel(Record.Role);
         /// <summary>«Откуда роль» — см. AppUserRoleSource. Именно этого столбца не хватало, чтобы
         /// по таблице можно было ответить на вопрос «почему роль не та».</summary>
-        public string RoleSourceLabel => AppUserRoleSource.Label(Record);
+        public string RoleSourceLabel => SessionOnly ? "Из сеанса · не учётная запись" : AppUserRoleSource.Label(Record);
         public string DomainCheckLabel => AppUserRoleSource.CheckLabel(Record);
         /// <summary>«Домен входа» — из какого домена этот человек входил в последний раз. Ответ на
         /// «а другие к какому домену относятся»: про свой компьютер Windows отвечает сама
@@ -3368,7 +3369,9 @@ public partial class SettingsView : UserControl
         public string LogonDomainLabel => AppUserRoleSource.LogonDomainLabel(Record);
         public string FirstLoginAt => Record.FirstLoginAt;
         public string LastLoginAt => Record.LastLoginAt;
-        public string GroupsDetails => Record.AdGroupsCapturedAt.Length == 0
+        public string GroupsDetails => SessionOnly
+            ? "Имя записано в сеансе и может быть именем Windows. Вход по AD не подтверждён; роль назначить нельзя."
+            : Record.AdGroupsCapturedAt.Length == 0
             ? $"Снимка групп ещё нет. {AttemptStatus}"
             : $"Снимок групп: {Record.AdGroupsCapturedAt}; домен: {Record.AdGroupsDomain}; групп: {Record.AdGroups.Count}. " +
               $"Состав мог измениться после входа; снимок может быть неполным. {AttemptStatus}\n" +
@@ -3385,6 +3388,14 @@ public partial class SettingsView : UserControl
     private void LoadUsersTab()
     {
         _allUsersData = _services.Db.GetAppUsers().Select(u => new UserRow { Record = u }).ToList();
+        var known = new HashSet<string>(_allUsersData.Select(u => AppUserAuthService.NormalizeAdLogin(u.AdLogin)), StringComparer.OrdinalIgnoreCase);
+        foreach (var session in _services.Db.GetSessions())
+        {
+            var name = session.UserLogin.Trim();
+            var key = AppUserAuthService.NormalizeAdLogin(name);
+            if (key.Length == 0 || !known.Add(key)) continue;
+            _allUsersData.Add(new UserRow { Record = new AppUser { AdLogin = name } });
+        }
         ApplyUsersFilter();
         // Ответ на «к какому домену отношусь я» — прямо над таблицей, без единого вопроса человеку.
         UsersMachineDomainText.Text = MachineDomain.Hint(MachineDomainProbe.Current(), _services.Cfg.Get("ad_domain"));
@@ -3507,6 +3518,10 @@ public partial class SettingsView : UserControl
                 : $"• {role} («{p.GroupName}»): НЕ ПРОЧИТАНА — {p.Error}");
         }
 
+        if (scan.Probes.Where(p => p.Configured).Any(p => RoleFromGroups.GroupNamesMatch(p.GroupName, RoleFromGroups.SharedCorporateGroup) || scan.Probes.Any(other => other.Configured &&
+            other.Role != p.Role && RoleFromGroups.GroupNamesMatch(other.GroupName, p.GroupName))))
+            lines.Add("Общая AD-группа подтверждает членство, но не определяет роль. Существующие роли сохранены, новые пользователи получают минимальную роль.");
+
         lines.Add("");
         lines.Add($"Заведено новых: {result.Added}");
         lines.Add($"Ролей исправлено: {result.RoleChanged}");
@@ -3544,6 +3559,7 @@ public partial class SettingsView : UserControl
     {
         if (!DataGridClickGuard.IsOverDataRow(e)) return;
         if (UsersGrid.SelectedItem is not UserRow row) return;
+        if (row.SessionOnly) return;
 
         UserRoleCombo.SelectedValue = row.Record.Role;
         UserRoleCombo.Focus();
@@ -3555,6 +3571,11 @@ public partial class SettingsView : UserControl
         if (UsersGrid.SelectedItem is not UserRow row)
         {
             AppMessageBox.Show("Выберите пользователя в таблице.", "Пользователи", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (row.SessionOnly)
+        {
+            AppMessageBox.Show("Это имя из сеанса; вход по AD не подтверждён. Назначить роль можно после входа пользователя по AD.", "Пользователи", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         if (UserRoleCombo.SelectedItem is not RoleOption selected)
@@ -3579,6 +3600,11 @@ public partial class SettingsView : UserControl
         if (UsersGrid.SelectedItem is not UserRow row)
         {
             AppMessageBox.Show("Выберите пользователя в таблице.", "Пользователи", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (row.SessionOnly)
+        {
+            AppMessageBox.Show("Это только имя из сеанса, отдельной учётной записи в списке нет.", "Пользователи", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 

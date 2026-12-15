@@ -61,6 +61,7 @@ public static class AdRosterSync
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var m in members)
         {
+            if (!RoleFromGroups.RolesHighestFirst.Contains(m.Role)) continue;
             if (string.IsNullOrWhiteSpace(m.Login)) continue;
             var login = AppUserAuthService.NormalizeAdLogin(m.Login);
             if (login.Length == 0) continue;
@@ -88,7 +89,12 @@ public static class AdRosterSync
     public static AdRosterSyncResult Apply(Database db, IEnumerable<AdGroupMember> members, bool complete,
         DateTime now, string scanDomain = "")
     {
-        var resolved = ResolveRoles(members);
+        var allMembers = members.ToList();
+        var resolved = ResolveRoles(allMembers);
+        foreach (var ambiguous in allMembers.Where(m => m.Role.Length == 0))
+            resolved.Remove(AppUserAuthService.NormalizeAdLogin(ambiguous.Login));
+        var observed = new HashSet<string>(allMembers.Where(m => !string.IsNullOrWhiteSpace(m.Login))
+            .Select(m => AppUserAuthService.NormalizeAdLogin(m.Login)), StringComparer.OrdinalIgnoreCase);
         var checkedAt = now.ToString("yyyy-MM-dd HH:mm");
         int added = 0, changed = 0, confirmed = 0, missing = 0;
         var otherDomain = new List<string>();
@@ -121,10 +127,28 @@ public static class AdRosterSync
             db.MarkAppUserDomainChecked(existing.Id!.Value, found: true, checkedAt);
         }
 
+        // Общая AD-группа подтверждает членство, но не конкретную роль приложения.
+        // Существующие права не меняем, новым выдаём минимальную роль.
+        foreach (var login in observed.Where(login => login.Length > 0 && !resolved.ContainsKey(login)))
+        {
+            var existing = db.FindAppUserByLogin(login);
+            if (existing is null)
+            {
+                var created = db.CreateAppUserFromDomain(login, "naladchik", checkedAt);
+                db.SetAppUserRole(created.Id!.Value, "naladchik", AppUserRoleSource.Unknown);
+                added++;
+            }
+            else
+            {
+                db.MarkAppUserDomainChecked(existing.Id!.Value, found: true, checkedAt);
+                confirmed++;
+            }
+        }
+
         if (complete)
             foreach (var u in db.GetAppUsers())
             {
-                if (resolved.ContainsKey(u.AdLogin)) continue;
+                if (observed.Contains(u.AdLogin)) continue;
 
                 // Человек входит из другого домена — значит мы сейчас спрашивали не про него.
                 // Пометить его «в домене не найден» было бы прямым враньём, а промолчать —

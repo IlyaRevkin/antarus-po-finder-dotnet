@@ -61,7 +61,7 @@ public class AuthenticationPolicyTests
         Assert.Equal("administrator", RoleFromGroups.Detect(cfg, new[] { "MyAdmins" }));
 
         Assert.True(cfg.TrySaveAuthenticationPolicy("superadmin", changes, out _));
-        Assert.Equal("superadmin", RoleFromGroups.Detect(cfg, new[] { "MyAdmins" }));
+        Assert.Null(RoleFromGroups.Detect(cfg, new[] { "MyAdmins" }));
     }
 
     [Theory]

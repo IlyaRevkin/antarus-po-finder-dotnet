@@ -80,8 +80,8 @@ public static class WindowsGroupAuth
                     using var groupPrincipal = GroupPrincipal.FindByIdentity(ctx, group);
                     if (groupPrincipal is not null && user.IsMemberOf(groupPrincipal))
                     {
-                        detectedRole = role;
-                        break;
+                        if (RoleFromGroups.IsSharedGroup(cfg, role)) { detectedRole = null; break; }
+                        detectedRole ??= role;
                     }
                 }
                 catch { /* Отказ одной группы не мешает проверить следующую роль. */ }

@@ -23,6 +23,9 @@ namespace AntarusPoFinder.Core.Services;
 /// а не «пусть будет программист».</summary>
 public static class RoleFromGroups
 {
+    // Эта корпоративная группа объединяет разработку и наладку и не удостоверяет роль Finder.
+    // В прежней конфигурации она была ошибочно указана только для superadmin.
+    public const string SharedCorporateGroup = "ANT Антарус разработка и наладка АСУТП";
     /// <summary>Роли от самой привилегированной к самой обычной — порядок разбора.</summary>
     public static readonly string[] RolesHighestFirst = { "superadmin", "administrator", "programmer", "naladchik" };
 
@@ -32,24 +35,51 @@ public static class RoleFromGroups
         var claimed = groups.Where(g => !string.IsNullOrWhiteSpace(g)).Select(g => g.Trim()).ToList();
         if (claimed.Count == 0) return null;
 
+        if (RolesHighestFirst.Any(role => IsSharedGroup(cfg, role) &&
+            claimed.Any(g => Matches(g, cfg.Get($"ad_group_{role}").Trim())))) return null;
+
         foreach (var role in RolesHighestFirst)
         {
             var configured = cfg.Get($"ad_group_{role}").Trim();
-            if (configured.Length == 0) continue;
+            if (configured.Length == 0 || IsSharedGroup(cfg, role)) continue;
             if (claimed.Any(g => Matches(g, configured))) return role;
         }
         return null;
     }
 
+    /// <summary>Одна группа для нескольких ролей не определяет, какая из них принадлежит человеку.</summary>
+    public static bool IsSharedGroup(ConfigService cfg, string role)
+    {
+        var group = cfg.Get($"ad_group_{role}").Trim();
+        return group.Length > 0 && (GroupNamesMatch(group, SharedCorporateGroup) || RolesHighestFirst.Any(other => other != role &&
+            !string.IsNullOrWhiteSpace(cfg.Get($"ad_group_{other}")) &&
+            Matches(group, cfg.Get($"ad_group_{other}").Trim())));
+    }
+
     private static bool Matches(string claimed, string configured) =>
         string.Equals(claimed, configured, StringComparison.OrdinalIgnoreCase)
-        || string.Equals(LastSegment(claimed), configured, StringComparison.OrdinalIgnoreCase)
-        || string.Equals(claimed, LastSegment(configured), StringComparison.OrdinalIgnoreCase);
+        || (!(IsDn(claimed) && IsDn(configured)) &&
+            string.Equals(LastSegment(claimed), LastSegment(configured), StringComparison.OrdinalIgnoreCase));
+
+    private static bool IsDn(string value) => value.TrimStart().StartsWith("CN=", StringComparison.OrdinalIgnoreCase) && value.Contains(',');
+
+    public static bool GroupNamesMatch(string a, string b) => Matches(a.Trim(), b.Trim());
 
     private static string LastSegment(string value)
     {
         var trimmed = value.Trim().Trim('/');
         var slash = trimmed.LastIndexOf('/');
-        return slash >= 0 ? trimmed[(slash + 1)..] : trimmed;
+        var segment = slash >= 0 ? trimmed[(slash + 1)..] : trimmed;
+        if (!segment.StartsWith("CN=", StringComparison.OrdinalIgnoreCase)) return segment;
+        var chars = new System.Text.StringBuilder();
+        var escaped = false;
+        foreach (var ch in segment.AsSpan(3))
+        {
+            if (escaped) { chars.Append(ch); escaped = false; continue; }
+            if (ch == '\\') { escaped = true; continue; }
+            if (ch == ',') break;
+            chars.Append(ch);
+        }
+        return chars.ToString().Trim();
     }
 }

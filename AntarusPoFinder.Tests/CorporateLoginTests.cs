@@ -14,6 +14,48 @@ namespace AntarusPoFinder.Tests;
 /// новый способ входа не включается сам собой на существующих установках.</summary>
 public class CorporateLoginTests
 {
+    [Fact]
+    public void SharedAdGroupCannotGrantAUniqueHighPrivilegeRole()
+    {
+        var cfg = NewCfg(out var db, out var file);
+        using (db) using (file)
+        {
+            cfg.Set("ad_group_superadmin", "Staff");
+            cfg.Set("ad_group_administrator", "staff");
+            cfg.Set("ad_group_programmer", "Staff");
+            cfg.Set("ad_group_naladchik", "Technicians");
+            Assert.Null(RoleFromGroups.Detect(cfg, new[] { "Staff" }));
+            Assert.Null(RoleFromGroups.Detect(cfg, new[] { "Staff", "Technicians" }));
+        }
+    }
+
+    [Fact]
+    public void ActualSharedCorporateGroupDoesNotGrantSuperadminWhenAlone()
+    {
+        var cfg = NewCfg(out var db, out var file);
+        using (db) using (file)
+        {
+            cfg.Set("ad_group_superadmin", RoleFromGroups.SharedCorporateGroup);
+            Assert.Null(RoleFromGroups.Detect(cfg, new[] { RoleFromGroups.SharedCorporateGroup }));
+            Assert.Null(RoleFromGroups.Detect(cfg, new[] { "CN=ant антарус разработка и наладка асутп,OU=Groups,DC=elita,DC=local" }));
+            Assert.Null(RoleFromGroups.Detect(cfg, new[] { "/Other/Staff", "/ANT/" + RoleFromGroups.SharedCorporateGroup }));
+            Assert.False(RoleFromGroups.GroupNamesMatch("CN=Admins,OU=One,DC=elita", "CN=Admins,OU=Two,DC=elita"));
+            cfg.Set("ad_group_superadmin", "Dedicated admins");
+            Assert.Equal("superadmin", RoleFromGroups.Detect(cfg, new[] { "Dedicated admins" }));
+        }
+    }
+
+    [Fact]
+    public void ActualSharedGroupScanMarksMembersAmbiguous()
+    {
+        var probes = new System.Collections.Generic.List<AntarusPoFinder.App.AdGroupProbe>
+        {
+            new("superadmin", "CN=ant антарус разработка и наладка асутп,OU=Groups,DC=elita,DC=local", true, true, null, new() { "pavlov.n" }),
+        };
+        var member = Assert.Single(new AntarusPoFinder.App.AdGroupScan(probes, null).Members);
+        Assert.Equal("", member.Role);
+        Assert.Equal("pavlov.n", member.Login);
+    }
     private static ConfigService NewCfg(out Database db, out TempDb file)
     {
         file = new TempDb();
