@@ -1,4 +1,4 @@
-using System.Linq;
+﻿using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace AntarusPoFinder.Core.Services;
@@ -97,7 +97,16 @@ public static class FirmwareDiskPresence
                     var sameNumber = core is not null && core == VersionCore(name);
                     var sameBuild = stamp is not null && name.Contains(stamp, StringComparison.OrdinalIgnoreCase);
                     if (requireExactVersion)
-                        sameBuild = sameNumber && stamp == VersionStamp(name);
+                    {
+                        // Метка сборки есть у обоих — обязана совпасть: это и отличает перезалив от
+                        // той же сборки. Но на общем диске метку регулярно ДОПИСЫВАЮТ к имени папки
+                        // уже существующей версии или, наоборот, срезают при перекладке — тогда она
+                        // есть только с одной стороны, сравнивать не с чем, и полного совпадения
+                        // номера достаточно. Вслепую это не выбирает: ниже требуется единственный
+                        // кандидат, два претендента с одним номером по-прежнему дают отказ.
+                        var folderStamp = VersionStamp(name);
+                        sameBuild = sameNumber && (stamp is null || folderStamp is null || stamp == folderStamp);
+                    }
                     return (dir, sameNumber, sameBuild);
                 })
                 .Where(x => requireExactVersion ? x.sameBuild : x.sameNumber || x.sameBuild)
