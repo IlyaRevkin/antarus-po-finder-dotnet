@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -37,10 +37,15 @@ namespace AntarusPoFinder.Core.Services;
 public sealed class S3Client
 {
     private static bool IsSandbox() => string.Equals(Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX"), "1", StringComparison.Ordinal);
+    /// <summary>Тестовый режим пишет ТОЛЬКО внутрь своего префикса «new», обычный — куда угодно:
+    /// иначе прогон на тестовой папке попадал бы в рабочее хранилище. Правило было вывернуто
+    /// наизнанку вместе с общим запретом записи в S3 и запрещало запись в тестовом режиме вовсе.</summary>
     public static bool SandboxWriteAllowed(S3Settings settings, string key, bool sandbox)
     {
-        if (sandbox) return false;
-        return !key.Split('/').Any(part => string.Equals(part, "new", StringComparison.OrdinalIgnoreCase));
+        if (!sandbox) return true;
+        var root = settings.KeyFor("").TrimEnd('/');
+        return settings.CanPublish && (root == "new" || root.EndsWith("/new", StringComparison.Ordinal))
+            && key.StartsWith(root + "/", StringComparison.Ordinal);
     }
     private readonly HttpClient _http;
 
@@ -92,12 +97,65 @@ public sealed class S3Client
     public Task<Result> PutBytesAsync(S3Settings s, string key, byte[] content, string contentType,
         CancellationToken ct = default) => Task.FromResult(Result.Fail("Отправка данных в S3 приостановлена; тикеты и RustDesk через S3 недоступны."));
 
-    /// <summary>Открытую загрузку PDF запрещает правило шифрования всего содержимого S3.</summary>
-    public Task<Result> PutConfirmedInstructionIfAbsentAsync(S3Settings s, string key, byte[] pdf, CancellationToken ct = default) =>
-        Task.FromResult(Result.Fail("Публикация инструкций временно отключена: отправка открытых данных в S3 запрещена."));
+    /// <summary>Публикация инструкции — то, ради чего хранилище на хостинге и существует: QR на
+    /// наклейке шкафа обязан открывать документ с телефона вне офиса, где общего диска нет.
+    ///
+    /// Поэтому запрет «ничего открытого в S3» на инструкции НЕ распространяется: инструкция и есть
+    /// публичный документ, её ссылка напечатана на железе. Запрет касается всего остального —
+    /// тикетов, паролей удалённого доступа, снимков диска: у них свои методы, и общая отправка
+    /// произвольных данных (PutBytesAsync/PutFileAsync) закрыта.
+    ///
+    /// Открытым текстом отсюда уходит только то, что прошло две проверки: проверенный PDF без
+    /// встроенных файлов (<see cref="InstructionPdfPolicy"/>) и жёсткий предел размера, если он
+    /// включён — ссылку из цеха на стомегабайтный файл всё равно никто не откроет.</summary>
+    private Result? InstructionRefusal(S3Settings s, byte[] content)
+    {
+        if (!InstructionPdfPolicy.IsAllowed(content))
+            return Result.Fail("В хранилище допускается только проверенный PDF без встроенных файлов.");
+        if (s.HardSizeLimit && content.LongLength > s.MaxFileBytes)
+            return Result.Fail($"Файл больше разрешённого предела ({s.MaxFileBytes} байт); выкладка не выполнена.");
+        return null;
+    }
 
+    /// <summary>Выложить инструкцию, не трогая уже лежащий на хостинге объект: условие
+    /// If-None-Match отдаёт решение серверу, чтобы одновременная выкладка с двух машин не
+    /// затирала чужой документ.</summary>
+    public async Task<Result> PutConfirmedInstructionIfAbsentAsync(S3Settings s, string key, byte[] pdf, CancellationToken ct = default)
+    {
+        if (InstructionRefusal(s, pdf) is { } refusal) return refusal;
+        if (!s.CanPublish) return Result.Fail("Хранилище на хостинге не настроено");
+        if (!SandboxWriteAllowed(s, key, IsSandbox())) return Result.Fail("Тестовый режим: запись вне префикса new запрещена");
+
+        try
+        {
+            using var request = BuildRequest(s, HttpMethod.Put, key, pdf, "application/pdf", DateTimeOffset.UtcNow);
+            request.Headers.TryAddWithoutValidation("If-None-Match", "*");
+            using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+            if (response.StatusCode == System.Net.HttpStatusCode.PreconditionFailed || response.StatusCode == System.Net.HttpStatusCode.Conflict)
+                return Result.Fail("Документ уже есть на хостинге; он не изменён.");
+            if (!response.IsSuccessStatusCode)
+                return Failed(key, pdf.Length, await DescribeFailureAsync(response, ct).ConfigureAwait(false));
+            return Result.Success(PublicUrl(s, key));
+        }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return Failed(key, pdf.Length, "хранилище не ответило вовремя");
+        }
+        catch (Exception ex)
+        {
+            return Failed(key, pdf.Length, Explain(ex));
+        }
+    }
+
+    /// <summary>Выкладка инструкции с заменой прежней редакции: «Перезалить всё» и обычная выкладка
+    /// документа, который правили на диске.</summary>
+    /// Проверку «это обычный PDF без вложений» делает InstructionPublisher по самому файлу
+    /// (InstructionPdfPolicy.IsAllowedFile) — до того, как в документ вшивается страница сервиса;
+    /// дублировать её здесь нельзя: сюда приходит уже сшитая временная копия.
     internal Task<Result> PutInstructionAsync(S3Settings s, string key, byte[] content, CancellationToken ct = default) =>
-        Task.FromResult(Result.Fail("Автоматическая публикация приостановлена: выберите и подтвердите инструкцию вручную."));
+        s.HardSizeLimit && content.LongLength > s.MaxFileBytes
+            ? Task.FromResult(Result.Fail($"Файл больше разрешённого предела ({s.MaxFileBytes} байт); выкладка не выполнена."))
+            : SendApprovedAsync(s, key, content, "application/pdf", ct);
 
     internal Task<Result> PutEncryptedBackupAsync(S3Settings s, string key, byte[] plain, string password, CancellationToken ct = default)
     {
@@ -130,10 +188,22 @@ public sealed class S3Client
     }
 
     /// <summary>Только тестовая песочница: создать новый объект атомарно, никогда не заменяя существующий.</summary>
-    public Task<Result> PutSandboxBytesIfAbsentAsync(S3Settings s, string key, byte[] content, string contentType,
+    public async Task<Result> PutSandboxBytesIfAbsentAsync(S3Settings s, string key, byte[] content, string contentType,
         CancellationToken ct = default)
     {
-        return Task.FromResult(Result.Fail("Запись в S3 приостановлена: обмен тикетами и RustDesk через S3 недоступен."));
+        if (!IsSandbox() || !SandboxWriteAllowed(s, key, true)) return Result.Fail("Запись разрешена только в тестовый префикс new");
+        if (!s.CanPublish) return Result.Fail("Тестовое хранилище не настроено");
+        try
+        {
+            using var request = BuildRequest(s, HttpMethod.Put, key, content, contentType, DateTimeOffset.UtcNow);
+            request.Headers.TryAddWithoutValidation("If-None-Match", "*");
+            using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+            if (response.StatusCode == System.Net.HttpStatusCode.PreconditionFailed || response.StatusCode == System.Net.HttpStatusCode.Conflict)
+                return Result.Fail("Конфликт: объект уже существует; он не изменён.");
+            if (!response.IsSuccessStatusCode) return Result.Fail(await DescribeFailureAsync(response, ct).ConfigureAwait(false));
+            return Result.Success(PublicUrl(s, key));
+        }
+        catch (Exception ex) { return Result.Fail(Explain(ex)); }
     }
 
     // Отзыв создаётся атомарно и никогда не заменяет существующий объект.

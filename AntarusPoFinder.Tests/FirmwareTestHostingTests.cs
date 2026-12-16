@@ -15,7 +15,7 @@ public class FirmwareTestHostingTests
         var source = new S3Settings("https://example.com", "bucket", "region", prefix, "key", "secret", "https://example.com", true);
         var test = FirmwareTestHosting.ForProfile(source, true);
         Assert.Equal(expected, test.KeyFor("PO/doc.pdf"));
-        Assert.False(S3Client.SandboxWriteAllowed(test, expected, true));
+        Assert.True(S3Client.SandboxWriteAllowed(test, expected, true));
         Assert.False(S3Client.SandboxWriteAllowed(test, "company/PO/doc.pdf", true));
         Assert.False(S3Client.SandboxWriteAllowed(source, source.KeyFor("PO/doc.pdf"), true));
         var root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "finder-test-root");

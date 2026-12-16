@@ -208,7 +208,7 @@ public class HostingSyncServiceTests
     }
 
     [Fact]
-    public async Task Publish_OnlyMissing_RequiresConfirmation()
+    public async Task Publish_OnlyMissing_LeavesWhatIsAlreadyThereAlone()
     {
         using var dbFile = new TempDb();
         using var db = new Database(dbFile.Path);
@@ -227,13 +227,15 @@ public class HostingSyncServiceTests
 
         var result = service.Publish(Settings(), root.Path, items, onlyMissing: true);
 
-        Assert.Equal(0, result.Published);
-        Assert.Empty(storage.Puts);
-        Assert.NotEmpty(result.Messages);
+        Assert.Equal(1, result.Published);
+        Assert.Equal(1, result.Skipped);
+        Assert.Equal(0, result.Failed);
+        var put = Assert.Single(storage.Puts);
+        Assert.EndsWith("/instrukciya_1.0.0005.0002.pdf", put, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task Publish_ChangedDocument_IsNotOverwrittenAutomatically()
+    public async Task Исправленный_документ_уезжает_заново_даже_в_режиме_догнать()
     {
         // Жалоба, ради которой это написано: в инструкции нашли ошибку, перезалили исправленную —
         // а QR на наклейке продолжал открывать прежнюю. Режим «догнать недостающее» пропускал её,
@@ -251,13 +253,13 @@ public class HostingSyncServiceTests
 
         var result = service.Publish(Settings(), root.Path, items, onlyMissing: true);
 
-        Assert.Equal(0, result.Published);
-        Assert.Empty(storage.Puts);
-        Assert.NotEmpty(result.Messages);
+        Assert.Equal(1, result.Published);
+        Assert.Equal(0, result.Skipped);
+        Assert.Contains(result.Messages, m => m.Contains("изменился", StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task Publish_Everything_IsBlocked()
+    public async Task Publish_Everything_RepublishesEvenWhatIsThere()
     {
         // Нужно, когда документы правили на диске, а на хостинге осталась прошлая редакция.
         using var dbFile = new TempDb();
@@ -272,13 +274,12 @@ public class HostingSyncServiceTests
 
         var result = service.Publish(Settings(), root.Path, items, onlyMissing: false);
 
-        Assert.Equal(0, result.Published);
-        Assert.Empty(storage.Puts);
-        Assert.NotEmpty(result.Messages);
+        Assert.Equal(1, result.Published);
+        Assert.Single(storage.Puts);
     }
 
     [Fact]
-    public void Publish_VersionWithoutFile_IsBlockedWithExplanation()
+    public void Publish_VersionWithoutFile_IsSkippedWithAnExplanation()
     {
         using var dbFile = new TempDb();
         using var db = new Database(dbFile.Path);
@@ -290,8 +291,9 @@ public class HostingSyncServiceTests
         var result = service.Publish(Settings(), root.Path, service.Plan(Settings(), root.Path), onlyMissing: true);
 
         Assert.Equal(0, result.Published);
+        Assert.Equal(1, result.Skipped);
         Assert.Empty(storage.Puts);
-        Assert.NotEmpty(result.Messages);
+        Assert.Contains(result.Messages, m => m.Contains("выкладывать нечего", StringComparison.Ordinal));
     }
 
     /// <summary>Рисовальщик заглушек для этого класса: кладёт настоящий файл, чтобы выкладчику было
@@ -317,7 +319,7 @@ public class HostingSyncServiceTests
     /// если документа на диске нет, кладём туда страницу обращения в сервис. Наклейка на шкафу уже
     /// висит, и открыть по ней XML-простыню «AccessDenied» заказчик не должен.</summary>
     [Fact]
-    public void Publish_VersionWithoutFile_DoesNotPublishServicePageAutomatically()
+    public void Publish_VersionWithoutFile_PutsTheServicePageAtItsAddress()
     {
         using var dbFile = new TempDb();
         using var db = new Database(dbFile.Path);
@@ -330,9 +332,16 @@ public class HostingSyncServiceTests
         var result = service.Publish(Settings(), root.Path, service.Plan(Settings(), root.Path),
             onlyMissing: true, stubs: stubs);
 
-        Assert.Equal(0, result.Published);
-        Assert.Empty(storage.Puts);
-        Assert.NotEmpty(result.Messages);
+        Assert.Equal(1, result.Published);
+        Assert.Single(storage.Puts);
+        // Страниц сервиса рисуется две: сама выкладываемая страница и та, что выкладчик подшивает
+        // последней в любой публикуемый документ (ServicePageStitcher). Проверяем вид, а не число.
+        Assert.All(stubs.Kinds, k => Assert.Equal(StubKind.ServiceNote, k));
+        Assert.NotEmpty(stubs.Kinds);
+        Assert.Contains(result.Messages, m => m.Contains("страница обращения в сервис", StringComparison.Ordinal));
+
+        // Адрес — тот же, по которому лежал бы настоящий документ: наклейка ведёт именно туда.
+        Assert.Contains(storage.Puts, k => k.Contains("instrukciya_1.0.0005.0003", StringComparison.Ordinal));
     }
 
     [Fact]

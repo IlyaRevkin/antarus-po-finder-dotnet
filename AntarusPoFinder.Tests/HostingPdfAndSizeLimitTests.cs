@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
@@ -63,7 +63,8 @@ public class HostingPdfAndSizeLimitTests
         {
             Converted.Add(documentPath);
             if (!_works) return null;
-            File.WriteAllText(outputPdfPath, "PDF из " + Path.GetFileName(documentPath));
+            // Настоящий PDF: выкладка проверяет сам документ, а не расширение.
+            File.WriteAllBytes(outputPdfPath, Pdf(32));
             return outputPdfPath;
         }
     }
@@ -76,13 +77,34 @@ public class HostingPdfAndSizeLimitTests
         var folder = Path.Combine(root.Path, "ПО", "ПЖ", "SMH5", "Инструкция");
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, name);
-        File.WriteAllBytes(path, new byte[sizeBytes]);
+        // Настоящий PDF, а не пустышка: на хостинг пропускается только разбираемый документ без
+        // вложенных файлов — иначе прошивку хватило бы переименовать в .pdf.
+        File.WriteAllBytes(path, Pdf(sizeBytes));
         return path;
+    }
+
+    /// <summary>Разбираемый PDF не меньше заданного размера: добивается не мусором в хвосте
+    /// (он ломает разбор), а длинным полем описания внутри самого документа.</summary>
+    internal static byte[] Pdf(int sizeBytes)
+    {
+        var padding = "";
+        for (var attempt = 0; attempt < 12; attempt++)
+        {
+            using var document = new PdfSharp.Pdf.PdfDocument();
+            document.AddPage();
+            if (padding.Length > 0) document.Info.Subject = padding;
+            using var stream = new MemoryStream();
+            document.Save(stream, false);
+            var bytes = stream.ToArray();
+            if (bytes.Length >= sizeBytes) return bytes;
+            padding = new string('x', Math.Max(16, (sizeBytes - bytes.Length) * 2));
+        }
+        throw new InvalidOperationException("не собрать PDF нужного размера");
     }
 
     // ── Word → PDF ────────────────────────────────────────────────────────────
 
-    [Fact(Skip = "Старая автоматическая публикация отключена; требуется новый сценарий подтверждения.")]
+    [Fact]
     public void Docx_IsPublishedAsPdf_AndTheLinkPointsAtThePdf()
     {
         using var root = new TempRoot();
@@ -116,7 +138,7 @@ public class HostingPdfAndSizeLimitTests
         Assert.Equal("https://fs.elitacompany.ru/PO/PZH/SMH5/Instrukciya/instrukciya_2.1.pdf", planned);
     }
 
-    [Fact(Skip = "Старая автоматическая публикация отключена; требуется новый сценарий подтверждения.")]
+    [Fact]
     public void Pdf_IsPublishedAsIs()
     {
         using var root = new TempRoot();
@@ -130,7 +152,7 @@ public class HostingPdfAndSizeLimitTests
         Assert.EndsWith("/instrukciya_2.1.pdf", url, StringComparison.Ordinal);
     }
 
-    [Fact(Skip = "Старая автоматическая публикация отключена; требуется новый сценарий подтверждения.")]
+    [Fact]
     public void Docx_WithoutAConverter_SaysSoInsteadOfPublishingTheSource()
     {
         // Худший исход — положить на хостинг .docx: ссылка есть, а с телефона не открывается.
@@ -146,7 +168,7 @@ public class HostingPdfAndSizeLimitTests
         Assert.Contains(warnings, w => w.Contains("собрать его на этой машине нечем", StringComparison.Ordinal));
     }
 
-    [Fact(Skip = "Старая автоматическая публикация отключена; требуется новый сценарий подтверждения.")]
+    [Fact]
     public void Docx_WhenConversionFails_IsReportedAndNotPublished()
     {
         using var root = new TempRoot();
@@ -173,7 +195,7 @@ public class HostingPdfAndSizeLimitTests
 
     // ── Предел размера ────────────────────────────────────────────────────────
 
-    [Fact(Skip = "Старая автоматическая публикация отключена; требуется новый сценарий подтверждения.")]
+    [Fact]
     public void FileOverTheLimit_HardMode_IsNotPublished()
     {
         using var root = new TempRoot();
@@ -190,7 +212,7 @@ public class HostingPdfAndSizeLimitTests
         Assert.Contains("не выложен", warning, StringComparison.Ordinal);
     }
 
-    [Fact(Skip = "Старая автоматическая публикация отключена; требуется новый сценарий подтверждения.")]
+    [Fact]
     public void FileOverTheLimit_SoftMode_IsPublishedButReported()
     {
         using var root = new TempRoot();
@@ -205,7 +227,7 @@ public class HostingPdfAndSizeLimitTests
         Assert.Contains(warnings, w => w.Contains("будет качаться долго", StringComparison.Ordinal));
     }
 
-    [Fact(Skip = "Старая автоматическая публикация отключена; требуется новый сценарий подтверждения.")]
+    [Fact]
     public void FileUnderTheLimit_GoesQuietly()
     {
         using var root = new TempRoot();
@@ -213,11 +235,13 @@ public class HostingPdfAndSizeLimitTests
         var storage = new FakeStorage();
         var warnings = new List<string>();
 
-        Assert.NotNull(Publisher(storage, Settings(maxBytes: 1024)).Publish(file, file, root.Path, warnings));
+        // Предел с запасом: проверяется молчание на файле ПОД пределом, а уезжает не сам файл, а
+        // копия со вшитой страницей сервиса — она заведомо толще оригинала.
+        Assert.NotNull(Publisher(storage, Settings(maxBytes: 1024 * 1024)).Publish(file, file, root.Path, warnings));
         Assert.Empty(warnings);
     }
 
-    [Fact(Skip = "Старая автоматическая публикация отключена; требуется новый сценарий подтверждения.")]
+    [Fact]
     public void TheLimitIsCheckedOnTheBuiltPdf_NotOnTheSource()
     {
         // Собранный PDF бывает толще исходника — проверять надо то, что реально уезжает.

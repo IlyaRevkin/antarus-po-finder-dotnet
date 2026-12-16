@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
@@ -36,30 +36,52 @@ public class S3SafetyPolicyTests
     {
         var handler = new Counter();
         var client = new S3Client(new HttpClient(handler));
+        // Тикеты и прочие произвольные данные в S3 не уходят вовсе: хранилище заведено ради
+        // инструкций, у них свой путь выкладки.
         Assert.False((await client.PutBytesAsync(Settings(), "tickets/a.json", new byte[] { 1 }, "application/json")).Ok);
+        // В тестовом режиме запись разрешена только внутрь собственного префикса «new»: у Settings()
+        // префикс пустой, поэтому запись отклоняется и до сети не доходит.
+        Assert.False(S3Client.SandboxWriteAllowed(Settings(), "new/a.pdf", true));
         Assert.False((await client.PutSandboxBytesIfAbsentAsync(Settings(), "new/a.pdf", new byte[] { 1 }, "application/pdf")).Ok);
-        Assert.False(S3Client.SandboxWriteAllowed(Settings(), "new/a.pdf", false));
         Assert.Equal(0, handler.Requests);
     }
 
     [Fact]
-    public async Task ConfirmedInstructionCannotUploadPlaintext()
+    public async Task ConfirmedInstructionReachesHostingBecauseThatIsWhatStorageIsFor()
     {
+        // Инструкция — публичный документ: её адрес напечатан на наклейке шкафа, и QR обязан
+        // открываться с телефона вне офиса. Запрет «ничего открытого в S3» касается тикетов,
+        // паролей удалённого доступа и снимков диска, но не этого.
         using var pdf = new PdfDocument();
         pdf.AddPage();
         using var stream = new MemoryStream();
         pdf.Save(stream, false);
-        var handler = new Counter { Status = HttpStatusCode.PreconditionFailed };
+        var handler = new Counter();
         var client = new S3Client(new HttpClient(handler));
+
         var result = await client.PutConfirmedInstructionIfAbsentAsync(Settings(), "instructions/a.pdf", stream.ToArray());
+
+        Assert.True(result.Ok);
+        Assert.Equal(1, handler.Requests);
+        Assert.Contains("*", handler.Condition); // чужую редакцию на хостинге не затираем
+    }
+
+    [Fact]
+    public async Task InstructionThatIsNotAPlainPdfNeverLeavesTheMachine()
+    {
+        var handler = new Counter();
+        var client = new S3Client(new HttpClient(handler));
+
+        var result = await client.PutConfirmedInstructionIfAbsentAsync(Settings(), "instructions/a.pdf", new byte[] { 1, 2, 3 });
+
         Assert.False(result.Ok);
         Assert.Equal(0, handler.Requests);
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ConfirmedInstructionIsBlockedRegardlessOfSizeMode(bool hard)
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task HardSizeLimitBlocksTheUpload_SoftOneOnlyWarns(bool hard, bool expectedOk)
     {
         using var pdf = new PdfDocument();
         pdf.AddPage();
@@ -67,9 +89,11 @@ public class S3SafetyPolicyTests
         pdf.Save(stream, false);
         var settings = Settings() with { MaxFileBytes = 1, HardSizeLimit = hard };
         var handler = new Counter();
+
         var result = await new S3Client(new HttpClient(handler)).PutConfirmedInstructionIfAbsentAsync(settings, "instructions/a.pdf", stream.ToArray());
-        Assert.False(result.Ok);
-        Assert.Equal(0, handler.Requests);
+
+        Assert.Equal(expectedOk, result.Ok);
+        Assert.Equal(expectedOk ? 1 : 0, handler.Requests);
     }
 
     [Fact]

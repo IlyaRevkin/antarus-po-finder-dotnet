@@ -63,7 +63,7 @@ public class InstructionSnapshotCorrectionTests
     {
         var s = new S3Settings("https://example.test", "bucket", "r", "company/new", "a", "s", "https://cdn.test", true);
         var key = "company/new/ПО/инструкция.pdf";
-        Assert.Null(InstructionSnapshotCorrection.KeyForPublicUrl(s, S3Client.PublicUrl(s, key)));
+        Assert.Equal(key, InstructionSnapshotCorrection.KeyForPublicUrl(s, S3Client.PublicUrl(s, key)));
         Assert.Null(InstructionSnapshotCorrection.KeyForPublicUrl(s, "https://cdn.test/company/other/doc.pdf"));
         Assert.Null(InstructionSnapshotCorrection.KeyForPublicUrl(s, "https://elsewhere.test/company/new/doc.pdf"));
     }

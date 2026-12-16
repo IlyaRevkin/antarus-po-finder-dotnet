@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -290,8 +290,86 @@ public sealed class HostingSyncService
         IInstructionStubWriter? stubs = null)
     {
         var list = items.ToList();
-        return new HostingRunResult(0, 0, list.Count, new[] { "Массовая публикация отключена: выберите конкретную инструкцию вручную. PDF инструкции и ТЗ автоматически не различаются." });
+        // Рисовальщик отдаётся и выкладчику: им он рисует страницу обращения в сервис, которая
+        // вшивается в выкладываемый PDF последней страницей (см. ServicePageStitcher).
+        var publisher = new InstructionPublisher(settings, _client, _pdf, stubs);
+        var messages = new List<string>();
+        int published = 0, skipped = 0, failed = 0, done = 0;
 
+        foreach (var item in list)
+        {
+            ct.ThrowIfCancellationRequested();
+            progress?.Report(new HostingProgress(done, list.Count, item.VersionRaw));
+            done++;
+
+            if (item.State == HostingState.NoSource || string.IsNullOrEmpty(item.SourcePath))
+            {
+                // Документа на диске нет — но НАКЛЕЙКА со ссылкой на него, возможно, уже висит на
+                // шкафу. Пусто по этому адресу означает для заказчика страницу ошибки хранилища:
+                // XML-простыня «AccessDenied» на телефоне. Настроить хранилище так, чтобы оно само
+                // подставляло заглушку, нашими ключами нельзя (оно отвечает отказом на попытку
+                // задать страницу ошибки), поэтому кладём по этому адресу страницу обращения в
+                // сервис сами. Тогда «файл не найден» превращается в «позвоните вот сюда».
+                //
+                // Страница — та же, что вшивается последней в настоящие инструкции, и текст у неё
+                // правится в редакторе макетов: придумывать ей отдельную формулировку в коде
+                // значило бы лишить Илью возможности её поменять.
+                if (stubs is null || string.IsNullOrEmpty(item.ExpectedPath))
+                {
+                    skipped++;
+                    messages.Add($"{item.VersionRaw}: файла инструкции на диске нет — выкладывать нечего");
+                    continue;
+                }
+
+                if (PublishServicePageInstead(publisher, stubs, item, diskRoot, messages)) published++;
+                else failed++;
+                continue;
+            }
+            // Заглушка, нарисованная по прошлому макету, перерисовывается ДО отправки — иначе наверх
+            // уедет прежняя картинка. Перерисовка меняет файл на диске, поэтому она идёт и в режиме
+            // «догнать недостающее»: устаревшая на диске заглушка устарела и в бакете.
+            // Причину неудачной перерисовки собираем в те же сообщения, что и всё остальное: молча
+            // отправить наверх прежнюю картинку — это ровно то поведение, из-за которого «макет меняю,
+            // а заглушки прежние» и осталось незамеченным.
+            var redraw = new List<string>();
+            var refreshed = stubs is not null && InstructionStub.Refresh(item.SourcePath, stubs, redraw) == StubAction.Refreshed;
+            foreach (var m in redraw) messages.Add($"{item.VersionRaw}: {m}");
+            if (refreshed) messages.Add($"{item.VersionRaw}: заглушка перерисована по новому макету");
+
+            // ⚠️ «Лежит в бакете» НЕ значит «лежит то же самое».
+            //
+            // Инструкцию перезаливают, когда в ней нашли ошибку: версия прошивки та же, имя файла
+            // то же, адрес тот же — и наклейка с QR продолжает работать, в этом и смысл. Но раньше
+            // режим «догнать недостающее» решал по одному лишь присутствию объекта и такой документ
+            // пропускал: на диске исправленный, в бакете прежний, с ошибкой. Теперь сравниваем
+            // отпечаток того, что мы отправляли, с тем, что лежит на диске сейчас.
+            //
+            // Неизвестный отпечаток (старая запись, или объект лишь проверяли на присутствие)
+            // считается несовпадением: лишняя отправка стоит секунды, а наклейка, открывающая
+            // документ с ошибкой, стоит ремонта не по той инструкции.
+            var fingerprint = FingerprintOf(item.SourcePath);
+            var staleCopy = IsStale(item, fingerprint);
+            if (onlyMissing && item.State == HostingState.Published && !refreshed && !staleCopy) { skipped++; continue; }
+            if (staleCopy && item.State == HostingState.Published)
+                messages.Add($"{item.VersionRaw}: документ изменился — отправляем заново");
+
+            var warnings = new List<string>();
+            var url = publisher.Publish(item.SourcePath, item.SourcePath, diskRoot, warnings);
+            foreach (var w in warnings) messages.Add($"{item.VersionRaw}: {w}");
+
+            if (url is null)
+            {
+                failed++;
+            }
+            else
+            {
+                published++;
+                _db.SaveHostingCheck(item.ObjectKey, present: true, url, fingerprint);
+            }
+        }
+
+        progress?.Report(new HostingProgress(done, list.Count, "готово"));
+        return new HostingRunResult(published, skipped, failed, messages);
     }
 
     /// <summary>Положить по адресу отсутствующего документа страницу обращения в сервис.

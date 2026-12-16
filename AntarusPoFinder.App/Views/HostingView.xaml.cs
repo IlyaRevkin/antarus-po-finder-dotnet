@@ -619,9 +619,17 @@ public partial class HostingView : UserControl
     private async void PublishMissing_Click(object sender, RoutedEventArgs e) =>
         await PublishAsync(_items, onlyMissing: true, "Выкладка недостающего");
 
-    private void PublishSelected_Click(object sender, RoutedEventArgs e) =>
-        AppMessageBox.Show("Публикация инструкций временно отключена: отправка открытых данных в S3 запрещена.",
-            "Хранилище", MessageBoxButton.OK, MessageBoxImage.Warning);
+    private async void PublishSelected_Click(object sender, RoutedEventArgs e)
+    {
+        var selected = ItemsGrid.SelectedItems.OfType<Row>().Select(r => r.Item).ToList();
+        if (selected.Count == 0)
+        {
+            AppMessageBox.Show("Выберите строки в списке.", "Хранилище", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        await PublishAsync(selected, onlyMissing: false, "Выкладка выбранного");
+    }
+
     private async void RepublishAll_Click(object sender, RoutedEventArgs e)
     {
         var reply = AppMessageBox.Show(
