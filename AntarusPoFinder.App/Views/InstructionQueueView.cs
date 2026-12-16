@@ -26,6 +26,10 @@ public sealed class InstructionQueueView : UserControl
         Margin = new Thickness(0, 0, 10, 0), ToolTip = "Выберите обычные прошивки, ОПЦ или все версии." };
     private List<Row> _rows = new();
     private bool _busy;
+    private bool _exporting;
+    private readonly Button _exportMissing = new() { Name = "ExportMissingInstructionsButton",
+        Content = "Без инструкции в CSV…", Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(12, 6, 12, 6),
+        ToolTip = "Выгрузить все обычные версии и ОПЦ без инструкции, включая архивные и откатанные. Фильтры страницы и ручной пропуск не учитываются; шкафы «инструкции не будет» исключены." };
 
     private sealed record Row(FwVersionRecord Version, string State)
     {
@@ -58,6 +62,9 @@ public sealed class InstructionQueueView : UserControl
         var history = new Button { Content = "История ссылок", Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(12, 6, 12, 6) };
         var skip = new Button { Content = "Пропустить / вернуть", Padding = new Thickness(12, 6, 12, 6) };
         actions.Children.Add(refresh); actions.Children.Add(edit); actions.Children.Add(history); actions.Children.Add(skip);
+        _exportMissing.SetResourceReference(StyleProperty, "SecondaryButton");
+        System.Windows.Automation.AutomationProperties.SetAutomationId(_exportMissing, _exportMissing.Name);
+        actions.Children.Add(_exportMissing);
         DockPanel.SetDock(actions, Dock.Bottom); root.Children.Add(actions);
         AddColumn("Оборудование", nameof(Row.Equipment), 3);
         AddColumn("Версия", nameof(Row.Number), 1.5);
@@ -66,6 +73,7 @@ public sealed class InstructionQueueView : UserControl
         AddColumn("Инструкция", nameof(Row.State), 1.5);
         root.Children.Add(_grid); Content = root;
         refresh.Click += async (_, _) => await RefreshAsync();
+        _exportMissing.Click += async (_, _) => await ExportMissingAsync();
         edit.Click += (_, _) => EditSelected();
         create.Click += async (_, _) => {
             if (_grid.SelectedItem is not Row row || row.Version.Id is null)
@@ -114,8 +122,9 @@ public sealed class InstructionQueueView : UserControl
 
     private async Task RefreshAsync()
     {
-        if (_busy) return;
+        if (_busy || _exporting) return;
         _busy = true;
+        _exportMissing.IsEnabled = false;
         try
         {
             var versions = _services.Db.GetAllFwVersionsWithNames(includeArchived: true);
@@ -147,7 +156,40 @@ public sealed class InstructionQueueView : UserControl
                 (_rows.Any(r => r.State == "Диск недоступен") ? " Диск недоступен: наличие инструкций не определено." : "");
         }
         catch (Exception ex) { _status.Text = "Не удалось проверить инструкции: " + ex.Message; }
-        finally { _busy = false; }
+        finally { _busy = false; _exportMissing.IsEnabled = true; }
+    }
+
+    private async Task ExportMissingAsync()
+    {
+        if (_busy || _exporting) return;
+        // CSV таблиц параметров тоже сохраняется через OpenFolderDialog, не через выбор формата.
+        var picker = new Microsoft.Win32.OpenFolderDialog { Title = "Куда выгрузить прошивки без инструкции (локальная папка)" };
+        if (picker.ShowDialog() != true) return;
+        _exporting = true;
+        _exportMissing.IsEnabled = false;
+        try
+        {
+            // Снимок БД читаем в том же потоке, что и RefreshAsync. Весь обход диска и запись — в фоне.
+            var versions = _services.Db.GetAllFwVersionsWithNames(includeArchived: true);
+            var excluded = versions.Select(v => v.SubtypeId).Distinct()
+                .Where(_services.Db.SubtypeHasNoInstruction).ToHashSet();
+            var root = _services.Cfg.RootPath();
+            var outputFolder = picker.FolderName;
+            _status.Text = "Проверяем все версии и собираем таблицу без инструкций…";
+            var result = await Task.Run(() => {
+                var entries = MissingInstructionExport.Collect(versions, excluded, root);
+                var path = MissingInstructionExport.Write(outputFolder, entries, root, DateTime.Now);
+                return (Path: path, Count: entries.Count);
+            });
+            _status.Text = $"Таблица сохранена: {result.Path}. Прошивок без инструкции: {result.Count}.";
+            _host.ShowStatus(_status.Text);
+        }
+        catch (Exception ex)
+        {
+            _status.Text = "Не удалось выгрузить прошивки без инструкции: " + ex.Message;
+            AppMessageBox.Show(_status.Text, "Прошивки без инструкции", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally { _exporting = false; _exportMissing.IsEnabled = true; }
     }
 
     internal void AddUnverifiedRows(string json)
