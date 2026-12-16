@@ -1513,6 +1513,9 @@ public static class ConfigSyncService
 
     private static int CountSettingsChanges(AppServices services, JsonObject rootNode, string exportedAt)
     {
+        // Экспорт материализует подписки из прежних групп. Сравниваем с той же миграцией здесь:
+        // отсутствие email_event_* в БД ещё не означает, что действующая подписка отличается.
+        services.Cfg.MigrateNotificationEventPreferences();
         var changed = 0;
         var localEdits = services.Db.LocalSettingEdits();
         foreach (var kv in rootNode)

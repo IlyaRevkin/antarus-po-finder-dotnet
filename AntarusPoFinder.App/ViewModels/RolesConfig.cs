@@ -45,7 +45,7 @@ public static class RolesConfig
     /// Параметр, а не чтение AppIdentity внутри: обе раскладки надо проверять независимо от того,
     /// в какой конфигурации собраны сами тесты.</summary>
     public static (string PageId, string Label, NavSection Section)[] NavItemsFor(bool beta) =>
-        beta ? AllNavItems : AllNavItems.Where(n => n.PageId != "mobile" && n.PageId != "instructions").ToArray();
+        beta ? AllNavItems : AllNavItems.Where(n => n.PageId != "mobile").ToArray();
 
     /// <summary>Все три роли работают с одним и тем же общим диском, поэтому пути и интервал
     /// синхронизации (страница "network") доступны всем — не только администратору, который раньше
