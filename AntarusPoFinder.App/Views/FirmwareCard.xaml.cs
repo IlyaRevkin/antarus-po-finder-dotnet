@@ -437,8 +437,7 @@ public partial class FirmwareCard : UserControl
         if (showSource)
         {
             SourceNameLabel.Text = $"Исходное название: {sourceName}";
-            SourceNameLabel.ToolTip = "Имя файла, под которым прошивку принесли на загрузку. На диске "
-                + "файл лежит переименованным в номер версии.";
+            SourceNameLabel.ToolTip = "Кнопка «Копировать» копирует оба названия одной строкой.";
         }
 
         // ⚠️ АВТОР ОТДЕЛЬНОЙ СТРОКОЙ НА КАРТОЧКЕ НЕ ПОКАЗЫВАЕТСЯ — он уехал под значок «i»
