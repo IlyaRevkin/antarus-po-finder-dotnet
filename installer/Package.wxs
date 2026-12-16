@@ -47,10 +47,18 @@
       <Directory Id="AppProgramMenuFolder" Name="$(var.ProductName)" />
     </StandardDirectory>
 
-    <!-- Formatted property resolving to the app's data folder (settings DB, local firmware cache —
-         see ConfigService.AppData) so the uninstaller can offer to wipe it too. Sequence="both" so
-         it's set during both install and uninstall (RemoveFolderEx below only fires on uninstall). -->
-    <SetProperty Id="APPDATADIRPROP" Value="[LocalAppDataFolder]$(var.AppDataDirName)" After="CostFinalize" Sequence="both" />
+    <!-- «Удалить данные пользователя (базу, настройки и тикеты)» — только по явному запросу
+         REMOVEAPPDATA=1 при удалении MSI. Выбор не сохраняется: обычное удаление оставляет профиль. -->
+    <Property Id="REMOVEAPPDATA" Value="0" Secure="yes" />
+
+    <!-- RemoveFolderEx готовит временные строки RemoveFile ДО CostInitialize, поэтому путь
+         профиля (ConfigService.AppData) нужно задать до его custom action, а не после CostFinalize.
+         Проверено по выпущенному AntarusPoFinder-2.3.0.0-setup.msi: там Wix4RemoveFoldersEx_X86=799,
+         а SetAPPDATADIRPROP=1001 — свойство было пустым в момент работы действия, поэтому строки
+         очистки не создавались и профиль прежние пакеты фактически НЕ удаляли. Менять расписание
+         имеет смысл только вместе с условием ниже: без него очистка впервые стала бы рабочей. -->
+    <SetProperty Id="APPDATADIRPROP" Value="[LocalAppDataFolder]$(var.AppDataDirName)"
+                 Before="Wix4RemoveFoldersEx_$(sys.BUILDARCHSHORT)" Sequence="execute" />
 
     <Component Id="MainExecutable" Directory="APPDIR" Guid="4f0a2e3e-0e77-4c1a-9c5b-8b1f6b6f3a01">
       <File Id="AppExe" Source="publish\$(var.PublishedExeName)" KeyPath="yes" />
@@ -58,7 +66,11 @@
 
     <Component Id="CleanupAppData" Directory="APPDIR" Guid="9b6e2a7c-1f4d-4e8a-9b2a-2f6c7a8e5d02">
       <RegistryValue Root="HKCU" Key="Software\Antarus\$(var.RegistryKeyName)" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
-      <util:RemoveFolderEx On="uninstall" Property="APPDATADIRPROP" />
+      <!-- Условие стоит у самой операции очистки: условие Component не запрещает удаление
+           уже установленного компонента. Профиль удаляем только при полном удалении по явному
+           выбору; UPGRADINGPRODUCTCODE запрещает очистку при удалении продукта ради обновления. -->
+      <util:RemoveFolderEx On="uninstall" Property="APPDATADIRPROP"
+                           Condition="REMOVEAPPDATA = &quot;1&quot; AND REMOVE = &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     </Component>
 
     <Component Id="DesktopShortcutComponent" Directory="DesktopFolder" Guid="1c3d5e7f-2a4b-4c6d-8e0f-1a2b3c4d5e03">
