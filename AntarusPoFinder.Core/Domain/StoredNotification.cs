@@ -15,6 +15,9 @@ public class StoredNotification
 
     public string Text { get; set; } = "";
 
+    /// <summary>Сохраняемая метка для восстановления действия «Показать» после перезапуска.</summary>
+    public string? ActionTag { get; set; }
+
     /// <summary>Время ПОСЛЕДНЕГО появления: повтор поднимает запись наверх, а не заводит новую.</summary>
     public DateTime When { get; set; }
 

@@ -16,7 +16,7 @@ public partial class Database
     {
         var result = new List<StoredNotification>();
         using var r = ExecuteReader(
-            "SELECT id, text, category, created_at, repeats, is_read FROM notifications ORDER BY created_at DESC, id DESC LIMIT @lim",
+            "SELECT id, text, category, created_at, repeats, is_read, action FROM notifications ORDER BY created_at DESC, id DESC LIMIT @lim",
             cmd => cmd.Parameters.AddWithValue("@lim", limit));
         while (r.Read())
             result.Add(new StoredNotification
@@ -27,6 +27,7 @@ public partial class Database
                 When = ParseNotificationTime(r.GetString(3)),
                 Repeats = r.GetInt32(4),
                 IsRead = r.GetInt32(5) != 0,
+                ActionTag = r.IsDBNull(6) ? null : r.GetString(6),
             });
         return result;
     }
@@ -43,9 +44,10 @@ public partial class Database
     /// через раз, а «то же самое сообщение» и должно означать посимвольно то же самое.
     ///
     /// <paramref name="limit"/> — сколько строк держать всего; лишние старые удаляются тут же.</summary>
-    public StoredNotification SaveNotification(string text, NotificationCategory category, DateTime when, int limit = 200)
+    public StoredNotification SaveNotification(string text, NotificationCategory category, DateTime when, int limit = 200, string? actionTag = null)
     {
         var stamp = when.ToString(NotificationTimeFormat);
+        if (string.IsNullOrWhiteSpace(actionTag)) actionTag = null;
 
         var existingId = ExecuteScalar("SELECT id FROM notifications WHERE text=@t AND category=@g ORDER BY id DESC LIMIT 1",
             cmd =>
@@ -56,26 +58,30 @@ public partial class Database
 
         if (existingId is long id)
         {
-            ExecuteNonQuery("UPDATE notifications SET created_at=@c, repeats=repeats+1, is_read=0, category=@g WHERE id=@id", cmd =>
+            ExecuteNonQuery("UPDATE notifications SET created_at=@c, repeats=repeats+1, is_read=0, category=@g, action=COALESCE(@a, action) WHERE id=@id", cmd =>
             {
                 cmd.Parameters.AddWithValue("@c", stamp);
                 cmd.Parameters.AddWithValue("@g", category.ToString());
                 cmd.Parameters.AddWithValue("@id", id);
+                cmd.Parameters.AddWithValue("@a", (object?)actionTag ?? DBNull.Value);
             });
-            var repeats = ExecuteScalar("SELECT repeats FROM notifications WHERE id=@id",
-                cmd => cmd.Parameters.AddWithValue("@id", id)) as long? ?? 1;
-            return new StoredNotification { Id = id, Text = text, Category = category, When = when, Repeats = (int)repeats, IsRead = false };
+            using var r = ExecuteReader("SELECT repeats, action FROM notifications WHERE id=@id",
+                cmd => cmd.Parameters.AddWithValue("@id", id));
+            r.Read();
+            return new StoredNotification { Id = id, Text = text, Category = category, When = when, Repeats = r.GetInt32(0), IsRead = false,
+                ActionTag = r.IsDBNull(1) ? null : r.GetString(1) };
         }
 
-        ExecuteNonQuery("INSERT INTO notifications(text, category, created_at, repeats, is_read) VALUES(@t,@g,@c,1,0)", cmd =>
+        ExecuteNonQuery("INSERT INTO notifications(text, category, created_at, repeats, is_read, action) VALUES(@t,@g,@c,1,0,@a)", cmd =>
         {
             cmd.Parameters.AddWithValue("@t", text);
             cmd.Parameters.AddWithValue("@g", category.ToString());
             cmd.Parameters.AddWithValue("@c", stamp);
+            cmd.Parameters.AddWithValue("@a", (object?)actionTag ?? DBNull.Value);
         });
         var newId = (long)(ExecuteScalar("SELECT last_insert_rowid()") ?? 0L);
         TrimNotifications(limit);
-        return new StoredNotification { Id = newId, Text = text, Category = category, When = when, Repeats = 1, IsRead = false };
+        return new StoredNotification { Id = newId, Text = text, Category = category, When = when, Repeats = 1, IsRead = false, ActionTag = actionTag };
     }
 
     /// <summary>Пометить одно уведомление прочитанным. Именно поштучно, а не «всё разом при открытии

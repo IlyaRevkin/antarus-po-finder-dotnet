@@ -1,6 +1,7 @@
 ﻿using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using AntarusPoFinder.Core.Domain;
 using AntarusPoFinder.Core.Infrastructure;
 using Microsoft.Data.Sqlite;
@@ -778,7 +779,8 @@ public partial class Database : IDisposable
                  category   TEXT    NOT NULL DEFAULT 'General',
                  created_at TEXT    NOT NULL DEFAULT '',
                  repeats    INTEGER NOT NULL DEFAULT 1,
-                 is_read    INTEGER NOT NULL DEFAULT 0
+                 is_read    INTEGER NOT NULL DEFAULT 0,
+                 action     TEXT
              );
 
              -- QR-коды прошивок: по строке на версию, чтобы наклейку можно было показать и
@@ -909,6 +911,7 @@ public partial class Database : IDisposable
     /// </summary>
     private void EnsureColumnsExist()
     {
+        AddColumnsIfMissing("notifications", ("action", "TEXT"));
         // DEFAULT 0 сохраняет обычный выход старых сеансов; повторное открытие базы безопасно.
         AddColumnsIfMissing("app_sessions", ("end_immediately", "INTEGER NOT NULL DEFAULT 0"));
         AddColumnsIfMissing("equipment_groups", ("prefix", "INTEGER NOT NULL DEFAULT 0"), ("sort_order", "INTEGER NOT NULL DEFAULT 0"), ("sync_id", "TEXT NOT NULL DEFAULT ''"), ("updated_at", "TEXT NOT NULL DEFAULT ''"));
@@ -1291,6 +1294,7 @@ public partial class Database : IDisposable
 
     private void RunDataMigrations(bool isNewDatabase)
     {
+        BackfillWhatsNewNotificationActions();
         DedupeParamFiles();
         ResetAppStartMinimizedDefaultOnce();
         if (isNewDatabase)
@@ -1307,6 +1311,32 @@ public partial class Database : IDisposable
         ApplyLabelDesignDefaultsOnce();
 
         CleanupEmptyPlaceholderSubtypes();
+    }
+
+    private void BackfillWhatsNewNotificationActions()
+    {
+        // Только известный старый текст в категориях обновления. Пустая метка заполняется,
+        // существующая (в том числе незнакомая этой версии приложения) остаётся нетронутой.
+        var candidates = new List<(long Id, string Tag)>();
+        using (var reader = ExecuteReader("""
+            SELECT id, text FROM notifications
+            WHERE category IN ('AppUpdates', 'AppUpdateStatus') AND (action IS NULL OR trim(action) = '')
+            """))
+        {
+            while (reader.Read())
+            {
+                var match = Regex.Match(reader.GetString(1),
+                    @"\AОбновление до версии (?<version>[0-9]+(?:\.[0-9]+){1,3})\.(?:\s|$)");
+                if (match.Success)
+                    candidates.Add((reader.GetInt64(0), $"whatsnew:{match.Groups["version"].Value}"));
+            }
+        }
+        foreach (var (id, tag) in candidates)
+            ExecuteNonQuery("UPDATE notifications SET action=@a WHERE id=@id", cmd =>
+            {
+                cmd.Parameters.AddWithValue("@a", tag);
+                cmd.Parameters.AddWithValue("@id", id);
+            });
     }
 
     private void CleanupEmptyPlaceholderSubtypes()

@@ -22,6 +22,7 @@ public class NotificationEntry : ObservableObject
         Id = stored.Id;
         Text = stored.Text;
         Category = stored.Category;
+        ActionTag = stored.ActionTag;
         _when = stored.When;
         _repeats = stored.Repeats;
         _isRead = stored.IsRead;
@@ -38,14 +39,15 @@ public class NotificationEntry : ObservableObject
 
     public NotificationCategory Category { get; }
 
+    public string? ActionTag { get; internal set; }
+
     private Action? _reopen;
 
     /// <summary>Действие «Показать»: вернуть тот самый баннер («Обновить сейчас») или открыть окно
     /// подробностей, вместо того чтобы просто пересказать текст.
     ///
-    /// ⚠️ В базе не хранится и храниться не может — это делегат на живые объекты приложения. У
-    /// записей, поднятых из базы после перезапуска, его нет, и кнопка «Показать» у них не
-    /// показывается. Сам текст уведомления при этом на месте — а он и есть главное.</summary>
+    /// В базе хранится только ActionTag. После загрузки истории NotificationCenter восстанавливает
+    /// делегат через резолвер; если метка неизвестна или данные недоступны, кнопки нет.</summary>
     public Action? Reopen
     {
         get => _reopen;

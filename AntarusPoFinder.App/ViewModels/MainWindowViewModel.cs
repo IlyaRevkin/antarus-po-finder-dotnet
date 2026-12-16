@@ -286,6 +286,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
     {
         _services = services;
         Notifications = new NotificationCenter(services.Db, services.Cfg);
+        Notifications.ActionResolver = ResolveNotificationAction;
         _services.RemoteAccess.Changed += OnRemoteAccessChanged;
 
         foreach (var (pageId, label, section) in RolesConfig.NavItems)
@@ -895,8 +896,16 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
 
     /// <summary>Передать событие независимо от показа баннера. Центр проверяет почту и историю
     /// отдельно; вызывающий код проверяет IsNotificationCategoryEnabled только для *BannerVisible.</summary>
-    private void AddNotification(string text, NotificationCategory category, Action? reopen = null, bool reopenIsModal = false) =>
-        Notifications.Add(text, category, reopen, reopenIsModal);
+    private void AddNotification(string text, NotificationCategory category, Action? reopen = null, bool reopenIsModal = false, string? actionTag = null) =>
+        Notifications.Add(text, category, reopen, reopenIsModal, actionTag);
+
+    private (Action Reopen, bool IsModal)? ResolveNotificationAction(string actionTag)
+    {
+        var entry = WhatsNewNotificationAction.Resolve(actionTag, _services.Cfg.AppChangelogHistory());
+        if (entry is null) return null;
+        return (() => Views.TextViewDialog.Show(Application.Current?.MainWindow,
+            $"Что нового в v{entry.Version}", entry.Notes), true);
+    }
 
     /// <summary>Interactive banners (update available, firmware update available) get 10 seconds
     /// before hiding themselves — long enough to read, short enough not to sit there forever if the
@@ -1541,8 +1550,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             _services.Cfg.AddAppChangelogEntry(current, body, DateTime.Now);
             AddNotification($"Обновление до версии {current}. Нажмите «Показать», чтобы посмотреть, что нового.",
                 NotificationCategory.AppUpdateStatus,
-                reopen: () => Views.TextViewDialog.Show(Application.Current?.MainWindow, $"Что нового в v{current}", body),
-                reopenIsModal: true);
+                actionTag: $"whatsnew:{current}");
         }
 
         // Свёрнутый в трей старт (Настройки → Общие → «Запускать свёрнутым») — модальное окно не

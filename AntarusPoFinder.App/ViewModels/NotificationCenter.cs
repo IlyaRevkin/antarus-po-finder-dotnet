@@ -52,6 +52,27 @@ public class NotificationCenter : ObservableObject
     /// NotificationEntry.IsRead: именно скрытие прочитанных и делало окно пустым.</summary>
     public ObservableCollection<NotificationEntry> History { get; } = new();
 
+    private Func<string, (Action Reopen, bool IsModal)?>? _actionResolver;
+
+    /// <summary>Ставится после конструктора: восстанавливает и уже загруженные действия.</summary>
+    public Func<string, (Action Reopen, bool IsModal)?>? ActionResolver
+    {
+        get => _actionResolver;
+        set
+        {
+            _actionResolver = value;
+            foreach (var entry in History)
+                if (!string.IsNullOrWhiteSpace(entry.ActionTag)) RestoreAction(entry);
+        }
+    }
+
+    private void RestoreAction(NotificationEntry entry)
+    {
+        var resolved = entry.ActionTag is { } tag ? _actionResolver?.Invoke(tag) : null;
+        entry.ReopenIsModal = resolved?.IsModal ?? false;
+        entry.Reopen = resolved?.Reopen;
+    }
+
     /// <summary>Число на колокольчике. Считается, а не хранится.</summary>
     public int UnreadCount => History.Count(e => !e.IsRead && _cfg.IsNotificationCategoryEnabled(e.Category) && _cfg.IsNotificationCategoryCountedUnread(e.Category));
 
@@ -61,11 +82,11 @@ public class NotificationCenter : ObservableObject
     /// <summary>Записать уведомление. Повтор того же текста поднимает существующую строку наверх и
     /// увеличивает её счётчик повторов (правило живёт в Database.SaveNotification — там же, где сама
     /// история, иначе после перезапуска повтор заводил бы вторую строку).</summary>
-    public NotificationEntry? Add(string text, NotificationCategory category, Action? reopen = null, bool reopenIsModal = false)
+    public NotificationEntry? Add(string text, NotificationCategory category, Action? reopen = null, bool reopenIsModal = false, string? actionTag = null)
     {
         MirrorToEmail(text, category);
         if (!_cfg.IsNotificationCategoryEnabled(category)) return null;
-        var saved = _db.SaveNotification(text, category, DateTime.Now, HistoryLimit);
+        var saved = _db.SaveNotification(text, category, DateTime.Now, HistoryLimit, actionTag);
         var existing = History.FirstOrDefault(e => e.Id == saved.Id);
 
         NotificationEntry entry;
@@ -75,6 +96,8 @@ public class NotificationCenter : ObservableObject
             existing.Repeats = saved.Repeats;
             existing.IsRead = false;
             existing.IsNew = true;
+            var actionTagChanged = existing.ActionTag != saved.ActionTag;
+            existing.ActionTag = saved.ActionTag;
             // Действие «Показать» обновляем только если пришло новое: у повтора баннера оно живое, а
             // у обычного ShowStatus его нет вовсе — и затирать им прежнее нельзя.
             if (reopen is not null)
@@ -82,6 +105,8 @@ public class NotificationCenter : ObservableObject
                 existing.Reopen = reopen;
                 existing.ReopenIsModal = reopenIsModal;
             }
+            else if (actionTagChanged || existing.Reopen is null)
+                RestoreAction(existing);
             var at = History.IndexOf(existing);
             if (at > 0) History.Move(at, 0);
             entry = existing;
@@ -89,6 +114,7 @@ public class NotificationCenter : ObservableObject
         else
         {
             entry = new NotificationEntry(saved, reopen, reopenIsModal);
+            if (reopen is null) RestoreAction(entry);
             History.Insert(0, entry);
             while (History.Count > HistoryLimit)
                 History.RemoveAt(History.Count - 1);
