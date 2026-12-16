@@ -26,7 +26,11 @@ public partial class InstructionLabelWindow : Window
 {
     private readonly AppServices _services;
     private readonly IAppHost _host;
-    private readonly string _qrContent;
+    private string _qrContent = "";
+    private readonly string _pdfQrContent;
+    private readonly string _pdfExplanation;
+    private readonly string? _originalInstructionFile;
+    private string? _formatWarning;
     private readonly string _title;
     private readonly string _subtitle;
     private LabelLayout _layout;
@@ -53,7 +57,8 @@ public partial class InstructionLabelWindow : Window
         _layout = LabelLayout.FromConfig(services.Cfg);
 
         var (content, explanation) = ResolveQrContent(services, instructionFile, fwVersionId, instructionRecordPath);
-        _qrContent = content;
+        _pdfQrContent = content;
+        _originalInstructionFile = instructionFile;
 
         HeaderText.Text = $"{title}\n{subtitle}".Trim();
         // Печатать наклейку до готовности документа — нормально и задумано: ссылка постоянная, по
@@ -61,7 +66,7 @@ public partial class InstructionLabelWindow : Window
         // Что именно откроется по коду — говорим прямо, и по-разному для разных поводов: обещание
         // «когда документ допишут» на шкафу, которому инструкции не положено, было бы ожиданием,
         // которое никогда не сбудется (см. StubKind).
-        LinkText.Text = InstructionStub.KindOf(instructionFile) switch
+        _pdfExplanation = InstructionStub.KindOf(instructionFile) switch
         {
             StubKind.InDevelopment =>
                 "Инструкция ещё в разработке — по ссылке пока откроется страница «Инструкция в разработке». "
@@ -74,8 +79,10 @@ public partial class InstructionLabelWindow : Window
             _ => explanation,
         };
 
-        _instructionFile = instructionFile;
-        ShowHostingState();
+        _filling = true;
+        SelectTag(LinkFormatCombo, services.Cfg.InstructionLabelFormat());
+        _filling = false;
+        UpdateSelectedLink();
 
         FillLayoutInputs(_layout);
         Redraw();
@@ -85,7 +92,29 @@ public partial class InstructionLabelWindow : Window
     // Наклейку печатают и клеят на шкаф — если файла на хостинге нет, QR ведёт в пустоту, и узнать
     // об этом надо ДО печати, а не от наладчика через месяц.
 
-    private readonly string? _instructionFile;
+    private string? _instructionFile;
+
+    private void UpdateSelectedLink()
+    {
+        var link = InstructionLabelLink.Select(ReadTag(LinkFormatCombo, InstructionLinkFormat.Pdf),
+            _pdfQrContent, _originalInstructionFile, _services.InstructionS3(), _services.InstructionRoot(),
+            _services.Cfg.StubLayouts());
+        _qrContent = link.Content;
+        _instructionFile = link.DocumentPath;
+        _formatWarning = link.Warning;
+        LinkText.Text = link.Warning is not null ? link.Warning + "\n" + _pdfExplanation
+            : _instructionFile == _originalInstructionFile ? _pdfExplanation : $"В QR: {_qrContent}";
+        if (link.Warning is not null) LinkText.SetResourceReference(ForegroundProperty, "WarningBrush");
+        else LinkText.ClearValue(ForegroundProperty);
+        ShowHostingState();
+    }
+
+    private void LinkFormat_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_filling || _services is null) return;
+        UpdateSelectedLink();
+        Redraw();
+    }
 
     /// <summary>Ключ объекта на хостинге для этой инструкции, или null — файла нет, хостинг не
     /// настроен, файл лежит вне диска прошивок.</summary>
@@ -324,6 +353,7 @@ public partial class InstructionLabelWindow : Window
     private void SaveLayout_Click(object sender, RoutedEventArgs e)
     {
         _layout.SaveTo(_services.Cfg);
+        _services.Cfg.SetInstructionLabelFormat(ReadTag(LinkFormatCombo, InstructionLinkFormat.Pdf));
         _host.ShowStatus($"Макет этикетки сохранён: {_layout.SizeCaption()} мм, поля {_layout.MarginsCaption()} мм",
             category: NotificationCategory.SettingsChanged);
     }
@@ -452,12 +482,17 @@ public partial class InstructionLabelWindow : Window
         try
         {
             var (content, _) = ResolveQrContent(services, instructionFile, fwVersionId, instructionRecordPath);
+            var link = InstructionLabelLink.Select(services.Cfg.InstructionLabelFormat(), content, instructionFile,
+                services.InstructionS3(), services.InstructionRoot(), services.Cfg.StubLayouts());
+            content = link.Content;
             if (string.IsNullOrEmpty(content))
             {
                 AppMessageBox.Show("Печатать нечего: файл инструкции не найден.", "QR и этикетка",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
+            if (link.Warning is not null)
+                AppMessageBox.Show(link.Warning, "QR и этикетка", MessageBoxButton.OK, MessageBoxImage.Warning);
             var layout = LabelLayout.FromConfig(services.Cfg);
             var label = LabelPrinter.BuildLabel(layout, content, title, subtitle, content, layout.EffectiveHoleText(), out _);
             var outcome = LabelPrinter.Print(label, services.Cfg.LabelPrinter(), $"Этикетка — {title}", layout);
@@ -514,6 +549,9 @@ public partial class InstructionLabelWindow : Window
 
         _printing = true;
         PrintBtn.IsEnabled = false;
+
+        if (_formatWarning is not null)
+            AppMessageBox.Show(_formatWarning, "QR и этикетка", MessageBoxButton.OK, MessageBoxImage.Warning);
 
         // Печать идёт синхронно и держит поток интерфейса, поэтому отложенным вызовом даём окну
         // перерисоваться: иначе человек не увидит, что кнопка погасла, и это и есть та самая

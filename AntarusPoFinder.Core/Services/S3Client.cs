@@ -157,6 +157,19 @@ public sealed class S3Client
             ? Task.FromResult(Result.Fail($"Файл больше разрешённого предела ({s.MaxFileBytes} байт); выкладка не выполнена."))
             : SendApprovedAsync(s, key, content, "application/pdf", ct);
 
+    // Отдельная внутренняя ветка: публичные API произвольных данных остаются закрыты,
+    // PDF-методы по-прежнему принимают только PDF. Зону проверяет InstructionPublisher.
+    internal Task<Result> PutHtmlInstructionAsync(S3Settings s, string key, byte[] content, CancellationToken ct = default)
+    {
+        if (!InstructionHtmlPolicy.IsHtml(key))
+            return Task.FromResult(Result.Fail("Ожидается расширение .html/.htm инструкции."));
+        if (!InstructionHtmlPolicy.IsAllowed(content, out var reason))
+            return Task.FromResult(Result.Fail($"HTML не прошёл проверку самодостаточности — {reason}."));
+        if (s.HardSizeLimit && content.LongLength > s.MaxFileBytes)
+            return Task.FromResult(Result.Fail($"Файл больше разрешённого предела ({s.MaxFileBytes} байт); выкладка не выполнена."));
+        return SendApprovedAsync(s, key, content, InstructionHtmlPolicy.ContentType, ct);
+    }
+
     internal Task<Result> PutEncryptedBackupAsync(S3Settings s, string key, byte[] plain, string password, CancellationToken ct = default)
     {
         if (string.IsNullOrEmpty(password)) return Task.FromResult(Result.Fail("Для резервной копии нужен пароль."));
@@ -610,7 +623,7 @@ public sealed class S3Client
         {
             request.Content = new ByteArrayContent(content);
             if (!string.IsNullOrEmpty(contentType))
-                request.Content.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+                request.Content.Headers.ContentType = MediaTypeHeaderValue.Parse(contentType);
         }
         return request;
     }

@@ -67,7 +67,8 @@ public sealed class InstructionPublisher : IInstructionPublisher, IInstructionUn
 
     /// <param name="stubs">Чем рисовать страницу «обратитесь в сервис», которая вшивается последней
     /// страницей в выкладываемый PDF инструкции (см. <see cref="ServicePageStitcher"/>). null —
-    /// выкладываем документ как есть: рисовать страницу Core сам не умеет, она собирается средствами WPF.</param>
+    /// PDF выкладываем как есть: рисовать страницу Core сам не умеет, она собирается средствами WPF.
+    /// Для HTML Core берёт текст из этих же макетов; null — используется StubLayoutSet.Default.</param>
     public InstructionPublisher(S3Settings settings, S3Client? client = null, IDocumentToPdf? pdf = null,
         IInstructionStubWriter? stubs = null)
     {
@@ -123,8 +124,63 @@ public sealed class InstructionPublisher : IInstructionPublisher, IInstructionUn
             return null;
         }
 
-        if (Directory.Exists(actualPath)) return PublishFolder(actualPath, relative, warnings);
+        if (Directory.Exists(actualPath)) return PublishFolder(actualPath, relative, firstDiskRoot, warnings);
+        if (InstructionHtmlPolicy.IsHtml(actualPath) || InstructionHtmlPolicy.IsHtml(pathOnFirstDisk))
+            return PublishHtml(actualPath, pathOnFirstDisk, firstDiskRoot, warnings);
         return PublishFile(actualPath, relative, warnings);
+    }
+
+    private string? PublishHtml(string actualPath, string logicalPath, string root, List<string> warnings)
+    {
+        if (!InstructionHtmlPolicy.IsInstructionPath(logicalPath, root)
+            || !InstructionHtmlPolicy.IsInstructionPath(actualPath, root)
+            || InstructionHtmlPolicy.HasReparsePoint(actualPath, root))
+        {
+            warnings.Add($"«{Path.GetFileName(actualPath)}»: HTML не отправлен — разрешён только обычный .html/.htm непосредственно в папке Инструкция версии на диске прошивок.");
+            return null;
+        }
+        if (!SizeAllowed(actualPath, warnings)) return null;
+        try
+        {
+            var bytes = File.ReadAllBytes(actualPath);
+            if (!InstructionHtmlPolicy.IsAllowed(bytes, out var reason))
+            {
+                warnings.Add($"«{Path.GetFileName(actualPath)}»: HTML не отправлен — {reason}.");
+                return null;
+            }
+            var html = new System.Text.UTF8Encoding(false, true).GetString(bytes).TrimStart('\uFEFF');
+            var folder = Path.Combine(Path.GetTempPath(), "antarus-html-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                try
+                {
+                    var withService = InstructionHtmlServiceNote.Append(html, _stubs?.Layouts ?? new StubLayoutSet(),
+                        InstructionNaming.VersionFromFileName(actualPath));
+                    Directory.CreateDirectory(folder);
+                    var copy = Path.Combine(folder, Path.GetFileName(actualPath));
+                    File.WriteAllText(copy, withService, new System.Text.UTF8Encoding(false));
+                    html = File.ReadAllText(copy, System.Text.Encoding.UTF8);
+                }
+                catch (Exception ex)
+                {
+                    warnings.Add($"«{Path.GetFileName(actualPath)}»: блок с телефоном сервиса вшить не удалось ({ex.Message}) — документ выложен без него.");
+                }
+                bytes = System.Text.Encoding.UTF8.GetBytes(InstructionHtmlServiceNote.RestrictResources(html));
+                if (new FileInfo(actualPath).Length <= _settings.MaxFileBytes
+                    && !SizeAllowed(bytes.LongLength, actualPath, warnings)) return null;
+                var key = _settings.KeyFor(LabelLinkBuilder.RelativeTo(root, logicalPath)!);
+                var result = _client.PutHtmlInstructionAsync(_settings, key, bytes, CancellationToken.None).GetAwaiter().GetResult();
+                if (result.Ok) return result.Url;
+                warnings.Add($"Инструкция HTML: на хостинг не выложена — {result.Error}");
+                return null;
+            }
+            finally { TempPdf.Cleanup(folder); }
+        }
+        catch (Exception ex)
+        {
+            warnings.Add($"«{Path.GetFileName(actualPath)}»: HTML не отправлен — {ex.Message}");
+            return null;
+        }
     }
 
     private string? PublishFile(string filePath, string relative, List<string> warnings)
@@ -215,6 +271,11 @@ public sealed class InstructionPublisher : IInstructionPublisher, IInstructionUn
         try { size = new FileInfo(filePath).Length; }
         catch (Exception) { return true; } // размер не прочитался — не повод отказываться от выкладки
 
+        return SizeAllowed(size, filePath, warnings);
+    }
+
+    private bool SizeAllowed(long size, string filePath, List<string> warnings)
+    {
         if (size <= _settings.MaxFileBytes) return true;
 
         var actual = Megabytes(size);
@@ -345,7 +406,7 @@ public sealed class InstructionPublisher : IInstructionPublisher, IInstructionUn
         return keys;
     }
 
-    private string? PublishFolder(string folderPath, string relative, List<string> warnings)
+    private string? PublishFolder(string folderPath, string relative, string root, List<string> warnings)
     {
         string[] files;
         try { files = Directory.GetFiles(folderPath, "*", SearchOption.AllDirectories); }
@@ -374,6 +435,12 @@ public sealed class InstructionPublisher : IInstructionPublisher, IInstructionUn
                 || inside.Replace('\\', '/').StartsWith(InstructionStorage.PreviousFolderName + "/",
                     StringComparison.OrdinalIgnoreCase)) continue;
             var key = _settings.KeyFor(relative + "/" + AsPublishedName(inside.Replace('\\', '/')));
+            if (InstructionHtmlPolicy.IsHtml(file))
+            {
+                var logical = Path.Combine(root, relative, inside);
+                if (PublishHtml(file, logical, root, warnings) is null) failed++;
+                continue;
+            }
             if (PublishFileInsideFolder(file, key, warnings) is null) failed++;
         }
 

@@ -323,6 +323,7 @@ public partial class ConfigService
         // Принтер этикеток — per-machine (у каждой машины свои принтеры). Пусто — печать на принтер
         // Windows по умолчанию.
         ["label_printer"] = "",
+        ["instruction_label_format"] = "pdf",
         // Закрывать ли окно этикетки само после отправки на печать. По умолчанию НЕТ: окно после
         // печати показывает, на какую очередь ушло задание и сколько раз уже печатали, а закрытое
         // окно этого не расскажет. Кому наклейка нужна поточно — включает и не закрывает руками.
@@ -949,6 +950,13 @@ public partial class ConfigService
     public void SetLabelPrintAutoClose(bool value) => Set("label_print_auto_close", value ? "true" : "false");
 
     public string LabelPrinter() => Get("label_printer");
+
+    public InstructionLinkFormat InstructionLabelFormat() =>
+        Get("instruction_label_format").Equals("interactive", StringComparison.OrdinalIgnoreCase)
+            ? InstructionLinkFormat.Interactive : InstructionLinkFormat.Pdf;
+
+    public void SetInstructionLabelFormat(InstructionLinkFormat value) =>
+        Set("instruction_label_format", value == InstructionLinkFormat.Interactive ? "interactive" : "pdf");
     public void SetLabelPrinter(string name) => Set("label_printer", name.Trim());
 
     /// <summary>Папка с шаблонами наклеек — как её задал администратор. Пусто = «по умолчанию»,
