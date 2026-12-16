@@ -6,10 +6,12 @@ using AntarusPoFinder.Core.Domain;
 
 namespace AntarusPoFinder.Core.Services;
 
-public record EnsureStructureResult(bool Ok, int CreatedCount, List<string> Errors, int MovedCount);
+public record EnsureStructureResult(bool Ok, int CreatedCount, List<string> Errors, List<UnknownEntry> UnknownItems);
 public record SyncFromDiskResult(bool Ok, int Added, int Skipped, List<string> AddedItems, List<string> Errors);
 public record UnknownEntry(string Path, string Name, string Type, string Section);
 public record MoveNamedResult(int Moved, List<string> MovedPaths, List<string> Errors);
+public record UnknownScanResult(List<UnknownEntry> Entries, List<string> Errors);
+public record UnknownMove(UnknownEntry Entry, string Destination);
 
 // ── Двухфазные операции «БД → диск» ───────────────────────────────────────────
 // Каждая операция этого сервиса, которая ходит на сетевой диск, разбита на три отделимых куска:
@@ -742,7 +744,7 @@ public class HierarchyService
         return new StructurePlan(root, folders, SnapshotNames()) { NoInstructionFolders = noInstruction };
     }
 
-    /// <summary>Дисковая фаза: создаёт недостающие папки и уносит нераспознанное в «Неизвестное».
+    /// <summary>Дисковая фаза: создаёт недостающие папки и возвращает список нераспознанного.
     /// В БД не ходит вообще — безопасно выполнять в фоновом потоке.</summary>
     /// <param name="stubs">Чем рисовать заглушку «Инструкция в разработке». Задан — в каждую папку
     /// «Инструкция», где нет настоящего документа, кладётся заглушка: пустая папка неотличима от
@@ -793,9 +795,13 @@ public class HierarchyService
         // совместимости и коллеги со старым клиентом.
         RemoveEmptyLegacyControllerFolders(plan, errors);
 
-        var movedCount = CollectUnknowns(plan.Root, plan.Names).Moved;
+        // Молчаливый перенос на общем сетевом диске недопустим: диском пользуется вся компания,
+        // и «папка исчезла» выглядит как потеря данных. Здесь только находим; перенос — по плану
+        // после явного подтверждения человеком в окне неизвестного оборудования.
+        var unknown = FindUnknownTopLevel(plan.Root, plan.Names);
+        errors.AddRange(unknown.Errors);
 
-        return new EnsureStructureResult(errors.Count == 0, created, errors, movedCount);
+        return new EnsureStructureResult(errors.Count == 0, created, errors, unknown.Entries);
     }
 
     /// <summary>Удаляет ПУСТЫЕ служебные папки в папках контроллеров — след старой раскладки.
@@ -877,46 +883,72 @@ public class HierarchyService
             HierarchyFolders.UnknownParams,
         });
 
+    /// <summary>Явный запрос перенести всё нераспознанное верхнего уровня. Автоматическая проверка
+    /// структуры этот метод не вызывает. UI сначала показывает PlanUnknownMoves и спрашивает человека.</summary>
     public MoveNamedResult CollectUnknowns(string root) => CollectUnknowns(root, SnapshotNames());
 
     public static MoveNamedResult CollectUnknowns(string root, HierarchyNames names)
     {
-        var moved = new List<string>();
-        var errors = new List<string>();
-
-        var poRoot = Path.Combine(root, FolderPo);
-        var poUnknown = Path.Combine(poRoot, HierarchyFolders.UnknownFw);
-        MoveUnrecognizedTopLevel(poRoot, poUnknown, names.PoNames, moved, errors);
-
-        var paramsRoot = Path.Combine(root, FolderParams);
-        var paramsUnknown = Path.Combine(paramsRoot, HierarchyFolders.UnknownParams);
-        MoveUnrecognizedTopLevel(paramsRoot, paramsUnknown, names.ParamNames, moved, errors);
-
-        return new MoveNamedResult(moved.Count, moved, errors);
+        var scan = FindUnknownTopLevel(root, names);
+        var result = ApplyUnknownMoves(PlanUnknownMoves(root, scan.Entries));
+        result.Errors.AddRange(scan.Errors);
+        return result;
     }
 
-    private static void MoveUnrecognizedTopLevel(string scanRoot, string unknownDir, HashSet<string> known,
-        List<string> moved, List<string> errors)
+    /// <summary>Только чтение верхнего уровня ПО и Параметров; не создаёт и не переносит папки.</summary>
+    public static UnknownScanResult FindUnknownTopLevel(string root, HierarchyNames names)
     {
-        if (!Directory.Exists(scanRoot)) return;
-        foreach (var entry in Directory.EnumerateFileSystemEntries(scanRoot))
+        var entries = new List<UnknownEntry>();
+        var errors = new List<string>();
+        Scan(FolderPo, HierarchyFolders.UnknownFw, names.PoNames);
+        Scan(FolderParams, HierarchyFolders.UnknownParams, names.ParamNames);
+        return new UnknownScanResult(entries, errors);
+
+        void Scan(string section, string unknownName, HashSet<string> known)
         {
-            var name = Path.GetFileName(entry);
-            if (known.Contains(name)) continue;
-            if (string.Equals(Path.GetFullPath(entry), Path.GetFullPath(unknownDir), StringComparison.OrdinalIgnoreCase)) continue;
+            var scanRoot = Path.Combine(root, section);
             try
             {
-                Directory.CreateDirectory(unknownDir);
-                var dest = SafeDestination(unknownDir, name);
-                if (Directory.Exists(entry)) Directory.Move(entry, dest);
-                else File.Move(entry, dest);
-                moved.Add(dest);
+                if (!Directory.Exists(scanRoot)) return;
+                foreach (var entry in Directory.EnumerateFileSystemEntries(scanRoot))
+                {
+                    var name = Path.GetFileName(entry);
+                    if (known.Contains(name) || string.Equals(name, unknownName, StringComparison.OrdinalIgnoreCase)) continue;
+                    entries.Add(new UnknownEntry(entry, name, Directory.Exists(entry) ? "dir" : "file", section));
+                }
             }
-            catch (Exception e)
-            {
-                errors.Add($"{entry}: {e.Message}");
-            }
+            catch (Exception e) { errors.Add($"{scanRoot}: {e.Message}"); }
         }
+    }
+
+    /// <summary>Точные пути для показа ДО переноса. На диск не пишет, суффиксы имён не подбирает.</summary>
+    public static List<UnknownMove> PlanUnknownMoves(string root, IEnumerable<UnknownEntry> entries) =>
+        entries.Select(entry => new UnknownMove(entry, Path.Combine(root, entry.Section,
+            entry.Section == FolderPo ? HierarchyFolders.UnknownFw : HierarchyFolders.UnknownParams,
+            entry.Name))).ToList();
+
+    /// <summary>Выполняет именно подтверждённый план. Конфликт — ошибка, без слияния, перезаписи
+    /// и молчаливого выбора другого имени. Ошибка одного элемента не мешает остальным.</summary>
+    public static MoveNamedResult ApplyUnknownMoves(IEnumerable<UnknownMove> plan)
+    {
+        var moved = new List<string>();
+        var errors = new List<string>();
+        foreach (var move in plan)
+        {
+            try
+            {
+                if (Directory.Exists(move.Destination) || File.Exists(move.Destination))
+                    throw new IOException($"Путь назначения «{move.Destination}» уже существует — перенос отменён.");
+                Directory.CreateDirectory(Path.GetDirectoryName(move.Destination)!);
+                // Move также откажет при конфликте, возникшем после проверки: общий диск может
+                // меняться другими пользователями даже пока открыто окно подтверждения.
+                if (move.Entry.Type == "dir") Directory.Move(move.Entry.Path, move.Destination);
+                else File.Move(move.Entry.Path, move.Destination);
+                moved.Add(move.Destination);
+            }
+            catch (Exception e) { errors.Add($"{move.Entry.Path}: {e.Message}"); }
+        }
+        return new MoveNamedResult(moved.Count, moved, errors);
     }
 
     private static string SafeDestination(string destDir, string name)
@@ -939,6 +971,16 @@ public class HierarchyService
         var moved = new List<string>();
         var errors = new List<string>();
         var poUnknown = Path.Combine(root, FolderPo, HierarchyFolders.UnknownFw);
+
+        // Раньше удалённый тип верхнего уровня уносился побочным эффектом EnsureStructure перед
+        // этим вызовом. Сохраняем осознанное удаление, но только для запрошенного имени: остальные
+        // чужие ветки общего диска остаются на месте. Знакомое имя верхнего уровня не трогаем.
+        var names = SnapshotNames();
+        if (!names.PoNames.Contains(folderName))
+            TryMove(Path.Combine(root, FolderPo, folderName), poUnknown, folderName, moved, errors);
+        if (!names.ParamNames.Contains(folderName))
+            TryMove(Path.Combine(root, FolderParams, folderName), Path.Combine(root, FolderParams, HierarchyFolders.UnknownParams),
+                folderName, moved, errors);
 
         foreach (var g in _db.GetAllEquipmentGroups())
         {

@@ -4504,6 +4504,7 @@ public partial class SettingsView : UserControl
         else
             AppMessageBox.Show($"Создано папок: {result.CreatedCount}", "Структура диска", MessageBoxButton.OK, MessageBoxImage.Information);
         _host.ShowStatus($"Структура обновлена: {result.CreatedCount} папок", category: NotificationCategory.DiskMaintenance);
+        UnknownFilesDialog.ReportStructureUnknowns(_services, _host, root, result);
     }
 
     /// <summary>Разовая перестройка уже накопленного диска (DiskMigrationDialog). Отдельно от
@@ -4711,7 +4712,8 @@ public partial class SettingsView : UserControl
             _host.ShowStatus("Папка не перенесена — нажмите «Пересоздать структуру диска» позже", category: NotificationCategory.DiskMaintenance);
             return;
         }
-        _services.Hierarchy.EnsureStructure(root);
+        var structure = _services.Hierarchy.EnsureStructure(root);
+        UnknownFilesDialog.ReportStructureUnknowns(_services, _host, root, structure);
         var result = _services.Hierarchy.MoveNamedFolders(root, folderName);
         if (result.Moved > 0)
             _host.ShowStatus($"Папки «{folderName}» перенесены в Неизвестное ({result.Moved} шт.)", category: NotificationCategory.DiskMaintenance);
@@ -4734,6 +4736,7 @@ public partial class SettingsView : UserControl
         var result = _services.Hierarchy.EnsureStructure(root);
         if (result.CreatedCount > 0)
             _host.ShowStatus($"Папки на диске обновлены: +{result.CreatedCount}", category: NotificationCategory.DiskMaintenance);
+        UnknownFilesDialog.ReportStructureUnknowns(_services, _host, root, result);
     }
 
     // ── Прошивки ──────────────────────────────────────────────────────────────

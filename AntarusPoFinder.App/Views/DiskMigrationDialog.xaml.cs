@@ -362,6 +362,7 @@ public partial class DiskMigrationDialog : Window
             result = await Task.Run(() => HierarchyService.ApplyStructurePlan(plan, stubs));
         if (result.CreatedCount > 0)
             _host.ShowStatus($"Создано папок: {result.CreatedCount}", category: NotificationCategory.DiskMaintenance);
+        UnknownFilesDialog.ReportStructureUnknowns(_services, _host, root, result);
     }
 
     // ── Ручной разбор плана ─────────────────────────────────────────────────

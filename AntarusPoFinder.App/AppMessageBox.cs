@@ -16,6 +16,16 @@ public static class AppMessageBox
         => Show(messageBoxText, caption, button, icon, MessageBoxResult.None);
 
     public static MessageBoxResult Show(string messageBoxText, string caption, MessageBoxButton button, MessageBoxImage icon, MessageBoxResult defaultResult)
+        => ShowCore(messageBoxText, caption, button, icon, defaultResult, scrollMessage: false);
+
+    /// <summary>Полный план операции с прокруткой: даже длинный список доступен до подтверждения.
+    /// Enter и закрытие окна по умолчанию отказывают в выполнении.</summary>
+    public static MessageBoxResult ShowPlan(string planText, string caption)
+        => ShowCore(planText, caption, MessageBoxButton.YesNo, MessageBoxImage.Warning,
+            MessageBoxResult.No, scrollMessage: true);
+
+    private static MessageBoxResult ShowCore(string messageBoxText, string caption, MessageBoxButton button,
+        MessageBoxImage icon, MessageBoxResult defaultResult, bool scrollMessage)
     {
         var owner = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive)
                     ?? Application.Current.MainWindow;
@@ -75,10 +85,19 @@ public static class AppMessageBox
             MaxWidth = 420,
         };
         messageText.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
-        Grid.SetColumn(messageText, 1);
+        FrameworkElement messageContent = messageText;
+        if (scrollMessage)
+            messageContent = new ScrollViewer
+            {
+                Content = messageText,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                MaxHeight = SystemParameters.WorkArea.Height * 0.6,
+            };
+        Grid.SetColumn(messageContent, 1);
 
         messageRow.Children.Add(iconText);
-        messageRow.Children.Add(messageText);
+        messageRow.Children.Add(messageContent);
         Grid.SetRow(messageRow, 0);
 
         var buttonPanel = new StackPanel
