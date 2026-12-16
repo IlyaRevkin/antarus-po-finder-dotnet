@@ -880,8 +880,8 @@ public class TicketStorageSyncTests
 
 /// <summary>Перевод между ключом обмена («tickets/state/…») и настоящим ключом объекта в бакете.
 /// Бакет у предприятия общий, и его часть отделена ПРЕФИКСОМ из настроек — промахнись перевод, и
-/// тикеты легли бы в чужую часть бакета (либо не нашлись бы в своей). Настоящей сети здесь нет,
-/// ключи выдуманные: подставляется обработчик HTTP.</summary>
+/// тикеты легли бы в чужую часть бакета (либо не нашлись бы в своей). Тикеты не зашифрованы,
+/// поэтому обмен запрещён: перевод ключей проверяем напрямую, а отсутствие HTTP — обработчиком.</summary>
 public class TicketStorageKeyMappingTests
 {
     private static S3Settings Settings(string prefix) =>
@@ -907,77 +907,108 @@ public class TicketStorageKeyMappingTests
         }
     }
 
+    // Прямой вызов нужен для проверки раскладки без обхода запрета незашифрованного обмена.
+    private const System.Reflection.BindingFlags PrivateInstance =
+        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+
+    private static string RootPrefix(S3TicketStorage storage)
+    {
+        var property = typeof(S3TicketStorage).GetProperty("RootPrefix", PrivateInstance);
+        Assert.NotNull(property);
+        return Assert.IsType<string>(property.GetValue(storage));
+    }
+
+    private static string? MapKey(S3TicketStorage storage, string methodName, string key)
+    {
+        var method = typeof(S3TicketStorage).GetMethod(methodName, PrivateInstance);
+        Assert.NotNull(method);
+        return (string?)method.Invoke(storage, new object[] { key });
+    }
+
+    /// <summary>События ручной выдачи не зашифрованы: запрет S3 действует даже внутри выделенной
+    /// папки. Прежнего разрешения на атомарную запись больше нет.</summary>
     [Fact]
-    public async Task ManualIssueUsesAtomicCreateOnlyInsideDedicatedFolder()
+    public async Task ManualIssue_WithoutEncryption_IsDeniedInsideAndOutsideDedicatedFolder()
     {
         var recorder = new Recorder();
         var client = new S3Client(new System.Net.Http.HttpClient(recorder));
         var s = Settings("antarus");
-        var ok = await client.PutManualIssueIfAbsentAsync(s, "antarus/tickets/remote-requests/test.json", System.Text.Encoding.UTF8.GetBytes("{}"));
-        Assert.True(ok.Ok);
-        Assert.Equal("*", Assert.Single(recorder.Conditions));
-        var denied = await client.PutManualIssueIfAbsentAsync(s, "antarus/elsewhere/test.json", System.Text.Encoding.UTF8.GetBytes("{}"));
-        Assert.False(denied.Ok);
-        Assert.Single(recorder.Seen);
+        var storage = new S3TicketStorage(s, client);
+        Assert.True(s.CanPublish);
+        Assert.False(storage.CanSync);
+
+        foreach (var key in new[] { "tickets/remote-requests/test.json", "elsewhere/test.json" })
+        {
+            var result = await client.PutManualIssueIfAbsentAsync(s, "antarus/" + key, System.Text.Encoding.UTF8.GetBytes("{}"));
+            Assert.False(result.Ok);
+            Assert.False(string.IsNullOrEmpty(result.Error));
+            Assert.False(string.IsNullOrEmpty(await storage.PutImmutableManualIssueAsync(key, "{}")));
+            Assert.Empty(recorder.Seen);
+        }
     }
 
+    /// <summary>Префикс сохраняется в раскладке, но не разрешает отправку: без шифрования
+    /// тикеты запрещено выгружать в S3 даже с заполненными настройками.</summary>
     [Fact]
-    public async Task Put_WritesUnderTheConfiguredPrefix()
+    public async Task Put_WithConfiguredPrefix_MapsKeyButDoesNotReachNetwork()
     {
         var recorder = new Recorder();
-        var storage = new S3TicketStorage(Settings("antarus"), new S3Client(new System.Net.Http.HttpClient(recorder)));
+        var settings = Settings("antarus");
+        var storage = new S3TicketStorage(settings, new S3Client(new System.Net.Http.HttpClient(recorder)));
 
-        await storage.PutAsync("tickets/state/9b1c-42.json", "{}");
+        Assert.Equal("antarus/tickets", RootPrefix(storage));
+        Assert.Equal("antarus/tickets/state/9b1c-42.json", MapKey(storage, "Absolute", "tickets/state/9b1c-42.json"));
 
-        var (method, url) = Assert.Single(recorder.Seen);
-        Assert.Equal("PUT", method);
-        Assert.Equal("https://s3.twcstorage.ru/amperus/antarus/tickets/state/9b1c-42.json", url);
+        Assert.True(settings.CanPublish);
+        Assert.False(storage.CanSync);
+        Assert.False(string.IsNullOrEmpty(await storage.PutAsync("tickets/state/9b1c-42.json", "{}")));
+        Assert.Empty(recorder.Seen);
     }
 
-    /// <summary>Префикса нет — ключ идёт как есть, без лишнего слеша в начале.</summary>
+    /// <summary>Без префикса ключ остаётся без начального слеша. Запрет незашифрованных
+    /// тикетов в S3 действует и для корня бакета.</summary>
     [Fact]
-    public async Task Put_WithoutAPrefix_WritesAtTheRoot()
+    public async Task Put_WithoutPrefix_MapsKeyAtRootButDoesNotReachNetwork()
     {
         var recorder = new Recorder();
-        var storage = new S3TicketStorage(Settings(""), new S3Client(new System.Net.Http.HttpClient(recorder)));
+        var settings = Settings("");
+        var storage = new S3TicketStorage(settings, new S3Client(new System.Net.Http.HttpClient(recorder)));
 
-        await storage.PutAsync("tickets/state/9b1c-42.json", "{}");
+        Assert.Equal("tickets", RootPrefix(storage));
+        Assert.Equal("tickets/state/9b1c-42.json", MapKey(storage, "Absolute", "tickets/state/9b1c-42.json"));
+        Assert.Equal("tickets/state/9b1c-42.json", MapKey(storage, "Relative", "tickets/state/9b1c-42.json"));
 
-        Assert.Equal("https://s3.twcstorage.ru/amperus/tickets/state/9b1c-42.json", Assert.Single(recorder.Seen).Url);
+        Assert.True(settings.CanPublish);
+        Assert.False(storage.CanSync);
+        Assert.False(string.IsNullOrEmpty(await storage.PutAsync("tickets/state/9b1c-42.json", "{}")));
+        Assert.Empty(recorder.Seen);
     }
 
-    /// <summary>Обратный перевод: хостинг отдаёт ключи ПОЛНОСТЬЮ, с префиксом, а слияние работает с
-    /// относительными. Не сними мы префикс — ни один объект не был бы опознан как тикет, и обмен
-    /// молча выкладывал бы дубликаты на каждом проходе.</summary>
+    /// <summary>Обратный перевод должен узнавать только свою папку тикетов. Сам список из S3
+    /// не запрашиваем: обмен отключён, пока тикеты не зашифрованы.</summary>
     [Fact]
-    public async Task List_StripsThePrefixBack()
+    public async Task List_MapsOnlyTicketKeysBackButDoesNotReachNetwork()
     {
-        const string body = """
-            <?xml version="1.0" encoding="UTF-8"?>
-            <ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
-              <Name>amperus</Name>
-              <IsTruncated>false</IsTruncated>
-              <Contents>
-                <Key>antarus/tickets/state/9b1c-42.json</Key>
-                <Size>310</Size>
-                <ETag>"7d8f"</ETag>
-              </Contents>
-              <Contents>
-                <Key>antarus/instructions/i.pdf</Key>
-                <Size>10</Size>
-              </Contents>
-            </ListBucketResult>
-            """;
-        var recorder = new Recorder(body);
-        var storage = new S3TicketStorage(Settings("antarus"), new S3Client(new System.Net.Http.HttpClient(recorder)));
+        var recorder = new Recorder();
+        var settings = Settings("antarus");
+        var storage = new S3TicketStorage(settings, new S3Client(new System.Net.Http.HttpClient(recorder)));
 
+        Assert.Equal("antarus/tickets/", MapKey(storage, "Absolute", "tickets") + "/");
+        var relativeKey = MapKey(storage, "Relative", "antarus/tickets/state/9b1c-42.json");
+        Assert.Equal("tickets/state/9b1c-42.json", relativeKey);
+        Assert.True(TicketStorageSync.IsTicketObject(relativeKey!));
+        Assert.Null(MapKey(storage, "Relative", "antarus/instructions/i.pdf"));
+        Assert.Null(MapKey(storage, "Relative", "other/tickets/state/9b1c-42.json"));
+        Assert.Null(MapKey(storage, "Relative", "antarus/tickets-other/state/9b1c-42.json"));
+
+        Assert.True(settings.CanPublish);
+        Assert.False(storage.CanSync);
         var listing = await storage.ListAsync("tickets/");
 
-        Assert.True(listing.Ok);
-        Assert.Contains(listing.Entries, e => e.Key == "tickets/state/9b1c-42.json" && e.ETag == "7d8f");
-        Assert.True(TicketStorageSync.IsTicketObject("tickets/state/9b1c-42.json"));
-        // Запрошено ровно под своей папкой, а не по всему бакету.
-        Assert.Contains("prefix=antarus%2Ftickets%2F", Assert.Single(recorder.Seen).Url);
+        Assert.False(listing.Ok);
+        Assert.False(string.IsNullOrEmpty(listing.Error));
+        Assert.Empty(listing.Entries);
+        Assert.Empty(recorder.Seen);
     }
 
     /// <summary>Ключей нет — обмен молча не делается, ровно как выкладка инструкций (это ШТАТНОЕ
