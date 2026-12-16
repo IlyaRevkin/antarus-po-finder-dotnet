@@ -952,14 +952,8 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             ReloadOpenTicketsPage();
         };
         _remoteAssistSyncTimer.Start();
-        // 1000ms once: ensure disk folder structure exists. Deliberately BEFORE the 1500ms sync tick
-        // below (was 2000ms/after, until live-testing Task 3 exposed the race that ordering caused —
-        // see EnsureHierarchy's own doc): EnsureStructure silently auto-moves top-level unrecognised
-        // names into «Неизвестное» as a side effect, so if CheckForUnknownItems' scan (part of
-        // RunSync) ran first, its list could reference a path that got moved out from under it a
-        // moment later, and the operator's very first unknown-items banner would already be stale
-        // before they ever clicked "Показать". Running structure-and-cleanup first means the first
-        // scan the operator sees reflects reality: only genuinely still-unresolved items.
+        // 1000ms once: create missing folders before the first sync. Unknown branches stay in place;
+        // the structure check reports them through the same notification as the periodic scan.
         _hierarchy2sTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1000) };
         _hierarchy2sTimer.Tick += async (_, _) =>
         {
@@ -1756,8 +1750,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
 
     /// <summary>Piggybacks on the same periodic tick as the rest of RunSync (startup + every
     /// sync_interval_min) — same reasoning as CleanupInspectionFolder/EnsureHierarchy above.
-    /// ScanUnknownFiles is read-only (nothing gets moved/deleted here, unlike EnsureHierarchy's own
-    /// top-level auto-move) — the operator decides what happens to each item via
+    /// ScanUnknownFiles is read-only — the operator decides what happens to each item via
     /// ShowUnknownItemsDetails, one at a time or in bulk.</summary>
     private async Task CheckForUnknownItemsAsync()
     {
@@ -1777,6 +1770,11 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         }
         catch { return; } // best effort — flaky network mount, next tick retries
 
+        ReportUnknownItems(unknown);
+    }
+
+    private void ReportUnknownItems(List<UnknownEntry> unknown)
+    {
         _pendingUnknownItems = unknown;
         if (unknown.Count == 0)
         {
@@ -1800,7 +1798,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
     {
         // Re-scan right before showing, rather than trust whatever _pendingUnknownItems still holds
         // from the last periodic tick (up to sync_interval_min minutes old, default 5) — on a shared
-        // network drive another machine (or this app's own auto-cleanup, see EnsureHierarchy) could
+        // network drive another machine could
         // have already moved/removed an item by the time the operator gets around to clicking
         // "Показать". A live rescan is what the manual Настройки → Иерархия scan button already did;
         // the notification path deserves the same freshness guarantee.
@@ -2562,14 +2560,8 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
 
         if (result.CreatedCount > 0)
             ShowStatus($"Структура диска создана: {result.CreatedCount} папок", 6000, NotificationCategory.DiskMaintenance);
-        // EnsureStructure also auto-moves top-level unrecognised names into «Неизвестное» — this used
-        // to happen completely silently (MovedCount was computed but never surfaced anywhere), which
-        // meant a folder could vanish from where the operator expected it with zero explanation. The
-        // moved items themselves are then picked up by the very next CheckForUnknownItems tick (they
-        // live in «Неизвестное», which ScanUnknownFiles treats as a known/skip name — but this status
-        // line is the only place their *disappearance* from the original spot gets explained at all).
-        if (result.MovedCount > 0)
-            ShowStatus($"Перенесено в «Неизвестное» при проверке структуры диска: {result.MovedCount}", 8000, NotificationCategory.UnknownEquipment);
+        if (result.UnknownItems.Count > 0)
+            ReportUnknownItems(result.UnknownItems);
     }
 
     // ── IAppHost ──────────────────────────────────────────────────────────────

@@ -40,6 +40,31 @@ public partial class UnknownFilesDialog : Window
         ItemsList.ItemsSource = _items;
     }
 
+    /// <summary>Проверки структуры из настроек и миграции тоже сообщают о найденном. При открытии
+    /// из уведомления перечитываем диск: справочник или папки могли измениться за это время.</summary>
+    public static void ReportStructureUnknowns(AppServices services, IAppHost host, string root,
+        EnsureStructureResult result)
+    {
+        if (result.UnknownItems.Count == 0) return;
+        host.ShowStatus($"Обнаружены неизвестные файлы/папки на диске: {result.UnknownItems.Count}",
+            category: NotificationCategory.UnknownEquipment, reopen: async () =>
+            {
+                try
+                {
+                    var names = services.Hierarchy.SnapshotNames();
+                    List<UnknownEntry> entries;
+                    using (host.BeginBusy("Проверка диска на неизвестные файлы…"))
+                        entries = await Task.Run(() => HierarchyService.ScanUnknownFiles(root, names));
+                    if (entries.Count > 0)
+                        new UnknownFilesDialog(services, root, entries) { Owner = Application.Current.MainWindow }.ShowDialog();
+                }
+                catch (Exception ex)
+                {
+                    AppMessageBox.Show(ex.Message, "Проверка неизвестного оборудования", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            });
+    }
+
     private void CheckAll_Click(object sender, RoutedEventArgs e) => SetAll(true);
     private void UncheckAll_Click(object sender, RoutedEventArgs e) => SetAll(false);
 
@@ -112,16 +137,21 @@ public partial class UnknownFilesDialog : Window
         var selected = GetSelected();
         if (selected.Count == 0) return;
 
+        // Сначала полный план, затем подтверждение, затем ровно эти переносы — как у удаления
+        // инструкции. При конфликте путь не подменяется незаметно суффиксом после подтверждения.
+        var plan = HierarchyService.PlanUnknownMoves(_root, selected.Select(item => item.Entry));
+        var text = $"Перенести в «Неизвестное» {plan.Count} элемент(ов) вместе со всем содержимым?\n\n" +
+                   string.Join("\n\n", plan.Select(move => $"{move.Entry.Path}\n→ {move.Destination}")) +
+                   "\n\nПри совпадении имён элемент останется на месте с сообщением об ошибке. " +
+                   "Можно отказаться от переноса и добавить оборудование в Настройки → Иерархия.";
+        if (AppMessageBox.ShowPlan(text, "План переноса в «Неизвестное»") != MessageBoxResult.Yes) return;
+
+        var planByEntry = plan.ToDictionary(move => move.Entry);
         RunOnSelected(selected, item =>
         {
-            var unknownDir = item.Entry.Section == "ПО"
-                ? Path.Combine(_root, "ПО", HierarchyFolders.UnknownFw)
-                : Path.Combine(_root, "Параметры", HierarchyFolders.UnknownParams);
-            Directory.CreateDirectory(unknownDir);
-            var dest = SafeDestination(unknownDir, item.Entry.Name);
-            if (item.Entry.Type == "dir") Directory.Move(item.Entry.Path, dest);
-            else File.Move(item.Entry.Path, dest);
-            Moved++;
+            var result = HierarchyService.ApplyUnknownMoves(new[] { planByEntry[item.Entry] });
+            if (result.Errors.Count > 0) throw new IOException(string.Join("\n", result.Errors));
+            Moved += result.Moved;
         });
     }
 
