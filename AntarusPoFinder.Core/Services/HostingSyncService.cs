@@ -185,6 +185,18 @@ public sealed class HostingSyncService
                 State = file is null ? HostingState.NoSource : HostingState.Unknown,
                 Size = SizeOf(file),
             }, pathOnDisk));
+
+            // HTML — самостоятельный объект рядом с PDF, со своим адресом и состоянием.
+            foreach (var html in InstructionHtmlPolicy.Companions(pathOnDisk, diskRoot))
+            {
+                if (string.Equals(html, pathOnDisk, StringComparison.OrdinalIgnoreCase)) continue;
+                var htmlRelative = LabelLinkBuilder.RelativeTo(diskRoot, html)!;
+                var htmlKey = settings.KeyFor(htmlRelative);
+                rows.Add((new HostingItem(id, version.VersionRaw,
+                    $"{version.GroupName} / {version.SubtypeName} / {version.CtrlName}",
+                    "интерактивная инструкция", html, htmlKey, S3Client.PublicUrl(settings, htmlKey))
+                { ExpectedPath = html, Size = SizeOf(html) }, html));
+            }
         }
 
         return Collapse(rows)

@@ -338,6 +338,7 @@ public static class ConfigSyncService
         // Общими остаются оформление и тексты: вид и положение кода, кегли, подпись назначения с её
         // положением и выравниванием, своя строка, подпись в центре кода, рамка, печать ссылки.
         "label_printer",
+        "instruction_label_format", // выбор формата для следующих наклеек на этой машине
         "label_width_mm", "label_height_mm",
         "label_margin_mm", "label_margin_left_mm", "label_margin_top_mm",
         "label_margin_right_mm", "label_margin_bottom_mm",
