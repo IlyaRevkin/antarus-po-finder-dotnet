@@ -25,21 +25,27 @@ public class AppUpdateServiceTests
     [Fact]
     public async Task BetaUpdate_FindsPublishedRevisionTenAndItsChecksum()
     {
-        if (!AntarusPoFinder.Core.Domain.AppIdentity.IsBeta) return;
         const string releasesJson = """
             [{"tag_name":"beta-v3.1.1.10","prerelease":true,"assets":[
+              {"name":"AntarusPoFinder-3.1.1.10.exe","browser_download_url":"https://example.invalid/foreign.exe","size":1},
+              {"name":"AntarusPoFinder-3.1.1.10.exe.sha256","browser_download_url":"https://example.invalid/foreign.sha256","size":64},
               {"name":"AntarusPoFinderBeta-3.1.1.10.exe","browser_download_url":"https://example.invalid/beta.exe","size":185017137},
               {"name":"AntarusPoFinderBeta-3.1.1.10.exe.sha256","browser_download_url":"https://example.invalid/beta.sha256","size":64}
+            ]},
+            {"tag_name":"v9.0.0.0","assets":[
+              {"name":"AntarusPoFinder-9.0.0.0.exe","browser_download_url":"https://example.invalid/stable.exe","size":1}
             ]}]
             """;
         try
         {
             AppUpdateService.SetHttpClientForTests(new HttpClient(new FakeHttpMessageHandler(_ =>
                 new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(releasesJson) })));
-            var result = await AppUpdateService.CheckForUpdatesAsync(null);
+            var result = await AppUpdateService.CheckForUpdatesAsync(null, beta: true);
             var release = Assert.Single(result.Releases);
             Assert.Equal(new Version(3, 1, 1, 10), release.Version);
             Assert.True(release.Version > new Version(3, 1, 1, 9));
+            Assert.Equal("AntarusPoFinderBeta-3.1.1.10.exe", release.FileName);
+            Assert.Equal("https://example.invalid/beta.exe", release.DownloadUrl);
             Assert.Equal("https://example.invalid/beta.sha256", release.Sha256Url);
         }
         finally { AppUpdateService.ResetHttpClientForTests(); }
@@ -73,7 +79,7 @@ public class AppUpdateServiceTests
         File.WriteAllText(Path.Combine(root.Path, "AntarusPoFinder-1.10.0.exe"), "v1.10.0"); // numeric, not lexicographic
         File.WriteAllText(Path.Combine(root.Path, "AntarusPoFinder-1.3.5.exe"), "v1.3.5");
 
-        var result = await AppUpdateService.CheckForUpdatesAsync(root.Path);
+        var result = await AppUpdateService.CheckForUpdatesAsync(root.Path, beta: false);
 
         Assert.Equal(UpdateSourceKind.Folder, result.Source);
         Assert.Equal(3, result.Releases.Count);
@@ -91,18 +97,34 @@ public class AppUpdateServiceTests
         File.WriteAllText(Path.Combine(root.Path, "readme.txt"), "not a release");
         File.WriteAllText(Path.Combine(root.Path, "SomeOtherApp-2.0.0.exe"), "wrong prefix");
         File.WriteAllText(Path.Combine(root.Path, "AntarusPoFinder-not-a-version.exe"), "unparseable version");
+        File.WriteAllText(Path.Combine(root.Path, "AntarusPoFinderBeta-9.0.0.exe"), "beta release");
 
-        var result = await AppUpdateService.CheckForUpdatesAsync(root.Path);
+        var result = await AppUpdateService.CheckForUpdatesAsync(root.Path, beta: false);
 
         Assert.Single(result.Releases);
         Assert.Equal(new Version(2, 0, 0), result.Releases[0].Version);
     }
 
     [Fact]
+    public async Task CheckForUpdatesAsync_FolderSource_BetaChannel_IgnoresStableRelease()
+    {
+        using var root = new TempRoot();
+        File.WriteAllText(Path.Combine(root.Path, "AntarusPoFinder-9.0.0.exe"), "stable release");
+        File.WriteAllText(Path.Combine(root.Path, "AntarusPoFinderBeta-3.1.1.10.exe"), "beta release");
+
+        var result = await AppUpdateService.CheckForUpdatesAsync(root.Path, beta: true);
+
+        Assert.Equal(UpdateSourceKind.Folder, result.Source);
+        var release = Assert.Single(result.Releases);
+        Assert.Equal(new Version(3, 1, 1, 10), release.Version);
+        Assert.Equal("AntarusPoFinderBeta-3.1.1.10.exe", release.FileName);
+    }
+
+    [Fact]
     public async Task CheckForUpdatesAsync_FolderSource_EmptyFolder_ReturnsNoReleases()
     {
         using var root = new TempRoot();
-        var result = await AppUpdateService.CheckForUpdatesAsync(root.Path);
+        var result = await AppUpdateService.CheckForUpdatesAsync(root.Path, beta: false);
         Assert.Empty(result.Releases);
     }
 
@@ -117,7 +139,7 @@ public class AppUpdateServiceTests
             AppUpdateService.SetHttpClientForTests(new HttpClient(new FakeHttpMessageHandler(_ =>
                 new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]") })));
 
-            var result = await AppUpdateService.CheckForUpdatesAsync(@"Z:\this\path\does\not\exist\at\all");
+            var result = await AppUpdateService.CheckForUpdatesAsync(@"Z:\this\path\does\not\exist\at\all", beta: false);
 
             Assert.Equal(UpdateSourceKind.GitHub, result.Source);
             Assert.Empty(result.Releases);
@@ -136,7 +158,7 @@ public class AppUpdateServiceTests
             AppUpdateService.SetHttpClientForTests(new HttpClient(
                 new ThrowingHttpMessageHandler(new HttpRequestException("No such host is known"))));
 
-            await Assert.ThrowsAsync<HttpRequestException>(() => AppUpdateService.CheckForUpdatesAsync(null));
+            await Assert.ThrowsAsync<HttpRequestException>(() => AppUpdateService.CheckForUpdatesAsync(null, beta: false));
         }
         finally { AppUpdateService.ResetHttpClientForTests(); }
     }
@@ -398,7 +420,7 @@ public class AppUpdateServiceTests
             AppUpdateService.SetHttpClientForTests(new HttpClient(new FakeHttpMessageHandler(_ =>
                 new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(releasesJson) })));
 
-            var result = await AppUpdateService.CheckForUpdatesAsync(null);
+            var result = await AppUpdateService.CheckForUpdatesAsync(null, beta: false);
 
             Assert.Single(result.Releases);
             Assert.Equal("https://example.invalid/AntarusPoFinder-1.2.3.exe.sha256", result.Releases[0].Sha256Url);
@@ -424,7 +446,7 @@ public class AppUpdateServiceTests
             AppUpdateService.SetHttpClientForTests(new HttpClient(new FakeHttpMessageHandler(_ =>
                 new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(releasesJson) })));
 
-            var result = await AppUpdateService.CheckForUpdatesAsync(null);
+            var result = await AppUpdateService.CheckForUpdatesAsync(null, beta: false);
 
             Assert.Single(result.Releases);
             Assert.Equal("", result.Releases[0].Sha256Url);
@@ -461,7 +483,7 @@ public class AppUpdateServiceTests
             AppUpdateService.SetHttpClientForTests(new HttpClient(new FakeHttpMessageHandler(_ =>
                 new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(releasesJson) })));
 
-            var result = await AppUpdateService.CheckForUpdatesAsync(null);
+            var result = await AppUpdateService.CheckForUpdatesAsync(null, beta: false);
 
             Assert.Single(result.Releases);
             Assert.Equal("AntarusPoFinder-1.2.3.exe", result.Releases[0].FileName);
@@ -489,7 +511,7 @@ public class AppUpdateServiceTests
             AppUpdateService.SetHttpClientForTests(new HttpClient(new FakeHttpMessageHandler(_ =>
                 new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(releasesJson) })));
 
-            var result = await AppUpdateService.CheckForUpdatesAsync(null);
+            var result = await AppUpdateService.CheckForUpdatesAsync(null, beta: false);
 
             Assert.Empty(result.Releases);
         }
@@ -528,7 +550,7 @@ public class AppUpdateServiceTests
             AppUpdateService.SetHttpClientForTests(new HttpClient(new FakeHttpMessageHandler(_ =>
                 new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(releasesJson) })));
 
-            var result = await AppUpdateService.CheckForUpdatesAsync(null);
+            var result = await AppUpdateService.CheckForUpdatesAsync(null, beta: false);
 
             Assert.Single(result.Releases);
             Assert.Equal("AntarusPoFinder-1.2.3.exe", result.Releases[0].FileName);
@@ -586,22 +608,24 @@ public class AppUpdateServiceTests
 
     // ── GetReleaseNotesAsync ──────────────────────────────────────────────────────────────────
 
-    [Fact]
-    public async Task GetReleaseNotesAsync_ReleaseFound_ReturnsBody()
+    [Theory]
+    [InlineData(false, "v1.5.0")]
+    [InlineData(true, "beta-v1.5.0")]
+    public async Task GetReleaseNotesAsync_ReleaseFound_ReturnsBody(bool beta, string tag)
     {
         const string body = "- Статистика выборов\n- Расширения поиска схем";
         try
         {
             AppUpdateService.SetHttpClientForTests(new HttpClient(new FakeHttpMessageHandler(req =>
             {
-                Assert.EndsWith("/releases/tags/v1.5.0", req.RequestUri!.AbsoluteUri);
+                Assert.EndsWith($"/releases/tags/{tag}", req.RequestUri!.AbsoluteUri);
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {
-                    Content = new StringContent($$"""{ "tag_name": "v1.5.0", "body": {{ToJsonString(body)}} }""")
+                    Content = new StringContent($$"""{ "tag_name": {{ToJsonString(tag)}}, "body": {{ToJsonString(body)}} }""")
                 };
             })));
 
-            var notes = await AppUpdateService.GetReleaseNotesAsync("1.5.0");
+            var notes = await AppUpdateService.GetReleaseNotesAsync("1.5.0", beta: beta);
 
             Assert.Equal(body, notes);
         }
@@ -616,7 +640,7 @@ public class AppUpdateServiceTests
             AppUpdateService.SetHttpClientForTests(new HttpClient(new FakeHttpMessageHandler(_ =>
                 new HttpResponseMessage(HttpStatusCode.NotFound))));
 
-            var notes = await AppUpdateService.GetReleaseNotesAsync("9.9.9");
+            var notes = await AppUpdateService.GetReleaseNotesAsync("9.9.9", beta: false);
 
             Assert.Null(notes);
         }
@@ -633,7 +657,7 @@ public class AppUpdateServiceTests
             AppUpdateService.SetHttpClientForTests(new HttpClient(
                 new ThrowingHttpMessageHandler(new HttpRequestException("No such host is known"))));
 
-            var notes = await AppUpdateService.GetReleaseNotesAsync("1.5.0");
+            var notes = await AppUpdateService.GetReleaseNotesAsync("1.5.0", beta: false);
 
             Assert.Null(notes);
         }
@@ -651,7 +675,7 @@ public class AppUpdateServiceTests
                     Content = new StringContent("""{ "tag_name": "v1.5.0", "body": "" }""")
                 })));
 
-            var notes = await AppUpdateService.GetReleaseNotesAsync("1.5.0");
+            var notes = await AppUpdateService.GetReleaseNotesAsync("1.5.0", beta: false);
 
             Assert.Null(notes);
         }
@@ -669,7 +693,7 @@ public class AppUpdateServiceTests
                     Content = new StringContent("""{ "tag_name": "v1.5.0" }""")
                 })));
 
-            var notes = await AppUpdateService.GetReleaseNotesAsync("1.5.0");
+            var notes = await AppUpdateService.GetReleaseNotesAsync("1.5.0", beta: false);
 
             Assert.Null(notes);
         }
@@ -712,7 +736,7 @@ public class AppUpdateServiceTests
             AppUpdateService.SetHttpClientForTests(new HttpClient(new FakeHttpMessageHandler(_ =>
                 new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(releasesJson) })));
 
-            var result = await AppUpdateService.CheckForUpdatesAsync(null);
+            var result = await AppUpdateService.CheckForUpdatesAsync(null, beta: false);
 
             Assert.Single(result.Releases);
             Assert.Equal(new Version(1, 75, 0, 0), result.Releases[0].Version);
@@ -741,7 +765,7 @@ public class AppUpdateServiceTests
             AppUpdateService.SetHttpClientForTests(new HttpClient(new FakeHttpMessageHandler(_ =>
                 new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(releasesJson) })));
 
-            var result = await AppUpdateService.CheckForUpdatesAsync(null);
+            var result = await AppUpdateService.CheckForUpdatesAsync(null, beta: false);
 
             Assert.Empty(result.Releases);
         }
@@ -769,7 +793,7 @@ public class AppUpdateServiceTests
             AppUpdateService.SetHttpClientForTests(new HttpClient(new FakeHttpMessageHandler(_ =>
                 new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(releasesJson) })));
 
-            var result = await AppUpdateService.CheckForUpdatesAsync(null);
+            var result = await AppUpdateService.CheckForUpdatesAsync(null, beta: false);
 
             Assert.Empty(result.Releases);
         }
@@ -826,7 +850,7 @@ public class AppUpdateServiceTests
             AppUpdateService.SetHttpClientForTests(new HttpClient(new FakeHttpMessageHandler(_ =>
                 new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(releasesJson) })));
 
-            var result = await AppUpdateService.CheckForUpdatesAsync(null);
+            var result = await AppUpdateService.CheckForUpdatesAsync(null, beta: false);
 
             Assert.Equal(2, result.Releases.Count);
             Assert.Equal(new Version(2, 2, 0, 0), result.Releases[0].Version);
@@ -840,16 +864,24 @@ public class AppUpdateServiceTests
     /// 2.3.0.0 отличается от 2.2.0.0 одной цифрой, и единственное, что держит бету в её ленте, —
     /// приставка тега и имя ассета. Поэтому проверка берёт ровно те номера, которые выпускаются
     /// прямо сейчас.</summary>
-    [Fact]
-    public async Task CheckForUpdatesAsync_GitHubSource_Бета23НеПрилетаетНаРабочиеМашины()
+    [Theory]
+    [InlineData("beta-v2.3.0.0", true, false, "AntarusPoFinderBeta-2.3.0.0.exe")]
+    [InlineData("v2.3.0.0", true, false, "AntarusPoFinder-2.3.0.0.exe")]
+    [InlineData("v2.3.0.0", false, true, "AntarusPoFinder-2.3.0.0.exe")]
+    [InlineData("beta-v2.3.0.0", false, false, "AntarusPoFinder-2.3.0.0.exe")]
+    [InlineData("v2.3.0.0", false, false, "AntarusPoFinderBeta-2.3.0.0.exe")]
+    public async Task CheckForUpdatesAsync_GitHubSource_Бета23НеПрилетаетНаРабочиеМашины(
+        string tag, bool prerelease, bool draft, string assetName)
     {
-        const string releasesJson = """
+        // Каждый барьер проверяется отдельно: остальные признаки выглядят как стабильный релиз.
+        var releasesJson = $$"""
             [
               {
-                "tag_name": "beta-v2.3.0.0",
-                "prerelease": true,
+                "tag_name": {{ToJsonString(tag)}},
+                "prerelease": {{prerelease.ToString().ToLowerInvariant()}},
+                "draft": {{draft.ToString().ToLowerInvariant()}},
                 "assets": [
-                  { "name": "AntarusPoFinderBeta-2.3.0.0.exe", "browser_download_url": "https://example.invalid/beta.exe", "size": 1 }
+                  { "name": {{ToJsonString(assetName)}}, "browser_download_url": "https://example.invalid/beta.exe", "size": 1 }
                 ]
               },
               {
@@ -866,10 +898,12 @@ public class AppUpdateServiceTests
             AppUpdateService.SetHttpClientForTests(new HttpClient(new FakeHttpMessageHandler(_ =>
                 new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(releasesJson) })));
 
-            var result = await AppUpdateService.CheckForUpdatesAsync(null);
+            var result = await AppUpdateService.CheckForUpdatesAsync(null, beta: false);
 
             Assert.Single(result.Releases);
             Assert.Equal(new Version(2, 2, 0, 0), result.Releases[0].Version);
+            Assert.Equal("AntarusPoFinder-2.2.0.0.exe", result.Releases[0].FileName);
+            Assert.Equal("https://example.invalid/stable.exe", result.Releases[0].DownloadUrl);
         }
         finally { AppUpdateService.ResetHttpClientForTests(); }
     }
@@ -896,7 +930,7 @@ public class AppUpdateServiceTests
             AppUpdateService.SetHttpClientForTests(new HttpClient(new FakeHttpMessageHandler(_ =>
                 new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(releasesJson) })));
 
-            var result = await AppUpdateService.CheckForUpdatesAsync(null);
+            var result = await AppUpdateService.CheckForUpdatesAsync(null, beta: false);
 
             Assert.Empty(result.Releases);
         }

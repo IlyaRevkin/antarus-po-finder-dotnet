@@ -103,9 +103,10 @@ public static class AppUpdateService
     public static bool ShouldInstallAutomatically(UpdateRelease release, bool autoUpdateEnabled) =>
         release.Critical || autoUpdateEnabled;
 
-    private static readonly Regex ReleaseFileRegex = AppIdentity.IsBeta
-        ? new(@"^AntarusPoFinderBeta-(\d+\.\d+\.\d+(?:\.\d+)?)\.exe$", RegexOptions.IgnoreCase)
-        : new(@"^AntarusPoFinder-(\d+\.\d+\.\d+(?:\.\d+)?)\.exe$", RegexOptions.IgnoreCase);
+    private static readonly Regex StableReleaseFileRegex = new(@"^AntarusPoFinder-(\d+\.\d+\.\d+(?:\.\d+)?)\.exe$", RegexOptions.IgnoreCase);
+    private static readonly Regex BetaReleaseFileRegex = new(@"^AntarusPoFinderBeta-(\d+\.\d+\.\d+(?:\.\d+)?)\.exe$", RegexOptions.IgnoreCase);
+
+    private static Regex ReleaseFileRegexFor(bool beta) => beta ? BetaReleaseFileRegex : StableReleaseFileRegex;
 
     // Not `readonly` — see SetHttpClientForTests below, the seam AppUpdateServiceTests uses to
     // substitute a fake HttpMessageHandler instead of making real network calls to GitHub.
@@ -181,19 +182,22 @@ public static class AppUpdateService
     /// • папка задана, но недоступна, а GitHub жив — результат приходит с заполненным
     ///   <see cref="UpdateCheckResult.FolderProblem"/> (источник молча подменился запасным);
     /// • недоступны ОБА — бросается <see cref="UpdateSourcesUnavailableException"/> с обеими
-    ///   причинами сразу, а не «просто ошибка GitHub».</summary>
-    public static async Task<UpdateCheckResult> CheckForUpdatesAsync(string? folderPath)
+    ///   причинами сразу, а не «просто ошибка GitHub».
+    ///
+    /// Канал — параметр, а не чтение AppIdentity внутри: оба канала надо проверять независимо от
+    /// того, в какой конфигурации собраны сами тесты. По умолчанию — канал текущей сборки.</summary>
+    public static async Task<UpdateCheckResult> CheckForUpdatesAsync(string? folderPath, bool beta = AppIdentity.IsBeta)
     {
         var folderConfigured = !string.IsNullOrWhiteSpace(folderPath);
         var folderProblem = folderConfigured ? DescribeFolderProblem(folderPath!) : null;
 
         if (folderConfigured && folderProblem is null)
-            return new UpdateCheckResult(UpdateSourceKind.Folder, FolderSourceLabel(folderPath!), ListFolderReleases(folderPath!));
+            return new UpdateCheckResult(UpdateSourceKind.Folder, FolderSourceLabel(folderPath!), ListFolderReleases(folderPath!, beta));
 
         List<UpdateRelease> releases;
         try
         {
-            releases = await ListGitHubReleasesAsync();
+            releases = await ListGitHubReleasesAsync(beta);
         }
         catch (Exception ex) when (folderConfigured)
         {
@@ -232,10 +236,10 @@ public static class AppUpdateService
     /// кнопка «Проверить» в Настройках и экран «Состояние подключения». Оба похода ограничены
     /// <paramref name="timeout"/> — на неотвечающей шаре/через режущий трафик прокси проверка иначе
     /// висит десятками секунд.</summary>
-    public static async Task<UpdateSourcesReport> ProbeSourcesAsync(string? folderPath, TimeSpan timeout)
+    public static async Task<UpdateSourcesReport> ProbeSourcesAsync(string? folderPath, TimeSpan timeout, bool beta = AppIdentity.IsBeta)
     {
-        var folderTask = ProbeFolderAsync(folderPath, timeout);
-        var gitHubTask = ProbeGitHubAsync(timeout);
+        var folderTask = ProbeFolderAsync(folderPath, timeout, beta);
+        var gitHubTask = ProbeGitHubAsync(timeout, beta);
         await Task.WhenAll(folderTask, gitHubTask);
 
         var folder = folderTask.Result;
@@ -249,7 +253,7 @@ public static class AppUpdateService
         return new UpdateSourcesReport(folder, gitHub, effective, CurrentVersion);
     }
 
-    private static async Task<UpdateSourceStatus> ProbeFolderAsync(string? folderPath, TimeSpan timeout)
+    private static async Task<UpdateSourceStatus> ProbeFolderAsync(string? folderPath, TimeSpan timeout, bool beta)
     {
         if (string.IsNullOrWhiteSpace(folderPath))
             return new UpdateSourceStatus(false, false, "не задана", null, 0, "папка обновлений не настроена");
@@ -261,7 +265,7 @@ public static class AppUpdateService
             if (problem is not null) return new UpdateSourceStatus(true, false, path, null, 0, problem);
             try
             {
-                var releases = ListFolderReleases(path);
+                var releases = ListFolderReleases(path, beta);
                 return new UpdateSourceStatus(true, true, path, releases.Count > 0 ? releases[0].Version : null, releases.Count, null);
             }
             catch (Exception ex)
@@ -277,12 +281,12 @@ public static class AppUpdateService
         return work.Result;
     }
 
-    private static async Task<UpdateSourceStatus> ProbeGitHubAsync(TimeSpan timeout)
+    private static async Task<UpdateSourceStatus> ProbeGitHubAsync(TimeSpan timeout, bool beta)
     {
         using var cts = new System.Threading.CancellationTokenSource(timeout);
         try
         {
-            var releases = await ListGitHubReleasesAsync(cts.Token);
+            var releases = await ListGitHubReleasesAsync(beta, cts.Token);
             return new UpdateSourceStatus(true, true, GitHubSourceLabel, releases.Count > 0 ? releases[0].Version : null, releases.Count, null);
         }
         catch (Exception ex)
@@ -367,13 +371,14 @@ public static class AppUpdateService
         return null;
     }
 
-    private static List<UpdateRelease> ListFolderReleases(string updatePath)
+    private static List<UpdateRelease> ListFolderReleases(string updatePath, bool beta)
     {
+        var releaseFileRegex = ReleaseFileRegexFor(beta);
         var releases = new List<UpdateRelease>();
         foreach (var file in Directory.GetFiles(updatePath, "AntarusPoFinder*.exe"))
         {
             var name = Path.GetFileName(file);
-            var m = ReleaseFileRegex.Match(name);
+            var m = releaseFileRegex.Match(name);
             if (m.Success && Version.TryParse(m.Groups[1].Value, out var v))
                 // В папке обновлений маркером служит файл рядом: «AntarusPoFinder-1.2.3.exe.critical».
                 // Папку наполняет администратор вручную, и держать признак В ИМЕНИ самого exe нельзя —
@@ -390,8 +395,9 @@ public static class AppUpdateService
     /// файл — ассет с именем AntarusPoFinder-{версия}.exe. Релизы без такого ассета или без
     /// разбираемого тега пропускаются. Публикация нового релиза: <c>gh release create v1.2.0 publish/AntarusPoFinder.App.exe</c>
     /// (переименовав в AntarusPoFinder-{версия}.exe для единообразия с папочным источником).</summary>
-    private static async Task<List<UpdateRelease>> ListGitHubReleasesAsync(System.Threading.CancellationToken ct = default)
+    private static async Task<List<UpdateRelease>> ListGitHubReleasesAsync(bool beta, System.Threading.CancellationToken ct = default)
     {
+        var releaseFileRegex = ReleaseFileRegexFor(beta);
         var json = await Http.GetStringAsync($"https://api.github.com/repos/{GitHubOwner}/{GitHubRepo}/releases", ct);
         using var doc = JsonDocument.Parse(json);
 
@@ -408,7 +414,7 @@ public static class AppUpdateService
             //
             // draft — то же самое по другой причине: черновик релиза виден только автору и может не
             // иметь готовых ассетов.
-            if (!AppIdentity.IsBeta)
+            if (!beta)
             {
                 if (item.TryGetProperty("prerelease", out var pre) && pre.ValueKind == JsonValueKind.True) continue;
                 if (item.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True) continue;
@@ -425,10 +431,10 @@ public static class AppUpdateService
                 // есть лента. Пока этой строки не было, релиз «beta-v2.0.0.0» без галочки
                 // prerelease спокойно разбирался как версия 2.0.0.0 и уехал бы автообновлением на
                 // все рабочие машины — это поймал тест SkipsBetaTagEvenWithoutPrereleaseFlag.
-                if (!AppIdentity.IsBeta) continue;
+                if (!beta) continue;
                 versionStr = versionStr[AppIdentity.BetaTagPrefix.Length..].TrimStart('v', 'V');
             }
-            else if (AppIdentity.IsBeta) continue;
+            else if (beta) continue;
             if (!Version.TryParse(versionStr, out var version)) continue;
             if (!item.TryGetProperty("assets", out var assets)) continue;
 
@@ -438,12 +444,12 @@ public static class AppUpdateService
             foreach (var asset in assets.EnumerateArray())
             {
                 var name = asset.GetProperty("name").GetString() ?? "";
-                // Именно ReleaseFileRegex, а НЕ «первый .exe в релизе»: к релизу прикладываются и
+                // Именно регулярка своего канала, а НЕ «первый .exe в релизе»: к релизу прикладываются и
                 // посторонние exe — antarus-sync.exe (служба обмена, см. tools/sync-server). По
                 // старому правилу приложение скачало бы девятимегабайтную службу, проверило размер
                 // и SHA (они сошлись бы — файл-то целый) и подменило бы ею само себя на всех
                 // машинах разом. Имя ассета — единственное, что отличает одно от другого.
-                if (!ReleaseFileRegex.IsMatch(name)) continue;
+                if (!releaseFileRegex.IsMatch(name)) continue;
                 exeName = name;
                 exeUrl = asset.GetProperty("browser_download_url").GetString() ?? "";
                 exeSize = asset.TryGetProperty("size", out var sizeProp) ? sizeProp.GetInt64() : 0;
@@ -491,7 +497,7 @@ public static class AppUpdateService
     /// Возвращает пустой список при любой ошибке: журнал — удобство, а не работа, и падать из-за
     /// недоступного GitHub ему незачем.</summary>
     public static async Task<List<(string Version, string Notes, DateTime PublishedAt)>> ListChannelNotesAsync(
-        System.Threading.CancellationToken ct = default)
+        System.Threading.CancellationToken ct = default, bool beta = AppIdentity.IsBeta)
     {
         var result = new List<(string, string, DateTime)>();
         try
@@ -506,7 +512,7 @@ public static class AppUpdateService
 
                 var tag = item.GetProperty("tag_name").GetString() ?? "";
                 var isBetaTag = tag.StartsWith(AppIdentity.BetaTagPrefix, StringComparison.OrdinalIgnoreCase);
-                if (isBetaTag != AppIdentity.IsBeta) continue;
+                if (isBetaTag != beta) continue;
 
                 var versionStr = isBetaTag ? tag[AppIdentity.BetaTagPrefix.Length..] : tag;
                 versionStr = versionStr.TrimStart('v', 'V');
@@ -536,7 +542,7 @@ public static class AppUpdateService
     /// «Что нового» в этом случае просто не показывается, попытка не повторяется никакими
     /// повторными запросами отсюда. Не поддерживается для папочного источника обновлений — у файлов
     /// в сетевой папке обновлений нет release notes, только сам .exe.</summary>
-    public static async Task<string?> GetReleaseNotesAsync(string version)
+    public static async Task<string?> GetReleaseNotesAsync(string version, bool beta = AppIdentity.IsBeta)
     {
         try
         {
@@ -546,7 +552,7 @@ public static class AppUpdateService
             // и молча оставалась без заметок. Видно это было не сразу: окно «Что нового» просто не
             // появлялось, а «История изменений программы» копится из тех же заметок и поэтому стояла
             // пустой — «в бете ни одной записи».
-            var tag = AppIdentity.IsBeta ? $"{AppIdentity.BetaTagPrefix}v{version}" : $"v{version}";
+            var tag = beta ? $"{AppIdentity.BetaTagPrefix}v{version}" : $"v{version}";
             var json = await Http.GetStringAsync($"https://api.github.com/repos/{GitHubOwner}/{GitHubRepo}/releases/tags/{tag}");
             using var doc = JsonDocument.Parse(json);
             if (!doc.RootElement.TryGetProperty("body", out var bodyProp)) return null;
