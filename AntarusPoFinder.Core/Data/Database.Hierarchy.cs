@@ -41,6 +41,7 @@ public partial class Database
             });
         var id = ExecuteScalar("SELECT id FROM equipment_groups WHERE name=@n",
             cmd => cmd.Parameters.AddWithValue("@n", g.Name));
+        MarkSeedValue(SeedGroup, "", g.Name, deleted: false);
         return id is long l ? (int)l : -1;
     }
 
@@ -90,6 +91,10 @@ public partial class Database
 
     public void DeleteEquipmentGroup(int groupId)
     {
+        var groupName = GroupLabel(groupId);
+        MarkSeedValue(SeedGroup, "", groupName, deleted: true);
+        foreach (var subtype in GetSubtypesForGroup(groupId))
+            MarkSeedValue(SeedSubtype, groupName, subtype.Name, deleted: true);
         // Надгробия и на сам тип, и на каждый его подтип: подтипы уходят вместе с типом (ON DELETE
         // CASCADE), и без своих надгробий они вернулись бы по отдельности, как только тип заведут
         // заново или пришлют с другой машины.
@@ -180,6 +185,7 @@ public partial class Database
             cmd.Parameters.AddWithValue("@g", s.GroupId);
             cmd.Parameters.AddWithValue("@n", s.Name);
         });
+        MarkSeedValue(SeedSubtype, GroupLabel(s.GroupId), s.Name, deleted: false);
         return id is long l ? (int)l : -1;
     }
 
@@ -247,6 +253,9 @@ public partial class Database
 
     public void DeleteEquipmentSubtype(int subtypeId)
     {
+        var subtype = GetAllEquipmentSubtypes().Find(s => s.Id == subtypeId);
+        if (subtype is not null)
+            MarkSeedValue(SeedSubtype, GroupLabel(subtype.GroupId), subtype.Name, deleted: true);
         // НАДГРОБИЕ — ДО удаления: после него sync_id уже негде взять, а без него факт удаления не
         // доедет до других машин и подтип вернётся с первым же чужим конфигом (см.
         // Database.HierarchyTombstones — там разобрано, как именно он возвращался).
@@ -313,11 +322,16 @@ public partial class Database
                 cmd.Parameters.AddWithValue("@u", NowIso());
             });
         var id = ExecuteScalar("SELECT id FROM controller_models WHERE name=@n", cmd => cmd.Parameters.AddWithValue("@n", c.Name));
+        MarkSeedValue(SeedController, "", c.Name, deleted: false);
         return id is long l ? (int)l : -1;
     }
 
     public void DeleteControllerModel(int ctrlId)
     {
+        var controllerName = ControllerName(ctrlId);
+        MarkSeedValue(SeedController, "", controllerName, deleted: true);
+        foreach (var modification in GetModificationsForController(ctrlId))
+            MarkSeedValue(SeedModification, controllerName, modification.DisplayName, deleted: true);
         ExecuteNonQuery("DELETE FROM fw_versions WHERE controller_id=@c", cmd => cmd.Parameters.AddWithValue("@c", ctrlId));
         ExecuteNonQuery("DELETE FROM controller_models WHERE id=@c", cmd => cmd.Parameters.AddWithValue("@c", ctrlId));
     }
@@ -376,6 +390,7 @@ public partial class Database
                 cmd.Parameters.AddWithValue("@u", NowIso());
             });
         var id = ExecuteScalar("SELECT last_insert_rowid()");
+        MarkSeedValue(SeedModification, ControllerName(controllerId), displayName, deleted: false);
         return id is long l ? (int)l : -1;
     }
 
@@ -408,8 +423,13 @@ public partial class Database
                 cmd.Parameters.AddWithValue("@id", id);
             });
 
-    public void DeleteControllerModification(int modId) =>
+    public void DeleteControllerModification(int modId)
+    {
+        var modification = GetAllModifications().Find(m => m.Id == modId);
+        if (modification is not null)
+            MarkSeedValue(SeedModification, modification.ControllerName, modification.DisplayName, deleted: true);
         ExecuteNonQuery("DELETE FROM controller_modifications WHERE id=@m", cmd => cmd.Parameters.AddWithValue("@m", modId));
+    }
 
     private List<int> QueryIntsParam(string sql, string paramName, int value)
     {

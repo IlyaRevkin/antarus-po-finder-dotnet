@@ -13,6 +13,7 @@ public partial class Database
 
         foreach (var g in HierarchyDefaultsData.EquipmentGroups)
         {
+            if (IsSeedDeleted(SeedGroup, "", g.Name)) continue;
             ExecuteNonQuery("INSERT OR IGNORE INTO equipment_groups(name,prefix,sort_order) VALUES(@n,@p,@s)", cmd =>
             {
                 cmd.Parameters.AddWithValue("@n", g.Name);
@@ -30,6 +31,7 @@ public partial class Database
 
         foreach (var s in HierarchyDefaultsData.SubTypes)
         {
+            if (IsSeedDeleted(SeedSubtype, s.GroupName, s.Name)) continue;
             if (!groupsMap.TryGetValue(s.GroupName, out var gid)) continue;
             ExecuteNonQuery(
                 "INSERT OR IGNORE INTO equipment_subtypes(group_id,name,prefix,folder_name,sort_order) VALUES(@g,@n,@p,@f,@s)",
@@ -45,6 +47,7 @@ public partial class Database
 
         foreach (var c in HierarchyDefaultsData.Controllers)
         {
+            if (IsSeedDeleted(SeedController, "", c.Name)) continue;
             ExecuteNonQuery("INSERT OR IGNORE INTO controller_models(name,sort_order) VALUES(@n,@s)", cmd =>
             {
                 cmd.Parameters.AddWithValue("@n", c.Name);
@@ -135,7 +138,7 @@ public partial class Database
 
         foreach (var g in HierarchyDefaultsData.EquipmentGroups)
         {
-            if (existingNames.Contains(g.Name)) continue;
+            if (existingNames.Contains(g.Name) || IsSeedDeleted(SeedGroup, "", g.Name)) continue;
 
             // The default prefix may already be in use by an unrelated group an admin created
             // manually — prefixes feed directly into the version number (eq_prefix) and must stay
@@ -184,6 +187,7 @@ public partial class Database
 
         foreach (var s in HierarchyDefaultsData.SubTypes)
         {
+            if (IsSeedDeleted(SeedSubtype, s.GroupName, s.Name)) continue;
             if (!groupIdsByName.TryGetValue(s.GroupName, out var gid)) continue;
             if (!existingByGroup.TryGetValue(gid, out var sets))
                 existingByGroup[gid] = sets = (new HashSet<string>(), new HashSet<int>());
@@ -222,7 +226,7 @@ public partial class Database
 
         foreach (var c in HierarchyDefaultsData.Controllers)
         {
-            if (existing.Contains(c.Name)) continue;
+            if (existing.Contains(c.Name) || IsSeedDeleted(SeedController, "", c.Name)) continue;
             ExecuteNonQuery("INSERT OR IGNORE INTO controller_models(name,sort_order) VALUES(@n,@s)", cmd =>
             {
                 cmd.Parameters.AddWithValue("@n", c.Name);
@@ -245,6 +249,7 @@ public partial class Database
 
         foreach (var mod in modifications)
         {
+            if (IsSeedDeleted(SeedModification, mod.ControllerName, mod.DisplayName)) continue;
             if (!ctrlMap.TryGetValue(mod.ControllerName, out var cid)) continue;
 
             ExecuteNonQuery(

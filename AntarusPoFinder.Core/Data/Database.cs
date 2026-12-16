@@ -769,6 +769,18 @@ public partial class Database : IDisposable
                  PRIMARY KEY (kind, sync_id)
              );
 
+             -- Добавляющая идемпотентная миграция и для уже установленных баз.
+             -- Пустой deleted_at означает снятое надгробие; дата восстановления сохраняется,
+             -- чтобы старый общий конфиг не отменял ручное повторное добавление.
+             CREATE TABLE IF NOT EXISTS hierarchy_seed_state (
+                 kind        TEXT NOT NULL,
+                 parent_name TEXT NOT NULL DEFAULT '',
+                 name        TEXT NOT NULL,
+                 deleted_at  TEXT NOT NULL DEFAULT '',
+                 revived_at  TEXT NOT NULL DEFAULT '',
+                 PRIMARY KEY (kind, parent_name, name)
+             );
+
              -- История уведомлений (колокольчик в строке состояния) — см. Database.Notifications.cs.
              -- Раньше жила только в памяти и умирала вместе с процессом; тикет требует её сохранять.
              -- Machine-local: в общий конфиг не уезжает и с других машин не приезжает — уведомление
@@ -1609,6 +1621,7 @@ public partial class Database : IDisposable
         {
             var name = ExecuteScalar("SELECT name FROM equipment_groups WHERE id=@g",
                 cmd => cmd.Parameters.AddWithValue("@g", groupId)) as string ?? "";
+            if (IsSeedDeleted(SeedSubtype, name, "—")) continue;
             ExecuteNonQuery(
                 "INSERT INTO equipment_subtypes(group_id,name,prefix,folder_name,sort_order,sync_id) VALUES(@g,'—',0,@f,0,@sy)",
                 cmd =>

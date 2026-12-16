@@ -985,9 +985,17 @@ public static class ConfigSyncService
             var chosen = options ?? AuthoritativeOptions.Default;
             hierarchy.AuthoritativeWipeData = chosen.WipeData;
             if (chosen.KeepTombstones.Count > 0 && hierarchy.HierarchyTombstones is { } marks)
+            {
+                // Исключённое человеком удаление сида не должно уехать обходным путём
+                // через новое состояние сидирования, даже если его sync_id отфильтрован ниже.
+                var kept = marks.Where(t => chosen.KeepTombstones.Contains(t.SyncId)).ToList();
+                hierarchy.HierarchySeedState = hierarchy.HierarchySeedState?
+                    .Where(s => !s.IsDeleted || !kept.Any(t => t.Kind == s.Kind &&
+                        t.Label == (s.ParentName.Length == 0 ? s.Name : $"{s.ParentName} / {s.Name}"))).ToList();
                 hierarchy.HierarchyTombstones = marks
                     .Where(t => !chosen.KeepTombstones.Contains(t.SyncId))
                     .ToList();
+            }
         }
 
         var hierarchyNode = JsonSerializer.SerializeToNode(hierarchy)!.AsObject();
