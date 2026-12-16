@@ -218,6 +218,32 @@ public partial class ViewsRenderTests
         return pixels;
     }
 
+    [Theory]
+    [InlineData("Dark")]
+    [InlineData("Light")]
+    public void SettingsDesign_InstructionFormat_Renders(string theme)
+    {
+        Ui.Run(() =>
+        {
+            using var file = new TempDb();
+            using var db = new Database(file.Path);
+            var cfg = new ConfigService(db);
+            cfg.SetRole("naladchik");
+            var view = SettingsMenuTestView(db, cfg);
+            view.Resources.MergedDictionaries.Add(new ResourceDictionary
+            {
+                Source = new Uri($"pack://application:,,,/AntarusPoFinder.App;component/Themes/{theme}.xaml"),
+            });
+            view.ShowTabForSnapshot("design");
+            RenderSettingsMenu(view, theme, "naladchik", false, "instruction-format");
+            view.InteractiveInstructionsCheck.IsChecked = true;
+            Assert.True(cfg.InteractiveInstructions());
+            RenderSettingsMenu(view, theme, "naladchik", false, "instruction-format-on");
+            view.InteractiveInstructionsCheck.IsChecked = false;
+            Assert.False(cfg.InteractiveInstructions());
+        });
+    }
+
     [Fact]
     public void SettingsMenu_RoleChanges_CloseForbiddenTab_AndKeepDesignAccessible()
     {

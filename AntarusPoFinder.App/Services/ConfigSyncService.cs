@@ -267,6 +267,8 @@ public static class ConfigSyncService
         "current_role", "theme", "accent", "glass_opacity", "keep_archives", "image_server_port",
         // Вид кнопки QR экономит место на конкретном экране и не должен менять карточки коллег.
         "qr_instruction_icon_only",
+        // Формат просмотра — личный выбор, как тема: чужой конфиг не должен отменять откат к PDF.
+        "interactive_instructions",
         "moderation_diag_sent_at",
         // "label_print_auto_close" — привычка человека за этим компьютером, как тема и прозрачность
         // стекла. Уехав, она закрывала бы окно печати тому, кто об этом не просил.

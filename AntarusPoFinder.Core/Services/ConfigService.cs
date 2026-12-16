@@ -145,6 +145,7 @@ public partial class ConfigService
         ["programmer_password"] = "",
         ["current_role"] = "naladchik",
         ["theme"] = "light",
+        ["interactive_instructions"] = "false",
         ["qr_instruction_icon_only"] = "true",
         ["keep_archives"] = "false",
         ["image_server_port"] = "9876",
@@ -1498,6 +1499,10 @@ public partial class ConfigService
     public void SetRole(string role) => Set("current_role", role);
 
     public string Theme() => Get("theme");
+
+    /// <summary>Личное предпочтение формата просмотра; не переносится общим конфигом.</summary>
+    public bool InteractiveInstructions() => Get("interactive_instructions").Equals("true", StringComparison.OrdinalIgnoreCase);
+    public void SetInteractiveInstructions(bool value) => Set("interactive_instructions", value ? "true" : "false");
 
     /// <summary>Личный вид кнопки QR. Значение по умолчанию читается и в установленных базах,
     /// где ключа ещё нет: сохраняем привычный значок без миграции и перезаписи чужого выбора.</summary>

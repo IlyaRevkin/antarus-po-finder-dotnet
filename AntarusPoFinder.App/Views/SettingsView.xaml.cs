@@ -1542,6 +1542,7 @@ public partial class SettingsView : UserControl
         // в LoadConnectionTab — они переехали на вкладку «Подключение».
 
         KeepArchivesCheck.IsChecked = _services.Cfg.KeepArchives();
+        InteractiveInstructionsCheck.IsChecked = _services.Cfg.InteractiveInstructions();
 
         var tray = _services.Cfg.CloseAction() == "tray";
         CloseActionCloseRadio.IsChecked = !tray;
@@ -2178,6 +2179,16 @@ public partial class SettingsView : UserControl
         // Образец цвета перерисовываем по той же причине, что и у тумблера: оттенок под курсором и
         // подсветка строки считаются с оглядкой на тему.
         ShowAccent(AccentPalette.NormalizeStored(_services.Cfg.Accent()));
+    }
+
+    private void InteractiveInstructions_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingGeneral) return;
+        var enabled = InteractiveInstructionsCheck.IsChecked == true;
+        if (enabled == _services.Cfg.InteractiveInstructions()) return;
+        _services.Cfg.SetInteractiveInstructions(enabled);
+        _host.InvalidateSearchResults();
+        _host.ShowStatus(enabled ? "Интерактивные инструкции включены" : "Интерактивные инструкции выключены");
     }
 
     private void DarkTheme_Changed(object sender, RoutedEventArgs e)

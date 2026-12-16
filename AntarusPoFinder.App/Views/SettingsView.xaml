@@ -244,6 +244,16 @@
                         </StackPanel>
                     </Border>
 
+                    <Border Style="{StaticResource CardBorder}" Margin="0,0,0,16">
+                        <StackPanel>
+                            <CheckBox x:Name="InteractiveInstructionsCheck" Content="Интерактивные инструкции"
+                                      AutomationProperties.AutomationId="InteractiveInstructionsCheck"
+                                      Checked="InteractiveInstructions_Changed" Unchecked="InteractiveInstructions_Changed"/>
+                            <TextBlock Text="Открывать HTML-инструкцию, если она есть. Иначе откроется обычный документ. Для печати всегда используется PDF."
+                                       Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                        </StackPanel>
+                    </Border>
+
                     <ContentControl x:Name="DesignExperimentsContent"/>
                 </StackPanel>
 

@@ -981,6 +981,7 @@ public partial class SearchView : UserControl
                 TagsPending = pendingSubjects.Contains(result.FwVersionId.ToString()),
                 HasStoredQr = qrCovered.Contains(result.FwVersionId),
                 QrInstructionIconOnly = _services.Cfg.QrInstructionIconOnly(),
+                PreferInteractiveInstructions = _services.Cfg.InteractiveInstructions(),
                 DiskScanPending = true,
                 // По контроллеру/подсказке файла — до обхода диска; после обхода уточняется тем, что
                 // реально нашлось рядом (см. ScanDiskFlagsAsync).
@@ -1373,9 +1374,10 @@ public partial class SearchView : UserControl
 
     /// <summary>docx/pdf инструкции этой версии (см. InstructionDocResolver). Ходит на диск — из
     /// фонового обхода или по клику, не в отрисовке.</summary>
-    private static InstructionDoc ResolveInstruction(HierarchyResult result) =>
+    private static InstructionDoc ResolveInstruction(HierarchyResult result,
+        string? excludeSubfolder = InstructionStorage.PreviousFolderName) =>
         InstructionDocResolver.Resolve(result.InstructionsPath,
-            InstructionFolder(result, ResolvedNetworkDir(result)));
+            InstructionFolder(result, ResolvedNetworkDir(result)), excludeSubfolder);
 
     /// <summary>Дорисовывает карточки признаками с диска, потом запускает автосинхронизацию тех, у
     /// кого нет локальной копии. Последовательно и с проверкой поколения выдачи — по тем же причинам,
@@ -3264,7 +3266,10 @@ public partial class SearchView : UserControl
 
     private void OpenInstructions(HierarchyResult result)
     {
-        var path = ResolveDocFile(result, ResolvedNetworkDir(result), result.InstructionsPath, "Инструкция");
+        var interactive = _services.Cfg.InteractiveInstructions();
+        // Выключенный формат сохраняет область поиска прежнего ResolveDocFile (вся папка).
+        var path = ResolveInstruction(result, interactive ? InstructionStorage.PreviousFolderName : null)
+            .PathForViewing(interactive);
         if (path is null)
         {
             AppMessageBox.Show($"Файл инструкций не найден.\nПуть: {result.InstructionsPath}", "Инструкции", MessageBoxButton.OK, MessageBoxImage.Warning);

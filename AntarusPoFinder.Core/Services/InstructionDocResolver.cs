@@ -4,7 +4,8 @@ using System.Linq;
 namespace AntarusPoFinder.Core.Services;
 
 /// <summary>Что именно лежит в папке инструкции конкретной прошивки: исходный документ Word для правки
-/// (.docx/.doc), готовый PDF для печати, и не устарел ли PDF относительно docx. Оба файла живут в
+/// (.docx/.doc), готовый PDF для печати, интерактивный HTML (.html/.htm), и не устарел ли PDF
+/// относительно docx. Файлы живут в
 /// ОДНОЙ папке (общая папка «Инструкция» рядом с папкой контроллера) — docx это исходник, pdf собирается
 /// из него, чтобы печатать сразу, без открытия редактора. Когда docx правят, pdf надо пересобрать —
 /// признак <see cref="InstructionDoc.PdfStale"/> отвечает на этот вопрос по времени изменения файлов.
@@ -12,7 +13,18 @@ namespace AntarusPoFinder.Core.Services;
 /// Ходит на диск (в т.ч. сетевой) — звать из фонового обхода или по клику, не из отрисовки.</summary>
 public sealed record InstructionDoc(string? Folder, string? Docx, string? Pdf, string? Newest, bool PdfStale)
 {
-    /// <summary>Есть ли вообще какой-то файл инструкции (docx, pdf или легаси-файл иного формата).</summary>
+    /// <summary>Самостоятельная интерактивная инструкция из той же папки. Наличие документа,
+    /// печать и QR не зависят от предпочтения формата просмотра.</summary>
+    public string? Html { get; init; }
+
+    /// <summary>Файл для просмотра. При наличии пары HTML/PDF выключенный переключатель
+    /// возвращает PDF независимо от дат файлов. Если HTML нет, включённый переключатель отдаёт
+    /// PDF, а выключенный сохраняет прежний выбор файла (в том числе исходников Word).</summary>
+    public string? PathForViewing(bool preferInteractive) => preferInteractive
+        ? Html ?? Pdf ?? Newest
+        : Html is not null ? Pdf ?? Newest : Newest;
+
+    /// <summary>Есть ли вообще какой-то файл инструкции (docx, pdf, html или легаси-файл иного формата).</summary>
     public bool HasAny => Newest is not null;
 
     /// <summary>Есть что печатать: готовый pdf либо docx, из которого его можно собрать.</summary>
@@ -46,8 +58,9 @@ public static class InstructionDocResolver
 
         var docx = NewestWithExt(folder, DocxExts, excludeSubfolder);
         var pdf = NewestWithExt(folder, new[] { ".pdf" }, excludeSubfolder);
+        var html = NewestWithExt(folder, new[] { ".html", ".htm" }, excludeSubfolder);
         var stale = docx is not null && (pdf is null || WrittenAt(docx) > WrittenAt(pdf));
-        return new InstructionDoc(folder, docx, pdf, newest ?? docx ?? pdf, stale);
+        return new InstructionDoc(folder, docx, pdf, newest ?? docx ?? pdf ?? html, stale) { Html = html };
     }
 
     /// <summary>Общая папка инструкции — предпочтительна (это и есть папка конвертации). Иначе — папка

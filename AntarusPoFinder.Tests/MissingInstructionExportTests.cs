@@ -30,11 +30,27 @@ public class MissingInstructionExportTests
     private static List<MissingInstructionEntry> Collect(string root, params FwVersionRecord[] versions) =>
         MissingInstructionExport.Collect(versions, new HashSet<int>(), root);
 
+    [Fact]
+    public void HtmlBesideStub_IsExcluded_WithoutChangingSourceFiles()
+    {
+        using var root = new TempRoot();
+        var version = Version(root.Path);
+        var folder = VersionLayout.SlotFolder(version.DiskPath, HierarchyFolders.Instructions);
+        Put(folder, InstructionStub.GenericFileName, "stub");
+        Put(folder, "ПЖ SMH5 4.36.Х — инструкция.HTML", "<html>instruction</html>");
+        var before = Snapshot(root.Path);
+        Assert.Empty(Collect(root.Path, version));
+        Assert.Equal(before, Snapshot(root.Path));
+    }
+
     [Theory]
     [InlineData(".pdf", false)]
     [InlineData(".docx", false)]
     [InlineData(".txt", false)]
     [InlineData(".pdf", true)]
+    [InlineData(".html", false)]
+    [InlineData(".HTML", true)]
+    [InlineData(".htm", false)]
     public void RealInstruction_IsExcluded_InVersionOrLegacySharedFolder(string extension, bool shared)
     {
         using var root = new TempRoot();

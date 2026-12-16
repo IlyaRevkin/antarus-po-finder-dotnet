@@ -45,6 +45,7 @@ public class ConfigExportSkipSettingsKeysTests
         cfg.SetAdminPassword("SuperSecretAdminPass123");
         cfg.SetSuperAdminPassword("SeparateSuperAdminPass789");
         cfg.SetProgrammerPassword("SuperSecretProgrammerPass456");
+        cfg.SetInteractiveInstructions(true);
 
         ConfigSyncService.Export(services, root.Path, "test.profile");
 

@@ -49,6 +49,9 @@ public sealed record FirmwareCardFlags
     /// первому требованию (см. DocxToPdfConverter). От этого зависят пункты «…для печати (PDF)» и «Печать».</summary>
     public bool HasInstructionPrintable { get; init; }
 
+    /// <summary>Показывать просмотр инструкции также рядом с отдельными действиями печати PDF.</summary>
+    public bool PreferInteractiveInstructions { get; init; }
+
     /// <summary>В папке инструкции лежит заглушка «Инструкция в разработке» (см. InstructionStub).
     /// Документом она не считается НИГДЕ, кроме одного места — наклейки с QR: заглушка лежит ровно
     /// по тому пути, по которому потом ляжет настоящий документ, поэтому наклейку можно печатать и
@@ -962,10 +965,13 @@ public partial class FirmwareCard : UserControl
             AddMenuItem("Печать инструкции", () => PrintInstructionRequested?.Invoke(this, EventArgs.Empty),
                 "Отправить PDF инструкции на принтер по умолчанию");
         }
-        // Легаси-файл иного формата (не docx и не pdf) — печатать/править нечем, но открыть можно.
-        if (!flags.HasInstructionDocx && !flags.HasInstructionPrintable)
+        // Просмотр HTML доступен и рядом с PDF для печати. При выключенной настройке — прежнее меню:
+        // простое открытие лишь для легаси-файла, который нельзя печатать/править.
+        if (flags.PreferInteractiveInstructions || (!flags.HasInstructionDocx && !flags.HasInstructionPrintable))
             AddMenuItem("Открыть инструкцию", () => InstructionsRequested?.Invoke(this, EventArgs.Empty),
-                "Открывается самый свежий файл инструкции");
+                flags.PreferInteractiveInstructions
+                    ? "Открыть интерактивную инструкцию, если она есть; иначе — обычный документ"
+                    : "Открывается самый свежий файл инструкции");
         // «QR и этикетка» здесь больше нет: это кнопка основного ряда (см. Configure).
     }
 
