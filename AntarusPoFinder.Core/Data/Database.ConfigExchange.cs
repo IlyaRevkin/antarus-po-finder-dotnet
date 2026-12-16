@@ -41,6 +41,7 @@ public partial class Database
     public HierarchyExportData ExportHierarchyData()
     {
         var data = new HierarchyExportData();
+        data.HierarchySeedState = GetSeedState();
 
         using (var r = ExecuteReader("SELECT name, prefix, sort_order, sync_id, updated_at FROM equipment_groups ORDER BY sort_order"))
             while (r.Read())
@@ -763,10 +764,35 @@ public partial class Database
         // normal one-sided update. Never touched when apply is false (preview must be side-effect-free).
         var syncNow = NowIso();
 
+        // Как у flat_list_state: побеждает последнее явное удаление/восстановление.
+        // Состояние нужно и предпросмотру, а изменения одних надгробий тоже должны вызвать Apply.
+        var seedState = GetSeedState().ToDictionary(s => (s.Kind, s.ParentName, s.Name));
+        foreach (var state in data.HierarchySeedState ?? new())
+        {
+            if (state.Kind is not (SeedGroup or SeedSubtype or SeedController or SeedModification)) continue;
+            var key = (state.Kind, state.ParentName, state.Name);
+            if (seedState.TryGetValue(key, out var local) &&
+                (string.CompareOrdinal(state.LastEventAt, local.LastEventAt) < 0 ||
+                 (state.LastEventAt == local.LastEventAt && (!state.IsDeleted || local.IsDeleted)))) continue;
+            seedState[key] = state;
+            counts.SeedHierarchyStatesChanged++;
+            if (apply) SaveSeedState(state);
+        }
+        bool SeedDeleted(string kind, string parent, string name) =>
+            seedState.TryGetValue((kind, parent, name), out var state) && state.IsDeleted;
+        bool SeedRevived(string kind, string parent, string name) =>
+            seedState.TryGetValue((kind, parent, name), out var state) && !state.IsDeleted && state.RevivedAt.Length > 0;
+        bool GroupDeleted(string name) => SeedDeleted(SeedGroup, "", name);
+        bool SubtypeSeedDeleted(string group, string name) => GroupDeleted(group) || SeedDeleted(SeedSubtype, group, name);
+        bool ControllerDeleted(string name) => SeedDeleted(SeedController, "", name);
+        bool ModificationDeleted(string controller, string name) => ControllerDeleted(controller) || SeedDeleted(SeedModification, controller, name);
+
         // ── Groups (upsert by sync_id, fallback to name) ────────────────────────
         var groupSyncToId = new Dictionary<string, int>();
+        var matchedGroupIds = new HashSet<int>();
         foreach (var g in data.EquipmentGroups)
         {
+            if (GroupDeleted(g.Name)) continue;
             var existing = FindBySyncOrName("equipment_groups", g.SyncId, "name", g.Name);
             if (existing is null)
             {
@@ -787,6 +813,7 @@ public partial class Database
                 continue;
             }
             var (id, name, prefix, sort, localSyncId, localUpdatedAt) = existing.Value;
+            matchedGroupIds.Add(id);
             if (!string.IsNullOrEmpty(g.SyncId)) groupSyncToId[g.SyncId] = id;
             // First contact between two independently-seeded databases: this row matched by NAME,
             // not sync_id (their sync_ids started out different, generated independently). Adopt
@@ -851,8 +878,15 @@ public partial class Database
         // заглядывающая только в базу, показала бы одно, а настоящий приём сделал бы другое. Отчёт
         // перед необратимой отправкой обязан совпадать с тем, что произойдёт.
         var incomingTombstones = new Dictionary<string, string>(StringComparer.Ordinal);
+        var revivedSeedLabels = seedState.Values.Where(s => !s.IsDeleted && s.RevivedAt.Length > 0)
+            .Select(s => (s.Kind, Label: s.ParentName.Length == 0 ? s.Name : $"{s.ParentName} / {s.Name}"))
+            .ToHashSet();
+        if (apply)
+            foreach (var state in seedState.Values.Where(s => !s.IsDeleted && s.RevivedAt.Length > 0))
+                ForgetSeedHierarchyDeletion(state.Kind, state.ParentName, state.Name);
         foreach (var t in data.HierarchyTombstones ?? new List<ExportedTombstone>())
         {
+            if (revivedSeedLabels.Contains((t.Kind, t.Label))) continue;
             if (string.IsNullOrWhiteSpace(t.SyncId)) continue;
             if (string.Equals(t.Kind, TombstoneSubtype, StringComparison.OrdinalIgnoreCase))
                 incomingTombstones[t.SyncId.Trim()] = t.DeletedAt ?? "";
@@ -908,6 +942,7 @@ public partial class Database
         var matchedSubtypeIds = new HashSet<int>();
         foreach (var s in data.EquipmentSubtypes)
         {
+            if (SubtypeSeedDeleted(s.GroupName, s.Name)) continue;
             var groupId = ResolveId("equipment_groups", s.GroupSyncId, groupSyncToId, "name", s.GroupName);
             if (groupId is null) continue;
 
@@ -921,7 +956,8 @@ public partial class Database
                 // Спрашиваем ДВАЖДЫ: по идентификатору и по имени. Второе нужно там, где машины
                 // идентификаторами ещё не сошлись или где у строки его нет вовсе, — именно этот
                 // случай и давал «удаляю пятый раз, а оно возвращается».
-                if (SubtypeDeleted(s.SyncId, s.UpdatedAt) || SubtypeDeletedByName(s.GroupName, s.Name, s.UpdatedAt))
+                var seedRevived = SeedRevived(SeedSubtype, s.GroupName, s.Name);
+                if (!seedRevived && (SubtypeDeleted(s.SyncId, s.UpdatedAt) || SubtypeDeletedByName(s.GroupName, s.Name, s.UpdatedAt)))
                 {
                     counts.SubtypesSkippedResurrect++;
                     continue;
@@ -1065,14 +1101,19 @@ public partial class Database
         //    Rows without a sync_id predate this feature and are never auto-deleted — no reliable
         //    way to correlate them against the incoming set.
         var incomingSubtypeSyncIds = new HashSet<string>(
-            data.EquipmentSubtypes.Where(s => !string.IsNullOrEmpty(s.SyncId)).Select(s => s.SyncId));
-        var localSubtypes = new List<(int Id, string SyncId)>();
-        using (var r = ExecuteReader("SELECT id, sync_id FROM equipment_subtypes WHERE sync_id IS NOT NULL AND sync_id != ''"))
+            data.EquipmentSubtypes.Where(s => !string.IsNullOrEmpty(s.SyncId) && !SubtypeSeedDeleted(s.GroupName, s.Name)).Select(s => s.SyncId));
+        var localSubtypes = new List<(int Id, string SyncId, string GroupName, string Name)>();
+        var removedSubtypeIds = new HashSet<int>();
+        using (var r = ExecuteReader("""
+            SELECT s.id, s.sync_id, g.name, s.name FROM equipment_subtypes s
+            JOIN equipment_groups g ON g.id=s.group_id WHERE s.sync_id IS NOT NULL AND s.sync_id != ''
+            """))
             while (r.Read())
-                localSubtypes.Add((r.GetInt32(0), r.GetString(1)));
+                localSubtypes.Add((r.GetInt32(0), r.GetString(1), r.GetString(2), r.GetString(3)));
 
-        foreach (var (id, syncId) in localSubtypes)
+        foreach (var (id, syncId, groupName, name) in localSubtypes)
         {
+            if (SeedRevived(SeedSubtype, groupName, name)) continue;
             if (incomingSubtypeSyncIds.Contains(syncId)) continue;
             if (matchedSubtypeIds.Contains(id)) continue; // опознан по имени/прежнему имени — не пропал
 
@@ -1104,6 +1145,7 @@ public partial class Database
                 if (authoritative && (data.AuthoritativeWipeData ?? true) && SubtypeDeleted(syncId, null))
                 {
                     counts.SubtypesRemovedWithData++;
+                    removedSubtypeIds.Add(id);
                     if (apply)
                     {
                         ExecuteNonQuery("DELETE FROM fw_versions WHERE subtype_id=@id", cmd => cmd.Parameters.AddWithValue("@id", id));
@@ -1120,6 +1162,7 @@ public partial class Database
             }
 
             counts.SubtypesRemoved++;
+            removedSubtypeIds.Add(id);
             if (apply) ExecuteNonQuery("DELETE FROM equipment_subtypes WHERE id=@id", cmd => cmd.Parameters.AddWithValue("@id", id));
         }
 
@@ -1131,7 +1174,7 @@ public partial class Database
         //    не ссылается. Идёт ПОСЛЕ удаления подтипов: тип, у которого только что удалили
         //    последний подтип, в этом же проходе может уехать целиком.
         var incomingGroupSyncIds = new HashSet<string>(
-            data.EquipmentGroups.Where(g => !string.IsNullOrEmpty(g.SyncId)).Select(g => g.SyncId));
+            data.EquipmentGroups.Where(g => !string.IsNullOrEmpty(g.SyncId) && !GroupDeleted(g.Name)).Select(g => g.SyncId));
         var localGroups = new List<(int Id, string SyncId)>();
         using (var r = ExecuteReader("SELECT id, sync_id FROM equipment_groups WHERE sync_id IS NOT NULL AND sync_id != ''"))
             while (r.Read())
@@ -1139,10 +1182,11 @@ public partial class Database
 
         foreach (var (id, syncId) in localGroups)
         {
+            if (matchedGroupIds.Contains(id)) continue;
+            if (SeedRevived(SeedGroup, "", GroupLabel(id))) continue;
             if (incomingGroupSyncIds.Contains(syncId)) continue;
 
-            var referenced = ExecuteScalar("SELECT 1 WHERE EXISTS(SELECT 1 FROM equipment_subtypes WHERE group_id=@id)",
-                cmd => cmd.Parameters.AddWithValue("@id", id)) is not null;
+            var referenced = GetSubtypesForGroup(id).Any(s => !removedSubtypeIds.Contains(s.Id!.Value));
             if (referenced)
             {
                 counts.GroupsSkippedDelete++;
@@ -1155,8 +1199,10 @@ public partial class Database
 
         // ── Controller models (upsert by sync_id, fallback to name) ─────────────
         var controllerSyncToId = new Dictionary<string, int>();
+        var matchedControllerIds = new HashSet<int>();
         foreach (var c in data.ControllerModels)
         {
+            if (ControllerDeleted(c.Name)) continue;
             var existing = FindBySyncOrName("controller_models", c.SyncId, "name", c.Name);
             if (existing is null)
             {
@@ -1177,6 +1223,7 @@ public partial class Database
                 continue;
             }
             var (id, name, prefix, sort, localSyncId, localUpdatedAt) = existing.Value;
+            matchedControllerIds.Add(id);
             if (!string.IsNullOrEmpty(c.SyncId)) controllerSyncToId[c.SyncId] = id;
             var adoptSyncId = !string.IsNullOrEmpty(c.SyncId) && c.SyncId != localSyncId;
             var effectiveSyncId = adoptSyncId ? c.SyncId : localSyncId;
@@ -1223,45 +1270,11 @@ public partial class Database
             }
         }
 
-        // ── Controllers removed on the exporting machine — same "resurrected row" gap that
-        //    subtypes had (see the block above), just never closed for controller_models. This is
-        //    the actual root cause behind the FORTUS controller repeatedly reappearing: the class
-        //    doc above ("Catalog tables ... updated IN PLACE — never deleted") was accurate for
-        //    controllers/modifications even after subtypes got deletion propagation, so a controller
-        //    deleted locally would silently come back the moment ANY sync partner (or a stale JSON
-        //    on the network drive) still listed it — nothing above this point ever removed it again.
-        //    Same safety rule as subtypes: only delete a controller nothing local still references
-        //    (modifications/fw_versions/reservations), and only for rows that have a sync_id to
-        //    correlate against the incoming snapshot.
-        var incomingControllerSyncIds = new HashSet<string>(
-            data.ControllerModels.Where(c => !string.IsNullOrEmpty(c.SyncId)).Select(c => c.SyncId));
-        var localControllers = new List<(int Id, string SyncId)>();
-        using (var r = ExecuteReader("SELECT id, sync_id FROM controller_models WHERE sync_id IS NOT NULL AND sync_id != ''"))
-            while (r.Read())
-                localControllers.Add((r.GetInt32(0), r.GetString(1)));
-
-        foreach (var (id, syncId) in localControllers)
-        {
-            if (incomingControllerSyncIds.Contains(syncId)) continue;
-
-            var referenced = ExecuteScalar("""
-                SELECT 1 WHERE EXISTS(SELECT 1 FROM controller_modifications WHERE controller_id=@id)
-                   OR EXISTS(SELECT 1 FROM fw_versions WHERE controller_id=@id)
-                   OR EXISTS(SELECT 1 FROM fw_version_reservations WHERE controller_id=@id)
-                """, cmd => cmd.Parameters.AddWithValue("@id", id)) is not null;
-            if (referenced)
-            {
-                counts.ControllersSkippedDelete++;
-                continue;
-            }
-
-            counts.ControllersRemoved++;
-            if (apply) ExecuteNonQuery("DELETE FROM controller_models WHERE id=@id", cmd => cmd.Parameters.AddWithValue("@id", id));
-        }
-
         // ── Controller modifications (upsert by sync_id, fallback to (controller,display_name)) ──
+        var matchedModificationIds = new HashSet<int>();
         foreach (var m in data.ControllerModifications)
         {
+            if (ModificationDeleted(m.ControllerName, m.DisplayName)) continue;
             var ctrlId = ResolveId("controller_models", m.ControllerSyncId, controllerSyncToId, "name", m.ControllerName);
             if (ctrlId is null) continue;
 
@@ -1287,6 +1300,7 @@ public partial class Database
                 continue;
             }
             var (id, name, hw, sort, desc, localSyncId2, localUpdatedAt2) = existing.Value;
+            matchedModificationIds.Add(id);
             var adoptSyncId2 = !string.IsNullOrEmpty(m.SyncId) && m.SyncId != localSyncId2;
             var effectiveSyncId2 = adoptSyncId2 ? m.SyncId : localSyncId2;
             if (name != m.DisplayName || hw != m.HwVersion || sort != m.SortOrder || desc != m.Description)
@@ -1347,17 +1361,19 @@ public partial class Database
         //    контроллеров: не удаляем модификацию, если под тем же контроллером с тем же hw_version
         //    у получателя ещё жива локальная прошивка/резерв — иначе они молча потеряют своё
         //    единственное текстовое описание/название железа.
-        if (authoritative)
+        var removedModificationIds = new HashSet<int>();
+        if (authoritative || seedState.Values.Any(s => s.IsDeleted))
         {
             var incomingModSyncIds = new HashSet<string>(
-                data.ControllerModifications.Where(m => !string.IsNullOrEmpty(m.SyncId)).Select(m => m.SyncId));
-            var localMods = new List<(int Id, string SyncId, int ControllerId, int HwVersion)>();
-            using (var r = ExecuteReader("SELECT id, sync_id, controller_id, hw_version FROM controller_modifications WHERE sync_id IS NOT NULL AND sync_id != ''"))
-                while (r.Read())
-                    localMods.Add((r.GetInt32(0), r.GetString(1), r.GetInt32(2), r.GetInt32(3)));
+                data.ControllerModifications.Where(m => !string.IsNullOrEmpty(m.SyncId) && !ModificationDeleted(m.ControllerName, m.DisplayName)).Select(m => m.SyncId));
+            var localMods = GetAllModifications().Where(m => !string.IsNullOrEmpty(m.SyncId));
 
-            foreach (var (id, syncId, ctrlId, hw) in localMods)
+            foreach (var mod in localMods)
             {
+                var (id, syncId, ctrlId, hw) = (mod.Id!.Value, mod.SyncId, mod.ControllerId, mod.HwVersion);
+                if (matchedModificationIds.Contains(id)) continue;
+                if (SeedRevived(SeedModification, mod.ControllerName, mod.DisplayName)) continue;
+                if (!authoritative && !ModificationDeleted(mod.ControllerName, mod.DisplayName)) continue;
                 if (incomingModSyncIds.Contains(syncId)) continue;
 
                 var referenced = ExecuteScalar("""
@@ -1371,8 +1387,48 @@ public partial class Database
                 }
 
                 counts.ModificationsRemoved++;
+                removedModificationIds.Add(id);
                 if (apply) ExecuteNonQuery("DELETE FROM controller_modifications WHERE id=@id", cmd => cmd.Parameters.AddWithValue("@id", id));
             }
+        }
+
+        // ── Controllers removed on the exporting machine — same "resurrected row" gap that
+        //    subtypes had (see the block above), just never closed for controller_models. This is
+        //    the actual root cause behind the FORTUS controller repeatedly reappearing: the class
+        //    doc above ("Catalog tables ... updated IN PLACE — never deleted") was accurate for
+        //    controllers/modifications even after subtypes got deletion propagation, so a controller
+        //    deleted locally would silently come back the moment ANY sync partner (or a stale JSON
+        //    on the network drive) still listed it — nothing above this point ever removed it again.
+        //    Same safety rule as subtypes: only delete a controller nothing local still references
+        //    (modifications/fw_versions/reservations), and only for rows that have a sync_id to
+        //    correlate against the incoming snapshot.
+        // После удаления модификаций: надгробие контроллера должно убирать и освободившегося
+        // родителя за один приём; removedModificationIds даёт тот же результат в предпросмотре.
+        var incomingControllerSyncIds = new HashSet<string>(
+            data.ControllerModels.Where(c => !string.IsNullOrEmpty(c.SyncId) && !ControllerDeleted(c.Name)).Select(c => c.SyncId));
+        var localControllers = new List<(int Id, string SyncId)>();
+        using (var r = ExecuteReader("SELECT id, sync_id FROM controller_models WHERE sync_id IS NOT NULL AND sync_id != ''"))
+            while (r.Read())
+                localControllers.Add((r.GetInt32(0), r.GetString(1)));
+
+        foreach (var (id, syncId) in localControllers)
+        {
+            if (matchedControllerIds.Contains(id)) continue;
+            if (SeedRevived(SeedController, "", ControllerName(id))) continue;
+            if (incomingControllerSyncIds.Contains(syncId)) continue;
+
+            var referenced = GetModificationsForController(id).Any(m => !removedModificationIds.Contains(m.Id!.Value)) || ExecuteScalar("""
+                SELECT 1 WHERE EXISTS(SELECT 1 FROM fw_versions WHERE controller_id=@id)
+                   OR EXISTS(SELECT 1 FROM fw_version_reservations WHERE controller_id=@id)
+                """, cmd => cmd.Parameters.AddWithValue("@id", id)) is not null;
+            if (referenced)
+            {
+                counts.ControllersSkippedDelete++;
+                continue;
+            }
+
+            counts.ControllersRemoved++;
+            if (apply) ExecuteNonQuery("DELETE FROM controller_models WHERE id=@id", cmd => cmd.Parameters.AddWithValue("@id", id));
         }
 
         // ── Плоские списки-справочники: производители ПЧ/УПП, теги, разрешённые расширения ────

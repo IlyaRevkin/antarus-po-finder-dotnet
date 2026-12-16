@@ -546,6 +546,8 @@ public class ExportedSession
 
 public class HierarchyExportData
 {
+    // Удаления сидов и ручные восстановления; отсутствие секции у старого клиента ничего не снимает.
+    [JsonPropertyName("hierarchy_seed_state")] public List<ExportedHierarchySeedState>? HierarchySeedState { get; set; }
     /// <summary>Кто собрал ЭТОТ снимок и на какой версии. Пусто у снимка со старой версии
     /// программы — и это означает «не знаем», а не «нулевая версия»: см. VersionGate.</summary>
     [JsonPropertyName("sender_origin_id")] public string? SenderOriginId { get; set; }
@@ -700,6 +702,18 @@ public class HierarchyExportData
     /// версии приложения ключа не содержит, и импорт тогда откатывается на прежнее чисто additive
     /// поведение вместо того, чтобы считать «раз отметок нет, значит ничего никогда не удаляли».</summary>
     [JsonPropertyName("flat_list_state")] public List<ExportedFlatListState>? FlatListState { get; set; }
+}
+
+/// <summary>Удаление или явное восстановление сида по естественному ключу.</summary>
+public class ExportedHierarchySeedState
+{
+    [JsonPropertyName("kind")] public string Kind { get; set; } = "";
+    [JsonPropertyName("parent_name")] public string ParentName { get; set; } = "";
+    [JsonPropertyName("name")] public string Name { get; set; } = "";
+    [JsonPropertyName("deleted_at")] public string DeletedAt { get; set; } = "";
+    [JsonPropertyName("revived_at")] public string RevivedAt { get; set; } = "";
+    [JsonIgnore] public bool IsDeleted => string.CompareOrdinal(DeletedAt, RevivedAt) > 0;
+    [JsonIgnore] public string LastEventAt => IsDeleted ? DeletedAt : RevivedAt;
 }
 
 /// <summary>Одна строка flat_list_state в выгрузке. Живым элемент считается, когда RevivedAt не
@@ -909,6 +923,7 @@ public class ImportCounts
     public int ConflictsFound { get; set; }
 
     public int TotalChanges =>
+        SeedHierarchyStatesChanged +
         GroupsAdded + GroupsUpdated + GroupsRemoved + SubtypesAdded + SubtypesUpdated + SubtypesRemoved + ControllersAdded + ControllersUpdated + ControllersRemoved +
         ModificationsAdded + ModificationsUpdated + ModificationsRemoved + ManufacturersAdded + ManufacturersRemoved + TagsAdded + TagsRemoved +
         ExtensionsAdded + ExtensionsRemoved + ExtensionsHmiAdded + ExtensionsHmiRemoved +
@@ -927,4 +942,6 @@ public class ImportCounts
         ParamTableRevisionsAdded + ParamTableRevisionsRemoved +
         ParamGroupsAdded + ParamGroupsRemoved +
         AppUsersAdded + AppUsersUpdated + ModerationApplied;
+
+    public int SeedHierarchyStatesChanged { get; set; }
 }
