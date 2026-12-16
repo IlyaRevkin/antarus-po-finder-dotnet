@@ -188,6 +188,7 @@ public partial class SettingsView : UserControl
         _settingsMenuItems = CreateSettingsMenuItems();
         TabBtnDesign.Visibility = Visibility.Visible;
         _itSettings = new ItSettingsService(services.Cfg);
+        InitializeSettingsSearch();
         Loaded += (_, _) =>
         {
             LoadGeneral();
@@ -493,6 +494,7 @@ public partial class SettingsView : UserControl
         ApplySettingsMenuRoleVisibility();
         BuildSidebar();
         EnsureSettingsTabVisible();
+        RefreshSettingsSearchIfOpen();
     }
 
     private void ApplySettingsMenuRoleVisibility()
@@ -744,12 +746,10 @@ public partial class SettingsView : UserControl
 
     private void Tab_Click(object sender, RoutedEventArgs e)
     {
-        if (GroupedSettingsMenu && sender is Button button && button.Visibility != Visibility.Visible) return;
-        if (sender == TabBtnIt && !ItSettingsService.CanAccess(_services.Cfg.CurrentRole()))
-            return;
+        if (sender is not Button button || !CanOpenSettingsTab(button)) return;
+        ClearSettingsSearchHighlight();
+        SettingsSearchResultsPanel.Visibility = Visibility.Collapsed;
         if (sender != TabBtnIt) CancelItChecks();
-        if (sender == TabBtnRemoteAccess && !Core.Services.AppSessions.IsSuperAdmin(_services.Cfg.CurrentRole()))
-            return;
 
         foreach (var btn in AllTabButtons())
             btn.Tag = null;
@@ -925,6 +925,7 @@ public partial class SettingsView : UserControl
 
         ApplySettingsMenuRoleVisibility();
         EnsureSettingsTabVisible();
+        ClearSettingsSearchHighlight();
 
         // Кнопки статуса на вкладке «Прошивки» (Сделать текущей/Откатить/Вернуть в активные) видимы
         // только администратору — их видимость выставляется в UpdateRollbackAccess, но раньше она
@@ -941,6 +942,7 @@ public partial class SettingsView : UserControl
         // созданного экрана). Без этого у вчерашнего наладчика, ставшего администратором, новые
         // разделы были бы видны, а заголовка над ними — нет.
         BuildSidebar();
+        RefreshSettingsSearchIfOpen();
     }
 
     // ── Nested-scroll bubbling ───────────────────────────────────────────────
