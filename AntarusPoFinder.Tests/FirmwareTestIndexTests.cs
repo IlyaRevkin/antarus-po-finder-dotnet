@@ -14,6 +14,58 @@ namespace AntarusPoFinder.Tests;
 public class FirmwareTestIndexTests
 {
     [Fact]
+    public void AuditCountsScaffoldServiceFoldersWithoutIssues()
+    {
+        using var root = new TempRoot();
+        var po = Path.Combine(root.Path, "ПО");
+        var subtype = Path.Combine(po, "НГР", "КНС");
+        var controller = Path.Combine(subtype, "SMH4");
+        var plan = new FwSyncPlan([new(1, 1, "НГР", "КНС", "SMH4", controller, new())]);
+        Directory.CreateDirectory(controller);
+        foreach (var folder in new[] { Path.Combine(subtype, HierarchyFolders.Passports),
+                     Path.Combine(po, HierarchyFolders.UnknownFw), Path.Combine(po, HierarchyFolders.UnknownParams) })
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "file.bin"), "data");
+        }
+
+        var audit = FirmwareTestTreeAudit.Inspect(po, plan);
+        Assert.True(audit.Complete);
+        Assert.Empty(audit.Issues);
+        Assert.Equal(7, audit.Directories);
+        Assert.Equal(3, audit.Files);
+    }
+
+    [Theory]
+    [InlineData("3.0.005.0777", null, "firmware.psl", false)]
+    [InlineData("01312_SN00042", "3.0.005.0778", "firmware.psl", false)]
+    [InlineData("01313", null, "3.0.005.0779_(01313).psl", false)]
+    [InlineData("01314", null, "firmware.psl", true)]
+    public void AuditFlagsOnlyOpcRequestsWithoutVersion(string folder, string? changelogVersion,
+        string filename, bool needsReview)
+    {
+        using var root = new TempRoot();
+        var po = Path.Combine(root.Path, "ПО");
+        var controller = Path.Combine(po, "НГР", "КНС", "SMH4");
+        var plan = new FwSyncPlan([new(1, 1, "НГР", "КНС", "SMH4", controller, new())]);
+        var request = Path.Combine(OpcLayout.ControllerOpcFolder(controller), folder);
+        var firmware = VersionLayout.FirmwareFolder(request);
+        Directory.CreateDirectory(firmware);
+        File.WriteAllText(Path.Combine(firmware, filename), "data");
+        if (changelogVersion is not null)
+            File.WriteAllText(Path.Combine(request, ChangelogFile.FileName), "# " + changelogVersion);
+
+        var audit = FirmwareTestTreeAudit.Inspect(po, plan);
+        Assert.True(audit.Complete);
+        Assert.Equal(7, audit.Directories);
+        Assert.Equal(changelogVersion is null ? 1 : 2, audit.Files);
+        if (needsReview)
+            Assert.Equal(new FirmwareTestTreeIssue(request, FirmwareTestTreeAudit.OpcNeedsReview), Assert.Single(audit.Issues));
+        else
+            Assert.Empty(audit.Issues);
+    }
+
+    [Fact]
     public void DedupTagRequiresFileAndExactTag()
     {
         const uint reparse = (uint)FileAttributes.ReparsePoint;

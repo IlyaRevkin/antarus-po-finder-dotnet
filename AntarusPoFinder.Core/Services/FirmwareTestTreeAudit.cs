@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -18,12 +18,21 @@ public static class FirmwareTestTreeAudit
 {
     public const string UnknownPath = "Неизвестный тип, подтип или контроллер";
     public const string UnsupportedVersion = "Папка не распознана как версия";
-    public const string OpcNeedsReview = "ОПЦ требует проверки номера и привязок";
+    /// <summary>Замечание ставится ТОЛЬКО там, где номер определить не удалось: раньше оно висело на
+    /// каждой заявке подряд, и на реальном дереве это давало сотни строк, в которых настоящие
+    /// проблемы было не разглядеть. Текст короткий — он стоит колонкой в списке; где искали номер,
+    /// написано в OpcLayout.ResolveVersion.</summary>
+    public const string OpcNeedsReview = "Номер версии заявки ОПЦ не определяется";
     public const string UnrecognizedFile = "Файл вне папки версии";
     public const string LinkNotFollowed = "Ссылка не просматривалась";
     public const string ReadError = "Ошибка чтения";
 
     private enum Area { Scaffold, Controller, Opc, Content, Unknown }
+    private static readonly HashSet<string> ScaffoldServiceFolders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        HierarchyFolders.Passports, HierarchyFolders.UnknownFw, HierarchyFolders.UnknownParams,
+    };
+
     private static readonly HashSet<string> ServiceFolders = new(StringComparer.OrdinalIgnoreCase)
     {
         HierarchyFolders.Instructions, HierarchyFolders.IoMap, HierarchyFolders.Modbus,
@@ -128,11 +137,17 @@ public static class FirmwareTestTreeAudit
                     }
                     else if (entry.Area == Area.Opc)
                     {
-                        issues.Add(new(full, OpcNeedsReview));
+                        if (!HasOpcVersion(full)) issues.Add(new(full, OpcNeedsReview));
                         next = Area.Content;
                     }
                     else if (entry.Area == Area.Content || entry.Area == Area.Unknown) next = entry.Area;
                     else if (scaffolds.Contains(full)) next = Area.Scaffold;
+                    else if (entry.Area == Area.Scaffold && ScaffoldServiceFolders.Contains(Path.GetFileName(full)))
+                    {
+                        // Эти папки создаёт само приложение вне плана досмотра. Содержимое всё равно
+                        // обходим, чтобы не потерять файлы в сводке и не пропустить ссылки и ошибки чтения.
+                        next = Area.Content;
+                    }
                     else
                     {
                         issues.Add(new(full, UnknownPath));
@@ -148,5 +163,29 @@ public static class FirmwareTestTreeAudit
             }
         }
         return new FirmwareTestTreeAuditResult(dirs, files, complete, issues);
+    }
+
+    private static bool HasOpcVersion(string folder)
+    {
+        try
+        {
+            // ResolveVersion может прочитать журнал и заглянуть в «Прошивку» раньше основного
+            // обхода. Номер из имени папки не требует чтения, а по ссылкам идти нельзя.
+            if (FwVersionNumber.Parse(Path.GetFileName(folder)) is not null) return true;
+            return SafeIfPresent(Path.Combine(folder, ChangelogFile.FileName))
+                && SafeIfPresent(VersionLayout.FirmwareFolder(folder))
+                && OpcLayout.ResolveVersion(folder) is not null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or OverflowException)
+        {
+            return false;
+        }
+
+        static bool SafeIfPresent(string path)
+        {
+            try { return FirmwareTestReparse.SafeEntry(path, File.GetAttributes(path)); }
+            catch (FileNotFoundException) { return true; }
+            catch (DirectoryNotFoundException) { return true; }
+        }
     }
 }

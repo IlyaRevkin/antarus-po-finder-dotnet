@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- ВЫЛОЖИТЬ ОДИН ДОКУМЕНТ ИНСТРУКЦИИ НА ХОСТИНГ.
+       Инструмент разработчика, в установщик не входит, ссылается только на Core. Делает ровно то
+       же, что кнопка «Выложить недостающее» на странице «Хранилище», но для одного файла и без
+       запущенного приложения: нужен, когда документ положили на диск мимо программы и надо
+       доставить его на хостинг, не поднимая GUI. -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>AntarusPoFinder.Tools.HostingPush</RootNamespace>
+    <AssemblyName>hosting-push</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\AntarusPoFinder.Core\AntarusPoFinder.Core.csproj" />
+  </ItemGroup>
+
+</Project>
