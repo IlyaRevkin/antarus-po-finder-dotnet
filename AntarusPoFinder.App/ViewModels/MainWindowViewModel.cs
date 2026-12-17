@@ -331,6 +331,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
     [RelayCommand]
     private void Navigate(string pageId)
     {
+        if (pageId == "itServer" && !Core.Services.AppSessions.IsAdmin(CurrentRole)) return;
         if (!_pageCache.ContainsKey(pageId) && !TryCreatePage(pageId, out _))
             return;
 
@@ -794,6 +795,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             "hosting" => new HostingView(_services, this),
             // Только бета — пункт меню заведён лишь в бета-раскладке (RolesConfig).
             "mobile" => new MobileAccessView(_services, this),
+            "itServer" => new ItServerView(_services, this),
             "tickets" => new TicketsView(_services, this),
             _ => null,
         };

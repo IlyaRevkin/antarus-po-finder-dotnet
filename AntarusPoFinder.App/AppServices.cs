@@ -33,6 +33,7 @@ public class AppServices
     public Services.TicketRemoteAccessController RemoteAccess => _remoteAccess ??= new(this);
     public Database Db { get; }
     public ConfigService Cfg { get; }
+    internal Services.FinderMobileServer MobileServer { get; } = new();
     public HierarchyService Hierarchy { get; }
     public SchematicService Schematics { get; }
 

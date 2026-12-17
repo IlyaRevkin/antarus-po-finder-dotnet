@@ -10,6 +10,7 @@ namespace AntarusPoFinder.Hosting;
 public sealed class ServerSettings
 {
     public const int DefaultPort = 9877;
+    public bool FinderEnabled { get; set; }
     public string ListenAddress { get; set; } = "";
     public string DisplayAddress { get; set; } = "";
     public int Port { get; set; } = DefaultPort;
@@ -34,26 +35,31 @@ public sealed class ServerSettings
             "Antarus", "MobileServer", "connections.json")
         : Path.GetFullPath(path.Trim());
 
-    public static ServerSettings Load(string path)
+    public static ServerSettings Read(string path)
     {
         path = ResolvePath(path);
         var settings = File.Exists(path)
             ? JsonSerializer.Deserialize<ServerSettings>(File.ReadAllText(path), Json)
                 ?? throw new InvalidDataException("Пустой файл настроек.")
             : new ServerSettings();
-        if (string.IsNullOrWhiteSpace(settings.Token))
-        {
-            settings.Token = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
-            settings.Save(path);
-        }
-        if (settings.Token.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_'))
+        if (!string.IsNullOrWhiteSpace(settings.Token) && settings.Token.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_'))
             throw new InvalidDataException("В токене допустимы только латинские буквы, цифры, дефис и подчёркивание.");
+        return settings;
+    }
+
+    public static ServerSettings Load(string path)
+    {
+        var settings = Read(path);
+        if (string.IsNullOrWhiteSpace(settings.Token))
+            settings.Save(path);
         return settings;
     }
 
     public void Save(string path)
     {
         path = ResolvePath(path);
+        if (string.IsNullOrWhiteSpace(Token))
+            Token = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try

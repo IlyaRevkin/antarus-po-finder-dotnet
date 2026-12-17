@@ -88,7 +88,7 @@ public class SidebarSetupSectionTests
     [Fact]
     public void TheEverydayPages_StayInTheMainList()
     {
-        Assert.Equal(new[] { "search" },
+        Assert.Equal(new[] { "search", "itServer" },
             RolesConfig.NavItems.Where(n => n.Section == NavSection.Main).Select(n => n.PageId).ToArray());
 
         Assert.Equal(NavSection.Setup, SectionOf("inspection"));

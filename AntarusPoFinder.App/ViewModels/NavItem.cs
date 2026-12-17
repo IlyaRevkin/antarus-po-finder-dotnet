@@ -41,6 +41,7 @@ public partial class NavItem : ObservableObject
         "params" => "Icon.Params",
         "newversions" => "Icon.Review",
         "mobile" => "Icon.Phone",
+        "itServer" => "Icon.Computers",
         "upload" => "Icon.Upload",
         "fwbugs" => "Icon.Bug",
         "settings" => "Icon.Settings",

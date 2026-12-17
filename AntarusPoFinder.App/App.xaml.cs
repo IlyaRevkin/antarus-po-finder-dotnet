@@ -323,6 +323,8 @@ public partial class App : Application
         }
         Services.UiSnapshotService.Note("главное окно создано");
         MainWindow = window;
+        Exit += (_, _) => services.MobileServer.Stop();
+        services.MobileServer.Restore(services);
 
         // Set BEFORE Show() so the window never flashes visible-then-minimizes — see
         // ConfigService.AppStartMinimized (per-machine, applies regardless of whether this launch

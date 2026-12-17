@@ -19,6 +19,7 @@ public static class RolesConfig
     private static readonly (string PageId, string Label, NavSection Section)[] AllNavItems =
     [
         ("search", "Поиск", NavSection.Main),
+        ("itServer", "ИТ", NavSection.Main),
         // ДЛЯ НАЛАДЧИКА
         ("inspection", "Осмотр", NavSection.Setup),
         ("params", "Параметры ПЧ/УПП", NavSection.Setup),
@@ -71,8 +72,8 @@ public static class RolesConfig
         // бета-раскладке выше — в рабочей программе эта строка ни на что не влияет.
         ["naladchik"] = ["search", "inspection", "newversions", "params", "settings", "network", "tickets", "mobile"],
         ["programmer"] = ["search", "upload", "instructions", "params", "settings", "network", "hosting", "tickets", "fwbugs"],
-        ["administrator"] = ["search", "inspection", "newversions", "upload", "instructions", "params", "settings", "network", "hosting", "tickets", "fwbugs", "mobile"],
-        ["superadmin"] = ["search", "inspection", "newversions", "upload", "instructions", "params", "settings", "network", "hosting", "tickets", "fwbugs", "mobile", "it"],
+        ["administrator"] = ["search", "inspection", "newversions", "upload", "instructions", "params", "settings", "network", "hosting", "tickets", "fwbugs", "mobile", "itServer"],
+        ["superadmin"] = ["search", "inspection", "newversions", "upload", "instructions", "params", "settings", "network", "hosting", "tickets", "fwbugs", "mobile", "it", "itServer"],
     };
 
     public static readonly (string RoleId, string Label)[] Roles =

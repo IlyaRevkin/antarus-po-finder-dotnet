@@ -235,6 +235,7 @@ public partial class ViewsRenderTests
         // тесты собираются в Debug, и условный список покрывал бы бету ровно никогда. По умолчанию
         // доступ выключен, поэтому страница строится, не поднимая ни одного сокета.
         new object[] { "mobile" },
+        new object[] { "itServer" },
     };
 
     /// <summary>Каждая страница из бокового меню строится и рисуется. Список берётся не руками, а из
@@ -262,6 +263,7 @@ public partial class ViewsRenderTests
                 "fwbugs" => new TicketsView(services, host, fwBugsOnly: true),
                 "cleanup" => new DiskCleanupView(services, host),
                 "mobile" => new MobileAccessView(services, host),
+                "itServer" => new ItServerView(services, host),
                 _ => throw new ArgumentOutOfRangeException(nameof(pageId), pageId, "неизвестная страница"),
             };
             Render(page);

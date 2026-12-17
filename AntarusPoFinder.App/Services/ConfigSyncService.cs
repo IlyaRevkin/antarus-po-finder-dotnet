@@ -278,7 +278,7 @@ public static class ConfigSyncService
         // машины) уехав, открыл бы чужие Finder'ы тому, кто узнал одну ссылку; «включён» уехав,
         // поднял бы слушающий сокет там, где об этом никто не просил; порт — такая же местная
         // настройка, как и порт приёма фото рядом.
-        "mobile_access_token", "mobile_access_enabled", "mobile_server_port",
+        "mobile_access_token", "mobile_access_enabled", "mobile_server_port", FinderMobileServer.PathKey,
         // "search_show_all_versions" — РЕЖИМ ПРОСМОТРА, а не настройка конторы, и уезжать он не
         // должен по той же причине, что тема и акцент.
         //

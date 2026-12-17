@@ -58,16 +58,19 @@ public static class IoMapDocs
     /// <see cref="VersionDocFolders.ReadFolderFor"/>. Здесь не решается ничего: иначе телефон и
     /// компьютер однажды показали бы разные карты одной версии, и спор у шкафа было бы нечем
     /// разрешить.</summary>
-    public static string? FileFor(Database db, int fwVersionId)
+    public static string? FileFor(Database db, int fwVersionId, Func<string, string>? mapPath = null)
     {
         var row = db.GetFwVersionById(fwVersionId);
         if (row is null) return null;
 
         var names = db.GetFwVersionNames(fwVersionId);
-        var versionDir = FirmwareDiskPresence.ResolveVersionDir(row.DiskPath, row.VersionRaw) ?? row.DiskPath;
+        // Сервер может видеть тот же диск по UNC. Записи рабочего каталога при этом менять нельзя.
+        var disk = mapPath?.Invoke(row.DiskPath) ?? row.DiskPath;
+        var file = row.IoMapPath is { Length: > 0 } path && mapPath != null ? mapPath(path) : row.IoMapPath;
+        var versionDir = FirmwareDiskPresence.ResolveVersionDir(disk, row.VersionRaw) ?? disk;
         var folder = VersionDocFolders.ReadFolderFor(versionDir, names?.GroupName, names?.SubtypeName,
             names?.ControllerName, HierarchyFolders.IoMap);
-        return DocFileResolver.Resolve(row.IoMapPath, folder);
+        return DocFileResolver.Resolve(file, folder);
     }
 
     /// <summary>Файл карты, разобранный настолько, насколько получилось. null — карты у версии нет
