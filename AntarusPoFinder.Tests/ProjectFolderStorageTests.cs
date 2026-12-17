@@ -96,7 +96,7 @@ public class ProjectFolderUploadTests : IDisposable
     public void Upload_ProjectFolder_LandsWholeAndKeepsItsNames()
     {
         var group = _db.GetAllEquipmentGroups().Single(g => g.Name == "ТГР");
-        var subtype = _db.GetSubtypesForGroup(group.Id!.Value).Single();
+        var subtype = _db.GetSubtypesForGroup(group.Id!.Value).Single(s => s.Name == "—");
         var mod = _db.GetAllModifications().Single(m => m.ControllerName == "SMH5" && m.DisplayName == "SMH5");
 
         var source = Path.Combine(Root, "УПД_MK070_v8-26");

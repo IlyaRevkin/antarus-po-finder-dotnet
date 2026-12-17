@@ -39,7 +39,7 @@ public class FolderUploadPickTests : IDisposable
     private (EquipmentGroup group, EquipmentSubType subtype, ControllerModification mod) SeedTgrSmh5()
     {
         var group = _db.GetAllEquipmentGroups().Single(g => g.Name == "ТГР");
-        var subtype = _db.GetSubtypesForGroup(group.Id!.Value).Single();
+        var subtype = _db.GetSubtypesForGroup(group.Id!.Value).Single(s => s.Name == "—");
         var mod = _db.GetAllModifications().Single(m => m.ControllerName == "SMH5" && m.DisplayName == "SMH5");
         return (group, subtype, mod);
     }

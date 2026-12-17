@@ -40,7 +40,7 @@ public class FwAttachmentSyncTests : IDisposable
     private static int AddFirmware(Database db, string versionRaw)
     {
         var group = db.GetAllEquipmentGroups().Single(g => g.Name == "ТГР");
-        var subtype = db.GetSubtypesForGroup(group.Id!.Value).Single();
+        var subtype = db.GetSubtypesForGroup(group.Id!.Value).Single(s => s.Name == "—");
         var mod = db.GetAllModifications().Single(m => m.ControllerName == "SMH5" && m.DisplayName == "SMH5");
 
         return db.AddFwVersion(new FwVersionRecord

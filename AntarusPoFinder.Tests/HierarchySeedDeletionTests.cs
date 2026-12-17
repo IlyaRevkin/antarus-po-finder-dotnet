@@ -272,11 +272,11 @@ public class HierarchySeedDeletionTests
         using var file = new TempDb();
         using (var db = new Database(file.Path))
         {
-            var group = db.GetAllEquipmentGroups().Single(x => x.Name == "ТГР");
+            var group = db.GetAllEquipmentGroups().Single(x => x.Name == "ШУЗ");
             db.DeleteEquipmentSubtype(db.GetSubtypesForGroup(group.Id!.Value).Single().Id!.Value);
         }
         using var reopened = new Database(file.Path);
-        Assert.Empty(reopened.GetSubtypesForGroup(reopened.GetAllEquipmentGroups().Single(x => x.Name == "ТГР").Id!.Value));
+        Assert.Empty(reopened.GetSubtypesForGroup(reopened.GetAllEquipmentGroups().Single(x => x.Name == "ШУЗ").Id!.Value));
     }
 
     [Fact]

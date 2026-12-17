@@ -25,14 +25,9 @@ public record DefaultSubType(string GroupName, string Name, int Prefix, string F
 public record DefaultController(string Name, int SortOrder);
 public record DefaultModification(string ControllerName, string DisplayName, int HwVersion, int SortOrder, string Description);
 
-/// <summary>Seed data for a brand-new po_finder.db — full 5-group catalogue (ПЖ/НГР/ТГР/ВЗУ/ШУЗ),
-/// mirroring the reference numbering table (see FwVersionTableExportService, which now builds that
-/// table straight off the live DB rows these seed) — prefixes ПЖ=1, НГР=2, ТГР=3, ВЗУ=4, ШУЗ=5,
-/// confirmed with colleagues. Existing installs are never rewritten wholesale from this array — see
-/// Database.EnsureDefaultEquipmentGroups/EnsureDefaultEquipmentSubtypes, which only add a group/
-/// subtype here if no row with that name exists yet, never touching/renaming/re-prefixing what's
-/// already there (e.g. an install's existing НГР-ВЗУ subtype stays exactly as-is even though ВЗУ
-/// is also its own top-level group below).</summary>
+/// <summary>Исходный справочник для po_finder.db. Чтобы сохранить местную нумерацию,
+/// методы Database.EnsureDefault* добавляют только недостающие записи и учитывают удаления.
+/// Поэтому FwVersionTableExportService строит таблицу нумерации по фактическим данным базы.</summary>
 public static class HierarchyDefaultsData
 {
     public static readonly DefaultEquipmentGroup[] EquipmentGroups =
@@ -42,6 +37,8 @@ public static class HierarchyDefaultsData
         new("ТГР", 3, 3),
         new("ВЗУ", 4, 4),
         new("ШУЗ", 5, 5),
+        new("ГГР", 6, 6),
+        new("Объекты", 8, 7),
     ];
 
     public static readonly DefaultSubType[] SubTypes =
@@ -53,16 +50,38 @@ public static class HierarchyDefaultsData
         new("ПЖ", "ПИ", 4, "ПЖ-ПИ", 5),
         new("ПЖ", "ПКР", 5, "ПЖ-ПКР", 6),
         new("ПЖ", "ПКР ПИ", 6, "ПЖ-ПКР ПИ", 7),
-        new("НГР", "2.0", 0, "НГР-2.0", 1),
+        new("ПЖ", "Мастер", 7, "ПЖ-Мастер", 8),
+        new("ПЖ", "Легион", 8, "ПЖ-Легион", 9),
+        new("ПЖ", "ЗД", 9, "ПЖ-ЗД", 10),
+        // На диске номера 2.0.* принадлежат НГР-КПЧ. Поэтому в новых базах у НГР-2.0
+        // префикс 7, как у заказчика. В старых базах EnsureDefaultEquipmentSubtypes
+        // сохраняет прежний префикс и при занятом нуле подбирает для КПЧ свободный.
+        new("НГР", "2.0", 7, "НГР-2.0", 1),
         new("НГР", "КНС", 1, "НГР-КНС", 2),
         new("НГР", "УПД", 2, "НГР-УПД", 3),
         new("НГР", "КР", 3, "НГР-КР", 4),
         new("НГР", "XL", 4, "НГР-XL", 5),
         new("НГР", "X2", 5, "НГР-X2", 6),
+        new("НГР", "КНС-Рх", 6, "НГР-КНС-Рх", 7),
+        new("НГР", "КПЧ", 0, "НГР-КПЧ", 8),
+        new("НГР", "ПП", 8, "НГР-ПП", 9),
+        new("НГР", "УПП", 9, "НГР-УПП", 10),
+        new("НГР", "ЛОС", 10, "НГР-ЛОС", 11),
         new("ТГР", "—", 0, "ТГР", 1),
+        new("ТГР", "K6 1K-MUS", 1, "ТГР-K6 1K-MUS", 2),
+        new("ТГР", "K6 2K", 2, "ТГР-K6 2K", 3),
+        new("ТГР", "K6 2K + 1K-MUS", 3, "ТГР-K6 2K + 1K-MUS", 4),
+        new("ТГР", "K6 2K + 2K", 4, "ТГР-K6 2K + 2K", 5),
         new("ВЗУ", "—", 0, "ВЗУ", 1),
         new("ВЗУ", "ПИ", 1, "ВЗУ-ПИ", 2),
         new("ШУЗ", "—", 0, "ШУЗ", 1),
+        new("ГГР", "—", 0, "ГГР", 1),
+        new("Объекты", "БГХК", 1, "БГХК", 1),
+        new("Объекты", "Велес", 2, "Велес", 2),
+        new("Объекты", "Вентиляция Лахта", 3, "Вентиляция Лахта", 3),
+        new("Объекты", "Русская нержавеющая компания", 4, "Русская нержавеющая компания", 4),
+        new("Объекты", "Челябинский цинковый завод", 5, "Челябинский цинковый завод", 5),
+        new("Объекты", "ЦТП Машзавод Чита", 6, "ЦТП Машзавод Чита", 6),
     ];
 
     public static readonly DefaultController[] Controllers =
@@ -72,6 +91,17 @@ public static class HierarchyDefaultsData
         new("KINCO", 3),
         new("PIXEL2", 4),
         new("PIXEL", 5),
+        new("SIEMENS", 6),
+        new("ОВЕН", 7),
+        new("ОВЕН ПЛК210", 8),
+        new("ОВЕН ПР103", 9),
+        new("ОВЕН ПР200", 10),
+        new("Schneider", 11),
+        new("Systeme", 12),
+        new("КРУГ", 13),
+        new("MS4D", 14),
+        new("ПЛК110-60 v2", 15),
+        new("MATRIX 13-20-70-4", 16),
     ];
 
     public static readonly DefaultModification[] Modifications =
@@ -97,6 +127,22 @@ public static class HierarchyDefaultsData
         new("PIXEL", "PIXEL-2512", 2512, 2, "первое поколение Pixel, требует уточнения характеристик"),
         new("PIXEL", "PIXEL-2514", 2514, 3, "первое поколение Pixel, требует уточнения характеристик"),
         new("PIXEL", "PIXEL-2515", 2515, 4, "первое поколение Pixel, требует уточнения характеристик"),
+        new("SIEMENS", "SIEMENS", 7777, 1, "характеристики требуют уточнения"),
+        // Заказчик сознательно выбрал hw_version так, чтобы по номеру читалась модель ПЛК.
+        // Для ОВЕН старые значения на диске и новые в справочнике расходятся:
+        // ПЛК210 — 8011 → 210, ПР103 — 8010 → 103, ПР200 — 8009 → 200, без модели — 8001 → 6000.
+        // У версий на диске третий сегмент номера останется прежним. Новые загрузки
+        // получат третий сегмент из справочника.
+        new("ОВЕН", "ОВЕН", 6000, 1, "ОВЕН без уточнения модели, характеристики требуют уточнения"),
+        new("ОВЕН ПЛК210", "ПЛК210", 210, 1, "характеристики требуют уточнения"),
+        new("ОВЕН ПР103", "ПР103", 103, 1, "характеристики требуют уточнения"),
+        new("ОВЕН ПР200", "ПР200", 200, 1, "характеристики требуют уточнения"),
+        new("Schneider", "Schneider", 8002, 1, "характеристики требуют уточнения"),
+        new("Systeme", "Systeme", 8003, 1, "характеристики требуют уточнения"),
+        new("КРУГ", "КРУГ", 8004, 1, "характеристики требуют уточнения"),
+        new("MS4D", "MS4D", 8007, 1, "характеристики требуют уточнения"),
+        new("ПЛК110-60 v2", "ПЛК110-60 v2", 8012, 1, "характеристики требуют уточнения"),
+        new("MATRIX 13-20-70-4", "MATRIX 13-20-70-4", 8013, 1, "характеристики требуют уточнения"),
     ];
 }
 

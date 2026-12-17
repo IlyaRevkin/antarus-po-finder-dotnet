@@ -335,7 +335,7 @@ public class BackgroundPhaseSplitTests : IDisposable
     private static (EquipmentGroup Group, EquipmentSubType Subtype, ControllerModification Mod) SeedTgrSmh5(Database db)
     {
         var group = db.GetAllEquipmentGroups().Single(g => g.Name == "ТГР");
-        var subtype = db.GetSubtypesForGroup(group.Id!.Value).Single();
+        var subtype = db.GetSubtypesForGroup(group.Id!.Value).Single(s => s.Name == "—");
         var mod = db.GetAllModifications().Single(m => m.ControllerName == "SMH5" && m.DisplayName == "SMH5");
         return (group, subtype, mod);
     }
