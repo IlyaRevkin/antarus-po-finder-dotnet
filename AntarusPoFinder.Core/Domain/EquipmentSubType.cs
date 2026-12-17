@@ -23,4 +23,5 @@ public class EquipmentSubType
     /// Поставь его у версии — его пришлось бы вспоминать при каждой загрузке прошивки, и одна забытая
     /// галочка давала бы шкафу обещание «инструкция в разработке», которое никогда не сбудется.</summary>
     public bool NoInstruction { get; set; }
+    public bool Hidden { get; set; }
 }

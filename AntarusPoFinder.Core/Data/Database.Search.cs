@@ -17,6 +17,9 @@ public record FirmwareSearchFilters
     public int? ControllerId { get; init; }
     public string? LaunchType { get; init; }
 
+    // Расширяет выдачу, но сам по себе не задаёт запрос.
+    public bool ShowRolledBack { get; init; }
+
     public static readonly FirmwareSearchFilters None = new();
 
     public bool IsEmpty =>
@@ -99,13 +102,14 @@ public partial class Database
                es.group_id     AS group_id,
                eg.name         AS group_name,
                es.name         AS subtype_name,
+               es.hidden       AS subtype_hidden,
                es.folder_name  AS subtype_folder,
                cm.name         AS ctrl_name
         FROM fw_versions fv
         JOIN equipment_subtypes es ON fv.subtype_id  = es.id
         JOIN equipment_groups   eg ON es.group_id    = eg.id
         JOIN controller_models  cm ON fv.controller_id = cm.id
-        WHERE fv.archived = 0 AND (fv.status IS NULL OR fv.status = 'active') AND {NotDeleted("fv")}
+        WHERE fv.archived = 0 AND (fv.status IS NULL OR fv.status IN ('active', '{FwStatus.RolledBack}')) AND {NotDeleted("fv")}
               {SandboxSearchRestriction()}
         ORDER BY fv.id DESC
         """;
@@ -172,6 +176,7 @@ public partial class Database
                 rec.IsOnModeration = GetBool(reader, "is_on_moderation");
                 rec.GroupId = GetInt(reader, "group_id");
                 rec.GroupName = GetString(reader, "group_name");
+                rec.SubtypeHidden = GetBool(reader, "subtype_hidden");
                 rec.SubtypeName = GetString(reader, "subtype_name");
                 rec.SubtypeFolder = GetString(reader, "subtype_folder");
                 rec.CtrlName = GetString(reader, "ctrl_name");
@@ -262,6 +267,7 @@ public partial class Database
         };
         LastSearchTrace = trace;
 
+        var askedName = CollapseForOrdered(askedText);
         var index = SearchIndex();
         trace.IndexRows = index.Count;
 
@@ -269,6 +275,11 @@ public partial class Database
         foreach (var r in index)
         {
             if (!PassesFilters(r, filters)) continue;
+            if (r.SubtypeHidden && filters.SubtypeId != r.SubtypeId &&
+                !NamesSubtype(askedName, r.SubtypeName)) continue;
+            // По полному номеру ищут конкретную версию, в том числе после отката.
+            if (FwStatus.IsRolledBack(r.Status) && !filters.ShowRolledBack &&
+                !(textAsked && string.Equals(askedText.Trim(), r.VersionRaw, StringComparison.OrdinalIgnoreCase))) continue;
             trace.PassedFilters++;
 
             if (onDemandWords.Count > 0 &&
@@ -723,9 +734,18 @@ public partial class Database
         // две стороны считали бы «ПЧ» и «пч» то одним исполнением, то разными. Одинаковое написание
         // обеспечивается на вводе (FwExecution.Normalize + выбор из уже заведённых в форме загрузки).
         var groups = new Dictionary<(int, int, string), List<ScoredFwVersion>>();
+        var picked = new List<ScoredFwVersion>();
 
         foreach (var entry in scored)
         {
+            // Откат показываем отдельно: он не может вытеснить рабочий релиз или стать
+            // предшественником сборки на модерации, даже если у него выше номер SW.
+            if (FwStatus.IsRolledBack(entry.Row.Status))
+            {
+                picked.Add(entry);
+                continue;
+            }
+
             // ОПЦ-версия НИКОГДА не схлопывается с обычной и с другой ОПЦ.
             //
             // Схлопывание к одной строке на «подтип + контроллер» придумано для обычной линейки:
@@ -749,8 +769,7 @@ public partial class Database
             group.Add(entry);
         }
 
-        var picked = new List<ScoredFwVersion>();
-        var availableByFirmware = (available ?? new()).Where(r => !r.IsOpc)
+        var availableByFirmware = (available ?? new()).Where(r => !r.IsOpc && !FwStatus.IsRolledBack(r.Status))
             .ToLookup(r => (r.SubtypeId, r.ControllerId, FwExecution.Normalize(r.Execution)));
         foreach (var group in groups.Values)
         {
@@ -941,6 +960,25 @@ public partial class Database
         ("серийный номер шкафа", r.CabinetSn),
     };
 
+    // «K6 2K» — самостоятельный подтип и начало «K6 2K + 2K». Продолжение через плюс
+    // относится к тому же имени, а стоящая следом модель контроллера — уже к другому полю.
+    private static bool NamesSubtype(string query, string subtype)
+    {
+        var name = CollapseForOrdered(subtype);
+        if (name.Length == 0) return false;
+        int start = 0;
+        while ((start = query.IndexOf(name, start, StringComparison.Ordinal)) >= 0)
+        {
+            var end = start + name.Length;
+            if ((start == 0 || !char.IsLetterOrDigit(query[start - 1])) &&
+                (end == query.Length || !char.IsLetterOrDigit(query[end])) &&
+                !query.AsSpan(end).TrimStart().StartsWith("+"))
+                return true;
+            start++;
+        }
+        return false;
+    }
+
     private static bool PassesFilters(FwVersionRecord row, FirmwareSearchFilters f)
     {
         if (f.GroupId is int g && row.GroupId != g) return false;
@@ -958,7 +996,7 @@ public partial class Database
     public List<string> GetTagsInUse()
     {
         var tags = new SortedSet<string>(StringComparer.CurrentCultureIgnoreCase);
-        foreach (var row in SearchIndex())
+        foreach (var row in SearchIndex().Where(r => !FwStatus.IsRolledBack(r.Status)))
             foreach (var tag in TagString.Parse(row.Tags))
                 tags.Add(tag);
         return tags.ToList();

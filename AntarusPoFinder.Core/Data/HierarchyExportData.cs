@@ -38,6 +38,7 @@ public class ExportedSubType
     /// здесь false, и приём это учитывает (см. Database.ConfigExchange): молчание старой машины не должно
     /// снимать галочку, поставленную на новой.</summary>
     [JsonPropertyName("no_instruction")] public bool NoInstruction { get; set; }
+    [JsonPropertyName("hidden")] public bool Hidden { get; set; }
 }
 
 public class ExportedController

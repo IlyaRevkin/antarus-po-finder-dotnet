@@ -1192,6 +1192,9 @@ public partial class ConfigService
     public bool SearchShowAllVersions() => Get("search_show_all_versions").Equals("true", StringComparison.OrdinalIgnoreCase);
     public void SetSearchShowAllVersions(bool value) => Set("search_show_all_versions", value ? "true" : "false");
 
+    public bool SearchShowRolledBack() => Get("search_show_rolled_back").Equals("true", StringComparison.OrdinalIgnoreCase);
+    public void SetSearchShowRolledBack(bool value) => Set("search_show_rolled_back", value ? "true" : "false");
+
     /// <summary>Насколько просвечивают поверхности в теме «Стекло», в процентах непрозрачности.
     ///
     /// Личная настройка, как тема и цвет: за одним и тем же стеклом один видит глубину, другой —

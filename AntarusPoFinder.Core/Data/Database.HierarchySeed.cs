@@ -197,12 +197,13 @@ public partial class Database
             while (sets.Prefixes.Contains(prefix)) prefix++;
 
             ExecuteNonQuery(
-                "INSERT INTO equipment_subtypes(group_id,name,prefix,folder_name,sort_order,sync_id) VALUES(@g,@n,@p,@f,@s,@sy)",
+                "INSERT INTO equipment_subtypes(group_id,name,prefix,folder_name,sort_order,sync_id,hidden) VALUES(@g,@n,@p,@f,@s,@sy,@h)",
                 cmd =>
                 {
                     cmd.Parameters.AddWithValue("@g", gid);
                     cmd.Parameters.AddWithValue("@n", s.Name);
                     cmd.Parameters.AddWithValue("@p", prefix);
+                    cmd.Parameters.AddWithValue("@h", s.Hidden ? 1 : 0);
                     cmd.Parameters.AddWithValue("@f", s.FolderName);
                     cmd.Parameters.AddWithValue("@s", s.SortOrder);
                     cmd.Parameters.AddWithValue("@sy", Guid.NewGuid().ToString());

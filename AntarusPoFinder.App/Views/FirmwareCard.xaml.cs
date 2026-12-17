@@ -424,7 +424,7 @@ public partial class FirmwareCard : UserControl
         }
         ApplyCardLayout(result, flags);
 
-        NameLabel.Text = result.Name;
+        NameLabel.Text = result.IsRolledBack ? $"Откатана · {result.Name}" : result.Name;
         ShowMotif(result);
         // НОМЕР ВЕРСИИ У ОПЦ ПОКАЗЫВАЕТСЯ С МЕТКАМИ заявки и заводского номера — «2.1.0004.0002_(47137)»,
         // а не «2.1.0004.0002». Это ровно то, что уезжает в буфер по «Копировать», и показывать здесь

@@ -145,6 +145,7 @@ public partial class Database
         SyncId = GetString(r, "sync_id"),
         UpdatedAt = GetString(r, "updated_at"),
         NoInstruction = GetInt(r, "no_instruction") == 1,
+        Hidden = GetInt(r, "hidden") == 1,
     };
 
     /// <summary>Отметить подтип как шкаф, на который инструкции не будет вовсе
@@ -165,10 +166,22 @@ public partial class Database
         ExecuteScalar("SELECT no_instruction FROM equipment_subtypes WHERE id=@id",
             cmd => cmd.Parameters.AddWithValue("@id", subtypeId)) is long l && l == 1;
 
+    public void SetSubtypeHidden(int subtypeId, bool value) =>
+        ExecuteNonQuery("UPDATE equipment_subtypes SET hidden=@v, updated_at=@u WHERE id=@id", cmd =>
+        {
+            cmd.Parameters.AddWithValue("@v", value ? 1 : 0);
+            cmd.Parameters.AddWithValue("@u", NowIso());
+            cmd.Parameters.AddWithValue("@id", subtypeId);
+        });
+
+    private bool SubtypeIsHidden(int subtypeId) =>
+        ExecuteScalar("SELECT hidden FROM equipment_subtypes WHERE id=@id",
+            cmd => cmd.Parameters.AddWithValue("@id", subtypeId)) is long l && l == 1;
+
     public int UpsertEquipmentSubtype(EquipmentSubType s)
     {
         ExecuteNonQuery(
-            "INSERT INTO equipment_subtypes(group_id,name,prefix,folder_name,sort_order,sync_id,updated_at) VALUES(@g,@n,@p,@f,@s,@sy,@u) " +
+            "INSERT INTO equipment_subtypes(group_id,name,prefix,folder_name,sort_order,sync_id,updated_at,hidden) VALUES(@g,@n,@p,@f,@s,@sy,@u,@h) " +
             "ON CONFLICT(group_id,name) DO UPDATE SET prefix=excluded.prefix, folder_name=excluded.folder_name, sort_order=excluded.sort_order, updated_at=excluded.updated_at",
             cmd =>
             {
@@ -176,6 +189,7 @@ public partial class Database
                 cmd.Parameters.AddWithValue("@n", s.Name);
                 cmd.Parameters.AddWithValue("@p", s.Prefix);
                 cmd.Parameters.AddWithValue("@f", s.FolderName);
+                cmd.Parameters.AddWithValue("@h", s.Hidden ? 1 : 0);
                 cmd.Parameters.AddWithValue("@s", s.SortOrder);
                 cmd.Parameters.AddWithValue("@sy", Guid.NewGuid().ToString());
                 cmd.Parameters.AddWithValue("@u", NowIso());

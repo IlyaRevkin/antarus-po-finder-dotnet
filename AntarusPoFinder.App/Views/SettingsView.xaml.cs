@@ -3792,6 +3792,24 @@ public partial class SettingsView : UserControl
         _host.PushCatalogChange($"Тип шкафа добавлен: {trimmedGroupName} ({folderName})");
     }
 
+    private void SubtypeHidden_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox box || box.DataContext is not HierarchyRow row) return;
+        if (row.Subtype?.Id is not int id)
+        {
+            box.IsChecked = false;
+            return;
+        }
+
+        var hidden = box.IsChecked == true;
+        _services.Db.SetSubtypeHidden(id, hidden);
+        row.Subtype.Hidden = hidden;
+        _host.InvalidateSearchResults();
+        _host.PushCatalogChange(hidden
+            ? $"«{row.SubtypeName}»: показывать только по явному запросу"
+            : $"«{row.SubtypeName}»: показывать в общем поиске");
+    }
+
     /// <summary>"Переименовать тип/подтип"/"Изменить префикс типа/подтипа" used to be four separate
     /// buttons — they no longer fit the toolbar next to Добавить/Удалить, so double-clicking the
     /// relevant cell now does the same thing instead (Explorer/spreadsheet-style "double-click to
@@ -3809,6 +3827,7 @@ public partial class SettingsView : UserControl
             case "Префикс подтипа": EditSubtypePrefix_Click(sender, e); break;
             // Галочка обрабатывает свои клики сама. Без этой строки двойной клик по ней попадал бы в
             // default и поверх двух переключений открывал окно переименования подтипа.
+            case "По запросу":
             case "Инструкции не будет": break;
             default: RenameSubtype_Click(sender, e); break;
         }

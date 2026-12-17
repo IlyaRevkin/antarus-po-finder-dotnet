@@ -112,6 +112,7 @@ public class FwVersionRecord
     public int GroupId { get; set; }
     public string GroupName { get; set; } = "";
     public string SubtypeName { get; set; } = "";
+    internal bool SubtypeHidden { get; set; }
     public string SubtypeFolder { get; set; } = "";
     public string CtrlName { get; set; } = "";
 

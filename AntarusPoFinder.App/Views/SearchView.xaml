@@ -142,6 +142,9 @@
                               Margin="16,0,0,0"
                               ToolTip="Показывать каждую подходящую версию отдельной строкой, а не только актуальную по каждому шкафу. Запоминается на этом компьютере."
                               Checked="ShowAllVersions_Changed" Unchecked="ShowAllVersions_Changed"/>
+                    <CheckBox x:Name="ShowRolledBackCheck" Content="Показывать откатанные" VerticalAlignment="Center"
+                              Margin="16,0,0,0" ToolTip="Добавлять к результатам откатанные версии. Запоминается на этом компьютере."
+                              Click="ShowRolledBack_Click"/>
                 </WrapPanel>
                 <TextBlock x:Name="FiltersHint" Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
             </StackPanel>

@@ -71,6 +71,8 @@ public partial class SearchView : UserControl
         // (модерация — «видеть, что есть и что надо подгрузить»), а не на один запрос. Ставится
         // ПОСЛЕ присваивания _services: обработчик Checked тут же попробует сохранить значение.
         ShowAllVersionsCheck.IsChecked = _services.Cfg.SearchShowAllVersions();
+        ShowRolledBackCheck.IsChecked = _services.Cfg.SearchShowRolledBack();
+        UpdateFiltersButton();
         RefreshAllVersionsBanner();
         HideParamFilesMode();
     }
@@ -383,7 +385,7 @@ public partial class SearchView : UserControl
         SchemaFiltersPanel.Visibility = mode == SearchMode.Schemas ? Visibility.Visible : Visibility.Collapsed;
         // Схлопывать по шкафам нечего нигде, кроме прошивок: в остальных режимах галочку прячем, а
         // не оставляем висеть галочкой, которая ничего не делает.
-        ShowAllVersionsCheck.Visibility = mode == SearchMode.Firmware ? Visibility.Visible : Visibility.Collapsed;
+        ShowRolledBackCheck.Visibility = ShowAllVersionsCheck.Visibility = mode == SearchMode.Firmware ? Visibility.Visible : Visibility.Collapsed;
         FiltersHint.Text = mode switch
         {
             SearchMode.Schemas => SchemaFiltersHint,
@@ -480,6 +482,7 @@ public partial class SearchView : UserControl
         if (FilterGroupCombo is null) return FirmwareSearchFilters.None; // до InitializeComponent
         return new FirmwareSearchFilters
         {
+            ShowRolledBack = ShowRolledBackCheck.IsChecked == true,
             GroupId = (FilterGroupCombo.SelectedItem as FilterOption)?.Id,
             SubtypeId = (FilterSubtypeCombo.SelectedItem as FilterOption)?.Id,
             ControllerId = (FilterControllerCombo.SelectedItem as FilterOption)?.Id,
@@ -505,7 +508,7 @@ public partial class SearchView : UserControl
         // (PlaceSearchHowChecks), в «Параметрах» за ней уже не пусто.
         FiltersToggle.Visibility = Visibility.Visible;
         var how = ExactWordCheck.IsChecked == true
-            || (mode == SearchMode.Firmware && ShowAllVersionsCheck.IsChecked == true);
+            || (mode == SearchMode.Firmware && (ShowAllVersionsCheck.IsChecked == true || ShowRolledBackCheck.IsChecked == true));
         var active = how || mode switch
         {
             SearchMode.Schemas => _schemaExtChecks.Any(c => c.Check.IsChecked == true),
@@ -575,6 +578,12 @@ public partial class SearchView : UserControl
     /// <summary>Галочка «показывать все версии» — состояние запоминается сразу, а выдача
     /// пересчитывается тем же путём, что и смена режима поиска: включённая галочка обязана показать
     /// результат немедленно, иначе неотличима от неработающей.</summary>
+    private void ShowRolledBack_Click(object sender, RoutedEventArgs e)
+    {
+        _services.Cfg.SetSearchShowRolledBack(ShowRolledBackCheck.IsChecked == true);
+        PerformSearch();
+    }
+
     private void ShowAllVersions_Changed(object sender, RoutedEventArgs e)
     {
         // Обработчик срабатывает и во время InitializeComponent/восстановления состояния в

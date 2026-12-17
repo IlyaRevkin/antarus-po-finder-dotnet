@@ -21,7 +21,7 @@ public static class HierarchyFolders
 }
 
 public record DefaultEquipmentGroup(string Name, int Prefix, int SortOrder);
-public record DefaultSubType(string GroupName, string Name, int Prefix, string FolderName, int SortOrder);
+public record DefaultSubType(string GroupName, string Name, int Prefix, string FolderName, int SortOrder, bool Hidden = false);
 public record DefaultController(string Name, int SortOrder);
 public record DefaultModification(string ControllerName, string DisplayName, int HwVersion, int SortOrder, string Description);
 
@@ -68,10 +68,10 @@ public static class HierarchyDefaultsData
         new("НГР", "УПП", 9, "НГР-УПП", 10),
         new("НГР", "ЛОС", 10, "НГР-ЛОС", 11),
         new("ТГР", "—", 0, "ТГР", 1),
-        new("ТГР", "K6 1K-MUS", 1, "ТГР-K6 1K-MUS", 2),
-        new("ТГР", "K6 2K", 2, "ТГР-K6 2K", 3),
-        new("ТГР", "K6 2K + 1K-MUS", 3, "ТГР-K6 2K + 1K-MUS", 4),
-        new("ТГР", "K6 2K + 2K", 4, "ТГР-K6 2K + 2K", 5),
+        new("ТГР", "K6 1K-MUS", 1, "ТГР-K6 1K-MUS", 2, Hidden: true),
+        new("ТГР", "K6 2K", 2, "ТГР-K6 2K", 3, Hidden: true),
+        new("ТГР", "K6 2K + 1K-MUS", 3, "ТГР-K6 2K + 1K-MUS", 4, Hidden: true),
+        new("ТГР", "K6 2K + 2K", 4, "ТГР-K6 2K + 2K", 5, Hidden: true),
         new("ВЗУ", "—", 0, "ВЗУ", 1),
         new("ВЗУ", "ПИ", 1, "ВЗУ-ПИ", 2),
         new("ШУЗ", "—", 0, "ШУЗ", 1),

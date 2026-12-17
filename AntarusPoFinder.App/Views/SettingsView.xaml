@@ -752,6 +752,15 @@
                                  этой таблице: остальные колонки правят ЗНАЧЕНИЕ (имя, префикс), а это
                                  переключатель на два положения — диалог здесь был бы лишним шагом.
                                  Пишется сразу по клику, как список быстрого доступа (см. SaveApps). -->
+                            <DataGridTemplateColumn Header="По запросу" Width="Auto" HeaderStyle="{StaticResource CenteredColumnHeader}">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding Subtype.Hidden, Mode=OneWay, FallbackValue=False}"
+                                                  Click="SubtypeHidden_Click" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                  ToolTip="Показывать прошивки только по полному названию подтипа или при выборе подтипа в фильтре."/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                             <DataGridTemplateColumn Header="Инструкции не будет" Width="Auto" MinWidth="150"
                                                     HeaderStyle="{StaticResource CenteredColumnHeader}">
                                 <DataGridTemplateColumn.CellTemplate>

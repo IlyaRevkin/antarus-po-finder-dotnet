@@ -934,6 +934,7 @@ public partial class Database : IDisposable
         // поведение для всего, что уже лежит: ни одна папка не поменяется, пока человек сам не
         // отметит подтип в справочнике.
         AddColumnsIfMissing("equipment_subtypes", ("prefix", "INTEGER NOT NULL DEFAULT 0"), ("folder_name", "TEXT NOT NULL DEFAULT ''"), ("sort_order", "INTEGER NOT NULL DEFAULT 0"), ("sync_id", "TEXT NOT NULL DEFAULT ''"), ("updated_at", "TEXT NOT NULL DEFAULT ''"), ("no_instruction", "INTEGER NOT NULL DEFAULT 0"),
+            ("hidden", "INTEGER NOT NULL DEFAULT 0"),
             // Прежнее имя подтипа — чтобы переименование доехало до машины, где sync_id ещё не
             // согласован. Без него приём искал подтип по НОВОМУ имени, не находил и заводил
             // второй: у коллег оставался старый «2.0» рядом с новым «КПЧ», прошивки висели на

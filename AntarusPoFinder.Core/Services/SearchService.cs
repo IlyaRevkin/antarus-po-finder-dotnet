@@ -31,6 +31,7 @@ public class HierarchyResult
     /// <summary>Absolute path to the version folder on the network disk.</summary>
     public string FirmwareDir { get; init; } = "";
 
+    public bool IsRolledBack { get; init; }
     public string VersionRaw { get; init; } = "";
     public bool IsOnModeration { get; init; }
     public IReadOnlyList<string> ModerationVersions { get; init; } = Array.Empty<string>();
@@ -259,6 +260,7 @@ public static class SearchService
             HmiExecutableHint = row.HmiExecutableHint,
             FirmwareDir = FirmwarePathLocalizer.Localize(row.DiskPath, localRoot),
             VersionRaw = row.VersionRaw,
+            IsRolledBack = FwStatus.IsRolledBack(row.Status),
             IsOnModeration = row.IsOnModeration,
             ModerationVersions = moderationVersions?.Select(r => r.VersionRaw).ToArray() ?? Array.Empty<string>(),
             SourceName = row.SourceName,
