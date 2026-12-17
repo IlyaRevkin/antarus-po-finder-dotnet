@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Text;
 using AntarusPoFinder.Core.Data;
 using AntarusPoFinder.Core.Domain;
@@ -211,6 +211,68 @@ public class InteractiveInstructionTests
         Assert.NotEmpty(reason);
         Assert.False(InstructionHtmlPolicy.IsAllowed(new byte[] { 0xff, 0xff }, out reason));
         Assert.Contains("UTF-8", reason);
+    }
+
+    private static string EmbeddedPdf()
+    {
+        using var doc = new PdfSharp.Pdf.PdfDocument();
+        doc.AddPage();
+        using var memory = new MemoryStream();
+        doc.Save(memory, false);
+        return Convert.ToBase64String(memory.ToArray());
+    }
+
+    // Живая интерактивная инструкция рисует страницы скриптом и подкладывает исходный PDF
+    // ссылкой «скачать». На настоящем документе обе эти вещи политику и роняли.
+    [Fact]
+    public void ScriptAssignmentsAndTheKeywordFunctionAreNotMistakenForResourcesOrCodeLoading()
+    {
+        var html = Html.Replace("</body>",
+            "<script>function page(n){const im=new Image();im.src=doc.images[n];"
+            + "if(n>1){im.alt='лист'}}</script></body>");
+        Assert.True(InstructionHtmlPolicy.IsAllowed(Encoding.UTF8.GetBytes(html), out var reason), reason);
+    }
+
+    [Fact]
+    public void ScriptTagWithSourceAndTheFunctionConstructorAreStillRefused()
+    {
+        var external = Html.Replace("</body>", "<script src='app.js'></script></body>");
+        Assert.False(InstructionHtmlPolicy.IsAllowed(Encoding.UTF8.GetBytes(external), out var reason));
+        Assert.NotEmpty(reason);
+
+        var built = Html.Replace("</body>", "<script>const f=new Function('return 1');f()</script></body>");
+        Assert.False(InstructionHtmlPolicy.IsAllowed(Encoding.UTF8.GetBytes(built), out reason));
+        Assert.NotEmpty(reason);
+
+        var hidden = Html.Replace("</body>", "<script>const u='http://example.invalid/x.png'</script></body>");
+        Assert.False(InstructionHtmlPolicy.IsAllowed(Encoding.UTF8.GetBytes(hidden), out reason));
+        Assert.NotEmpty(reason);
+    }
+
+    [Fact]
+    public void SourcePdfAttachedForDownloadIsAllowedOnlyAsAVerifiedAttachment()
+    {
+        var ok = Html.Replace("</body>",
+            $"<a href='data:application/pdf;base64,{EmbeddedPdf()}' download='и.pdf'>Исходный PDF</a></body>");
+        Assert.True(InstructionHtmlPolicy.IsAllowed(Encoding.UTF8.GetBytes(ok), out var reason), reason);
+
+        // Без download это уже не вложение, а попытка увести на другой документ.
+        var navigate = Html.Replace("</body>",
+            $"<a href='data:application/pdf;base64,{EmbeddedPdf()}'>Исходный PDF</a></body>");
+        Assert.False(InstructionHtmlPolicy.IsAllowed(Encoding.UTF8.GetBytes(navigate), out reason));
+        Assert.NotEmpty(reason);
+
+        // Содержимое проверяется так же, как отдельно выкладываемый PDF.
+        var broken = Html.Replace("</body>",
+            "<a href='data:application/pdf;base64,bm90IGEgcGRm' download='и.pdf'>Исходный PDF</a></body>");
+        Assert.False(InstructionHtmlPolicy.IsAllowed(Encoding.UTF8.GetBytes(broken), out reason));
+        Assert.Contains("PDF", reason);
+
+        // Другие документы вложением не становятся.
+        var other = Html.Replace("</body>",
+            "<a href='data:text/html;base64,PGI+eDwvYj4=' download='x.html'>Другое</a></body>");
+        Assert.False(InstructionHtmlPolicy.IsAllowed(Encoding.UTF8.GetBytes(other), out reason));
+        Assert.NotEmpty(reason);
     }
 
     [Fact]

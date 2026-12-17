@@ -98,13 +98,29 @@ public static class InstructionHtmlPolicy
         if (Match(active, @"(?:https?|file|ftp|wss?):\s*[/\\]|(?:[""'=(:\s])//[\w\[]"))
         { reason = "HTML содержит внешнюю ссылку или ресурс (http/https, //, file или другой сетевой адрес)"; return false; }
         // Не только абсолютные адреса: относительный ресурс тоже нарушает самодостаточность.
-        foreach (Match attribute in Regex.Matches(normalized,
-                     "\\b(?:src|href|xlink:href|poster|background|action|formaction|data)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", RegexOptions.IgnoreCase))
+        // Ищем атрибуты ТОЛЬКО внутри тегов. Тело <script> и <style> отсюда вырезано: иначе
+        // обычное присваивание в скрипте (im.src=doc.images[n]) читается как атрибут с
+        // относительным адресом, и самодостаточный документ отбраковывается ни за что.
+        // Сами скрипты и стили при этом проверяются отдельно — чуть ниже и чуть выше.
+        // Незакрытый <script> съедает остаток документа и в браузере — значит, разметки там уже нет.
+        var markup = Regex.Replace(normalized, @"(<(script|style)\b[^>]*>)[\s\S]*?(?:</\2\s*>|\z)", "$1",
+            RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5));
+        foreach (Match tag in Regex.Matches(markup, "<[^>]*>", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5)))
         {
-            var value = attribute.Groups.Cast<Group>().Skip(1).First(g => g.Success).Value.Trim();
-            if (value.Length == 0 || value.StartsWith('#') || IsPassiveData(value)) continue;
-            reason = "HTML содержит внешний или относительный ресурс в src/href/action (разрешены только #якоря и встроенные data-ресурсы)";
-            return false;
+            var download = Match(tag.Value, @"\sdownload(?:\s|=|>|\z)");
+            foreach (Match attribute in Regex.Matches(tag.Value,
+                         "\\b(?:src|href|xlink:href|poster|background|action|formaction|data)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", RegexOptions.IgnoreCase))
+            {
+                var value = attribute.Groups.Cast<Group>().Skip(1).First(g => g.Success).Value.Trim();
+                if (value.Length == 0 || value.StartsWith('#') || IsPassiveData(value)) continue;
+                if (download && IsAttachedPdf(value, ref reason))
+                {
+                    if (reason.Length > 0) return false;
+                    continue;
+                }
+                reason = "HTML содержит внешний или относительный ресурс в src/href/action (разрешены только #якоря и встроенные data-ресурсы)";
+                return false;
+            }
         }
         if (Match(normalized, @"\b(?:srcset|srcdoc|ping)\s*=|<\s*(?:base|iframe|frame|object|embed|applet)\b|http-equiv\s*=\s*['""]?refresh\b|@import\b"))
         { reason = "HTML содержит подгрузку другого документа, перенаправление или импорт ресурсов"; return false; }
@@ -115,13 +131,36 @@ public static class InstructionHtmlPolicy
         var scripts = string.Join("\n", Regex.Matches(normalized,
             @"<script\b[^>]*>[\s\S]*?(?:</script\s*>|$)|\bon[a-z]+\s*=\s*(?:""[^""]*""|'[^']*'|[^\s>]+)",
             RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5)).Select(m => m.Value));
-        if (Match(scripts, @"\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|WebTransport|RTCPeerConnection|sendBeacon|importScripts|Worker|SharedWorker|serviceWorker|import|eval|Function|atob)\b|\blocation\s*(?:[.=\[]|\b)|\bwindow\s*\.\s*open\b"))
+        // Конструктор Function пишется с большой буквы, и отличать его от ключевого слова function
+        // обязательно: с игнором регистра под запрет попадала вообще любая объявленная функция,
+        // то есть любой скрипт, а значит и весь живой документ целиком.
+        if (Match(scripts, @"\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|WebTransport|RTCPeerConnection|sendBeacon|importScripts|Worker|SharedWorker|serviceWorker|import|eval|atob)\b|\blocation\s*(?:[.=\[]|\b)|\bwindow\s*\.\s*open\b")
+            || Regex.IsMatch(scripts, @"\bFunction\s*\(|\bnew\s+Function\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)))
         { reason = "HTML содержит сетевой API, навигацию или динамическую загрузку JavaScript"; return false; }
         return true;
     }
 
     private static bool Match(string text, string pattern) => Regex.IsMatch(text, pattern,
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
+
+    /// <summary>Исходный PDF, вложенный в страницу ссылкой «скачать». Это не ресурс, который
+    /// страница подгружает сама: без атрибута download браузер такую ссылку верхнего уровня просто
+    /// не открывает. Содержимое при этом проходит ровно ту же проверку, что и PDF, выкладываемый
+    /// отдельно, — разбирается ли он и нет ли внутри вложенных файлов.</summary>
+    /// <returns>true, если значение вообще является вложенным PDF; причина заполняется, только
+    /// если этот PDF проверку не прошёл.</returns>
+    private static bool IsAttachedPdf(string value, ref string reason)
+    {
+        if (!Match(value, @"\Adata:application/pdf;base64,[a-z0-9+/=\s]+\z")) return false;
+        try
+        {
+            var payload = value[(value.IndexOf(",", StringComparison.Ordinal) + 1)..];
+            if (InstructionPdfPolicy.IsAllowed(Convert.FromBase64String(payload))) return true;
+        }
+        catch (FormatException) { }
+        reason = "вложенный в HTML исходный PDF не разбирается или содержит вложенные файлы";
+        return true;
+    }
 
     // Активные документы и скрипты в data: тоже могли бы скрывать сетевые подгрузки.
     private static bool IsPassiveData(string value) => Match(value,
