@@ -68,12 +68,14 @@ public sealed class FwVersionNumber : IComparable<FwVersionNumber>
         if (!m.Success) return null;
         // Номер ПО разбирается кодеком: «0001» → 1, «A0000» → 100000. Не разобрался (буква не из
         // алфавита разрядов, цифр не четыре) — это не строка версии, а что-то постороннее.
-        if (!SwNumberCode.TryParse(m.Groups[4].Value, out int sw)) return null;
+        // Живой поиск разбирает и незавершённый ввод, в том числе слишком длинные числа.
+        if (!int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var eq)
+            || !int.TryParse(m.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var sub)
+            || !int.TryParse(m.Groups[3].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var hw)
+            || !SwNumberCode.TryParse(m.Groups[4].Value, out int sw)) return null;
         return new FwVersionNumber(
             s.Trim(),
-            int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture),
-            int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture),
-            int.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture),
+            eq, sub, hw,
             sw,
             m.Groups[5].Success ? m.Groups[5].Value : "");
     }

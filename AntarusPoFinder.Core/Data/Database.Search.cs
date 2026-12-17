@@ -38,8 +38,11 @@ public record FirmwareSearchFilters
 /// пустом запросе с фильтрами число одинаково у всех строк — там сворачивать нечего.</summary>
 public record ScoredFwVersion(FwVersionRecord Row, int Score, int UsageCount, int Weight = 0, int MatchedTokens = 0)
 {
+    public VersionLookup? NumberMatch { get; init; }
     public IReadOnlyList<FwVersionRecord> ModerationVersions { get; init; } = Array.Empty<FwVersionRecord>();
 }
+
+public record VersionLookup(string Status, string? CurrentVersion, bool ReferenceOnly);
 
 public partial class Database
 {
@@ -96,7 +99,7 @@ public partial class Database
     private int _searchIndexRevision = -1;
     private int _dataRevision;
 
-    private string SearchIndexSql() => $"""
+    private string SearchRowsSql(string condition) => $"""
         SELECT fv.*,
                fv.id IN (SELECT fv.id {UnreleasedFromWhere()}) AS is_on_moderation,
                es.group_id     AS group_id,
@@ -109,7 +112,7 @@ public partial class Database
         JOIN equipment_subtypes es ON fv.subtype_id  = es.id
         JOIN equipment_groups   eg ON es.group_id    = eg.id
         JOIN controller_models  cm ON fv.controller_id = cm.id
-        WHERE fv.archived = 0 AND (fv.status IS NULL OR fv.status IN ('active', '{FwStatus.RolledBack}')) AND {NotDeleted("fv")}
+        WHERE ({condition})
               {SandboxSearchRestriction()}
         ORDER BY fv.id DESC
         """;
@@ -161,14 +164,12 @@ public partial class Database
             }
     }
 
-    private List<FwVersionRecord> SearchIndex()
+    private List<FwVersionRecord> ReadSearchRows(string condition, Action<Microsoft.Data.Sqlite.SqliteCommand>? bind = null)
     {
-        if (_searchIndex is not null && _searchIndexRevision == _dataRevision) return _searchIndex;
-
         var rows = new List<FwVersionRecord>();
         // Тот же отбор, что у страницы модерации и её счётчика; вычисляется один раз на снимок,
         // до фильтров поиска, без отдельного запроса на каждую карточку.
-        using (var reader = ExecuteReader(SearchIndexSql()))
+        using (var reader = ExecuteReader(SearchRowsSql(condition), bind))
         {
             while (reader.Read())
             {
@@ -183,6 +184,17 @@ public partial class Database
                 rows.Add(rec);
             }
         }
+        return rows;
+    }
+
+    private List<FwVersionRecord> SearchIndex()
+    {
+        if (_searchIndex is not null && _searchIndexRevision == _dataRevision) return _searchIndex;
+
+        var rows = ReadSearchRows($"""
+            fv.archived = 0 AND (fv.status IS NULL OR fv.status IN ('active', '{FwStatus.RolledBack}'))
+            AND {NotDeleted("fv")}
+            """);
 
         // Доп. материалы — отдельным чтением, а не JOIN'ом к запросу выше: вложений у версии может
         // быть сколько угодно, и JOIN размножил бы строки прошивок. Одно чтение на пересборку снимка,
@@ -199,6 +211,65 @@ public partial class Database
     }
 
     // ── Поиск ─────────────────────────────────────────────────────────────────
+
+    private List<ScoredFwVersion> SearchByNumber(FwVersionNumber number, string usageQueryKey)
+    {
+        // Индекс общей выдачи намеренно не содержит архив и выключенные версии.
+        // Отказ в релизе тоже ставит deleted_at, но это решение модерации нужно видеть.
+        // Граница после номера нужна, чтобы 0005 не совпала с 00050.
+        var matches = ReadSearchRows($"""
+            ({NotDeleted("fv")} OR fv.status = '{ReleaseRejectedStatus}')
+            AND (fv.version_raw = @raw COLLATE NOCASE
+                OR substr(fv.version_raw, 1, length(@raw) + 1) = (@raw || '_') COLLATE NOCASE
+                OR (@dated = 0 AND substr(fv.version_raw, 1, length(@raw) + 1) = (@raw || '.') COLLATE NOCASE))
+            """, cmd =>
+        {
+            cmd.Parameters.AddWithValue("@raw", number.Raw);
+            cmd.Parameters.AddWithValue("@dated", number.DtStr.Length > 0);
+        });
+        var exact = matches.Where(r => string.Equals(r.VersionRaw, number.Raw, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (exact.Count > 0) matches = exact;
+        else matches.RemoveAll(r => r.VersionRaw[number.Raw.Length] == '.'
+            && !Regex.IsMatch(r.VersionRaw[number.Raw.Length..], @"^\.\d{8}_\d{4}(_|$)"));
+
+        var trace = LastSearchTrace = new SearchTrace
+        {
+            Mode = "номер версии", QueryWords = 1, IndexRows = matches.Count,
+            PassedFilters = matches.Count, PassedWords = matches.Count, MatchedQuery = matches.Count,
+        };
+        if (matches.Count == 0) return Shown(trace, new());
+
+        var usage = string.IsNullOrEmpty(usageQueryKey)
+            ? new Dictionary<int, (int Uses, int Weight)>()
+            : GetFwUsageForQuery(usageQueryKey);
+        var results = new List<ScoredFwVersion>();
+        foreach (var row in matches)
+        {
+            // Сравниваем со всей выпущенной веткой до текстовых фильтров. ОПЦ привязана
+            // к одному шкафу, подменять её серийной прошивкой нельзя.
+            var execution = FwExecution.Normalize(row.Execution);
+            var branch = SearchIndex().Where(r => r.Released && !FwStatus.IsHidden(r.Status)
+                && r.SubtypeId == row.SubtypeId && r.ControllerId == row.ControllerId
+                && r.HwVersion == row.HwVersion && FwExecution.Normalize(r.Execution) == execution
+                && (row.IsOpc ? r.Id == row.Id : !r.IsOpc))
+                .Select(r => new ScoredFwVersion(r, 0, 0)).ToList();
+            var current = Deduplicate(branch, 1, 1).FirstOrDefault()?.Row;
+            var status = row.Status == ReleaseRejectedStatus ? "Отказано в релизе"
+                : FwStatus.IsRolledBack(row.Status) ? FwHistoryStatus.RolledBack
+                : FwStatus.IsDisabled(row.Status) ? FwHistoryStatus.Disabled
+                : row.Archived ? "Архив"
+                : row.IsOnModeration ? "На модерации"
+                : !row.Released || FwStatus.Normalize(row.Status) != FwStatus.Active ? "Снята"
+                : current?.VersionRaw == row.VersionRaw ? FwHistoryStatus.Current
+                : FwHistoryStatus.Superseded;
+            results.Add(new ScoredFwVersion(row, 1, UsesOf(row, usage), WeightOf(row, usage), 1)
+            {
+                NumberMatch = new VersionLookup(status, current?.VersionRaw,
+                    row.Archived || !row.Released || FwStatus.Normalize(row.Status) != FwStatus.Active),
+            });
+        }
+        return Shown(trace, results);
+    }
 
     /// <summary>Return the highest-scoring fw_version per (subtype_id, controller_id) whose group/
     /// subtype/controller/tag fields contain the query tokens (each query token is matched AGAINST
@@ -244,6 +315,10 @@ public partial class Database
         // Сверяемся с ЦЕЛОЙ фразой запроса, а не с разобранными словами: «Рх» в
         // «НГР-ПП-2-(2.5-4А)-Рх» не отдельное слово, разделителем там дефис.
         var askedText = string.IsNullOrWhiteSpace(phrase) ? string.Join(" ", tokens) : phrase;
+        // Номер с наклейки должен найти саму сборку, даже если обычная выдача
+        // скрывает её подтип или объединяет модерацию с выпущенной версией.
+        if (FwVersionNumber.Parse(askedText) is { } number)
+            return SearchByNumber(number, usageQueryKey);
 
         // Слова-исключения действуют ТОЛЬКО на текстовый запрос. Пустой запрос — это либо «покажи
         // всё по фильтрам», либо галка «показывать все версии», и в обоих случаях человек прямо

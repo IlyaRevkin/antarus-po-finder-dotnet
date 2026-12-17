@@ -1062,6 +1062,11 @@ public partial class SearchView : UserControl
             };
             card.ExtraFilesRequested += (s, _) => OpenExtraFiles(((FirmwareCard)s!).Result);
             card.HistoryRequested += (s, _) => ShowHistory(((FirmwareCard)s!).Result);
+            card.CurrentVersionRequested += (_, version) =>
+            {
+                SearchInput.Text = version;
+                PerformSearch();
+            };
             card.CopyNameRequested += (s, _) => CopyName(((FirmwareCard)s!).Result);
             card.TagsEditRequested += (s, _) => EditFwTags(((FirmwareCard)s!).Result);
             card.ModerationRequested += (s, _) => EditTags(((FirmwareCard)s!).Result);
@@ -1073,7 +1078,12 @@ public partial class SearchView : UserControl
             return (card, result, flags);
         }
 
-        foreach (var result in strong) pending.Add(BuildCard(result));
+        foreach (var result in strong)
+        {
+            var item = BuildCard(result);
+            // Скрытую из выдачи версию нельзя автоматически скачивать при поиске по номеру.
+            if (result.NumberMatch is not { ReferenceOnly: true }) pending.Add(item);
+        }
 
         if (weak.Count > 0) AddWeakMatchesFold(weak, BuildCard, generation);
 

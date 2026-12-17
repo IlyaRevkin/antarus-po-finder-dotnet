@@ -229,6 +229,13 @@ public partial class FirmwareCard : UserControl
     /// несколько — выбором из списка с комментариями.</summary>
     public event EventHandler? ExtraFilesRequested;
     public event EventHandler? HistoryRequested;
+    public event EventHandler<string>? CurrentVersionRequested;
+
+    private void CurrentVersion_Click(object sender, RoutedEventArgs e)
+    {
+        if (Result.NumberMatch?.CurrentVersion is { } version)
+            CurrentVersionRequested?.Invoke(this, version);
+    }
     /// <summary>Завести тикет о баге В ЭТОЙ ПРОШИВКЕ — жучок на карточке.
     ///
     /// На виду, а не в меню «Ещё», намеренно: баг находят на объекте, руки заняты, и если о нём не
@@ -424,7 +431,13 @@ public partial class FirmwareCard : UserControl
         }
         ApplyCardLayout(result, flags);
 
-        NameLabel.Text = result.IsRolledBack ? $"Откатана · {result.Name}" : result.Name;
+        var match = result.NumberMatch;
+        var status = match?.Status ?? (result.IsRolledBack ? FwHistoryStatus.RolledBack : null);
+        NameLabel.Text = status is null || result.IsOnModeration ? result.Name : $"{status} · {result.Name}";
+        CurrentVersionNumber.Text = match?.CurrentVersion ?? "";
+        CurrentVersionLine.Visibility = match?.CurrentVersion is not null && !FwHistoryStatus.IsCurrent(match.Status)
+            ? Visibility.Visible : Visibility.Collapsed;
+        NoCurrentVersion.Visibility = match is { CurrentVersion: null } ? Visibility.Visible : Visibility.Collapsed;
         ShowMotif(result);
         // НОМЕР ВЕРСИИ У ОПЦ ПОКАЗЫВАЕТСЯ С МЕТКАМИ заявки и заводского номера — «2.1.0004.0002_(47137)»,
         // а не «2.1.0004.0002». Это ровно то, что уезжает в буфер по «Копировать», и показывать здесь
@@ -554,6 +567,14 @@ public partial class FirmwareCard : UserControl
         _connectionHint = flags.ConnectionHint;
         _connectionMode = flags.ConnectionMode;
         MorePanel.Children.Clear();
+
+        // Справочная находка по номеру не должна предлагать загрузку снятой сборки в ПЛК.
+        if (match is { ReferenceOnly: true })
+        {
+            ExecutionPanel.Visibility = Visibility.Collapsed;
+            SyncStatusLabel.Visibility = Visibility.Collapsed;
+            return;
+        }
 
         // ── Основной ряд ───────────────────────────────────────────────────
         // Один PSL — ещё не опубликованная сборка. Предложение Loader пересобрать его выглядело

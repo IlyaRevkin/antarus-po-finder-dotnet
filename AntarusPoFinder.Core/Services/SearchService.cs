@@ -32,6 +32,7 @@ public class HierarchyResult
     public string FirmwareDir { get; init; } = "";
 
     public bool IsRolledBack { get; init; }
+    public VersionLookup? NumberMatch { get; init; }
     public string VersionRaw { get; init; } = "";
     public bool IsOnModeration { get; init; }
     public IReadOnlyList<string> ModerationVersions { get; init; } = Array.Empty<string>();
@@ -220,7 +221,7 @@ public static class SearchService
             usageMultiplier, showAllVersions, ignoreOnDemandWords);
 
         return rows.Select((row, idx) => ToHierarchyResult(row.Row, rows.Count - idx, row.UsageCount,
-            localRoot, row.MatchedTokens, row.ModerationVersions)).ToList();
+            localRoot, row.MatchedTokens, row.ModerationVersions, row.NumberMatch)).ToList();
     }
 
     /// <summary>Maps a joined fw_versions row (group/subtype/controller names already populated by the
@@ -233,7 +234,7 @@ public static class SearchService
     /// machine that mounts it as "Z:\Software" and vice versa. Empty (the default) keeps the stored
     /// paths verbatim — used by callers that only need the Name (e.g. HistoryDialog.LocalName).</summary>
     public static HierarchyResult ToHierarchyResult(FwVersionRecord row, int score = 0, int usageCount = 0, string localRoot = "", int matchedTokens = 0,
-        IReadOnlyList<FwVersionRecord>? moderationVersions = null)
+        IReadOnlyList<FwVersionRecord>? moderationVersions = null, VersionLookup? numberMatch = null)
     {
         var sub = !string.IsNullOrEmpty(row.SubtypeFolder) ? row.SubtypeFolder : row.SubtypeName;
         var name = $"{sub} {row.CtrlName}".Trim();
@@ -260,6 +261,7 @@ public static class SearchService
             HmiExecutableHint = row.HmiExecutableHint,
             FirmwareDir = FirmwarePathLocalizer.Localize(row.DiskPath, localRoot),
             VersionRaw = row.VersionRaw,
+            NumberMatch = numberMatch,
             IsRolledBack = FwStatus.IsRolledBack(row.Status),
             IsOnModeration = row.IsOnModeration,
             ModerationVersions = moderationVersions?.Select(r => r.VersionRaw).ToArray() ?? Array.Empty<string>(),

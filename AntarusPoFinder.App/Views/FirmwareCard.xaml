@@ -138,6 +138,13 @@
                 <TextBlock x:Name="ModerationVersionsLabel" Margin="0,3,0,0" TextWrapping="Wrap"
                            Foreground="{DynamicResource TextBrush}"/>
             </StackPanel>
+            <TextBlock x:Name="CurrentVersionLine" Visibility="Collapsed" Margin="0,4,0,0"
+                       TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}">
+                <Run Text="Сейчас актуальна: "/><Hyperlink Foreground="{DynamicResource AccentBrush}"
+                    Click="CurrentVersion_Click"><Run x:Name="CurrentVersionNumber"/></Hyperlink>
+            </TextBlock>
+            <TextBlock x:Name="NoCurrentVersion" Visibility="Collapsed" Margin="0,4,0,0"
+                       Text="Актуальная не определена" Foreground="{DynamicResource TextBrush}"/>
             <TextBlock x:Name="MetaLabel" Style="{StaticResource MutedText}" Margin="0,2,0,0" TextWrapping="Wrap"/>
             <TextBlock x:Name="CompatibilityLabel" Visibility="Collapsed" Margin="0,2,0,0"
                        TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
