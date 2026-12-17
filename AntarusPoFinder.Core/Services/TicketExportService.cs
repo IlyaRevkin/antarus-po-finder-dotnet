@@ -256,6 +256,7 @@ public static class TicketExportService
         "superadmin" => "Супер-администратор",
         "programmer" => "программист",
         "naladchik" => "наладчик",
+        "itadmin" => "ИТ",
         "" => "роль не указана",
         _ => role,
     };

@@ -88,11 +88,29 @@ public class SidebarSetupSectionTests
     [Fact]
     public void TheEverydayPages_StayInTheMainList()
     {
-        Assert.Equal(new[] { "search", "itServer" },
+        Assert.Equal(new[] { "search" },
             RolesConfig.NavItems.Where(n => n.Section == NavSection.Main).Select(n => n.PageId).ToArray());
 
         Assert.Equal(NavSection.Setup, SectionOf("inspection"));
+        Assert.Equal(NavSection.Setup, SectionOf("itServer"));
         Assert.Equal(NavSection.Dev, SectionOf("upload"));
+    }
+
+    /// <summary>Роль ИТ заводится ради одного — развернуть программу на сервере и включить там
+    /// постоянный мобильный доступ. Учётка айтишника живёт на машине, к которой подходит не он
+    /// один, поэтому прошивки, модерация и выкладка на хостинг ей не положены: лишние права тут
+    /// опаснее неудобства.</summary>
+    [Fact]
+    public void TheItRole_SeesTheServerPagesAndNothingAboutFirmware()
+    {
+        var pages = RolesConfig.RoleAccess["itadmin"];
+        Assert.Contains("itServer", pages);
+        Assert.Contains("mobile", pages);
+        Assert.Contains("network", pages);
+        foreach (var forbidden in new[] { "upload", "instructions", "newversions", "hosting", "inspection", "it" })
+            Assert.DoesNotContain(forbidden, pages);
+        // Роль должна быть выбираемой в списке, иначе назначить её некому.
+        Assert.Contains(RolesConfig.Roles, r => r.RoleId == "itadmin");
     }
 
     /// <summary>Переезд — это ТОЛЬКО про место кнопки: кто какую страницу видит, по-прежнему решает

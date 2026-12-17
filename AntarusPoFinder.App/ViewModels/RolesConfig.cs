@@ -19,13 +19,15 @@ public static class RolesConfig
     private static readonly (string PageId, string Label, NavSection Section)[] AllNavItems =
     [
         ("search", "Поиск", NavSection.Main),
-        ("itServer", "ИТ", NavSection.Main),
         // ДЛЯ НАЛАДЧИКА
         ("inspection", "Осмотр", NavSection.Setup),
         ("params", "Параметры ПЧ/УПП", NavSection.Setup),
         ("newversions", "Модерация прошивок", NavSection.Setup),
         // Мобильный доступ — у наладчика, потому что с телефоном у шкафа стоит он.
         ("mobile", "Мобильный доступ", NavSection.Setup),
+        // «ИТ» в главном списке не держим (Илья 17.12.2026: «вкладку ИТ не под поиском»): наверху
+        // живёт то, ради чего программу открывают каждый день, а сервер разворачивают один раз.
+        ("itServer", "ИТ", NavSection.Setup),
         // ДЛЯ ПРОГРАММИСТА
         ("upload", "Загрузка ПО", NavSection.Dev),
         ("instructions", "Инструкции", NavSection.Dev),
@@ -74,12 +76,19 @@ public static class RolesConfig
         ["programmer"] = ["search", "upload", "instructions", "params", "settings", "network", "hosting", "tickets", "fwbugs"],
         ["administrator"] = ["search", "inspection", "newversions", "upload", "instructions", "params", "settings", "network", "hosting", "tickets", "fwbugs", "mobile", "itServer"],
         ["superadmin"] = ["search", "inspection", "newversions", "upload", "instructions", "params", "settings", "network", "hosting", "tickets", "fwbugs", "mobile", "it", "itServer"],
+        // РОЛЬ ИТ — тот, кто разворачивает программу на сервере и больше ничего здесь не делает.
+        // Ему нужны «ИТ» (сделать машину постоянным сервером мобильного доступа), «Мобильный
+        // доступ», сетевые пути и настройки. Прошивки, модерация и выкладка на хостинг — не его
+        // работа, и давать их «заодно с правами» нельзя: учётка айтишника живёт на сервере, куда
+        // заходит не только он. «Поиск» оставлен — им проверяют, что развёрнутое вообще работает.
+        ["itadmin"] = ["search", "itServer", "mobile", "settings", "network", "tickets"],
     };
 
     public static readonly (string RoleId, string Label)[] Roles =
     [
         ("naladchik", "Наладчик"),
         ("programmer", "Программист"),
+        ("itadmin", "ИТ"),
         ("administrator", "Администратор"),
         ("superadmin", "Супер-администратор"),
     ];
