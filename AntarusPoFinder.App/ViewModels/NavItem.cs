@@ -1,4 +1,4 @@
-using CommunityToolkit.Mvvm.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace AntarusPoFinder.App.ViewModels;
 
@@ -45,6 +45,10 @@ public partial class NavItem : ObservableObject
         "fwbugs" => "Icon.Bug",
         "settings" => "Icon.Settings",
         "onboarding" => "Icon.Book",
+        // Страницу «Инструкции» завели без значка, и она молча получала общий «файл» — такой же,
+        // как у всего, чему значок забыли. Проверка на это есть (SidebarMenu_IconMapCoversEveryRoute),
+        // но до сих пор падала.
+        "instructions" => "Icon.Bookmark",
         "stickers" => "Icon.Print",
         "passport" => "Icon.Passport",
         "collapse" => "Icon.ChevronLeft",

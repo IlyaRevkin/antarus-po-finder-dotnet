@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -51,6 +51,10 @@ public sealed record FirmwareCardFlags
 
     /// <summary>Показывать просмотр инструкции также рядом с отдельными действиями печати PDF.</summary>
     public bool PreferInteractiveInstructions { get; init; }
+
+    /// <summary>Рядом с PDF в папке инструкции лежит интерактивный HTML. Считается тем же обходом
+    /// диска, что и остальные признаки (см. SearchView.ScanVersionFolder).</summary>
+    public bool HasInstructionHtml { get; init; }
 
     /// <summary>В папке инструкции лежит заглушка «Инструкция в разработке» (см. InstructionStub).
     /// Документом она не считается НИГДЕ, кроме одного места — наклейки с QR: заглушка лежит ровно
@@ -953,6 +957,16 @@ public partial class FirmwareCard : UserControl
     /// когда для них реально есть файл; у легаси-инструкции без docx/pdf остаётся простое «Открыть».</summary>
     private void AddInstructionItems(FirmwareCardFlags flags)
     {
+        // Названия пунктов РАЗНЫЕ, и это важно. Пока оба назывались «Открыть инструкцию…», включённый
+        // переключатель выглядел как ничего не изменивший: человек жал привычный «…для печати (PDF)»
+        // и получал PDF — ровно то, от чего переключатель и должен был избавить. Поэтому интерактивная
+        // инструкция названа своим именем и стоит ПЕРВОЙ, а пункт с PDF честно говорит, что он про
+        // печать. Если html рядом нет, пункт называется по-прежнему и открывает то же, что и раньше:
+        // обещать интерактивный документ там, где его не положили, нельзя.
+        var interactive = flags.PreferInteractiveInstructions && flags.HasInstructionHtml;
+        if (interactive)
+            AddMenuItem("Открыть интерактивную инструкцию", () => InstructionsRequested?.Invoke(this, EventArgs.Empty),
+                "Открыть интерактивную инструкцию (HTML) из папки инструкции");
         AddMenuItem("Открыть папку с инструкцией", () => OpenInstructionFolderRequested?.Invoke(this, EventArgs.Empty),
             "Папка инструкции: исходный документ (docx) и PDF для печати");
         if (flags.HasInstructionDocx)
@@ -965,12 +979,13 @@ public partial class FirmwareCard : UserControl
             AddMenuItem("Печать инструкции", () => PrintInstructionRequested?.Invoke(this, EventArgs.Empty),
                 "Отправить PDF инструкции на принтер по умолчанию");
         }
-        // Просмотр HTML доступен и рядом с PDF для печати. При выключенной настройке — прежнее меню:
-        // простое открытие лишь для легаси-файла, который нельзя печатать/править.
-        if (flags.PreferInteractiveInstructions || (!flags.HasInstructionDocx && !flags.HasInstructionPrintable))
+        // Просмотр без интерактивной инструкции: прежнее меню для легаси-файла, который нельзя
+        // печатать/править, и честная подсказка, когда переключатель включён, а html рядом нет.
+        if (!interactive && (flags.PreferInteractiveInstructions
+            || (!flags.HasInstructionDocx && !flags.HasInstructionPrintable)))
             AddMenuItem("Открыть инструкцию", () => InstructionsRequested?.Invoke(this, EventArgs.Empty),
                 flags.PreferInteractiveInstructions
-                    ? "Открыть интерактивную инструкцию, если она есть; иначе — обычный документ"
+                    ? "Интерактивной инструкции (HTML) рядом с PDF нет — откроется обычный документ"
                     : "Открывается самый свежий файл инструкции");
         // «QR и этикетка» здесь больше нет: это кнопка основного ряда (см. Configure).
     }

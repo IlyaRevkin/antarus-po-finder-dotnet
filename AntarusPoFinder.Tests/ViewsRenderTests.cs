@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -220,6 +220,9 @@ public partial class ViewsRenderTests
         new object[] { "network" },
         new object[] { "hosting" },
         new object[] { "tickets" },
+        // Очередь инструкций — пункт секции «ДЛЯ ПРОГРАММИСТА». Страницу завели, а в этот список
+        // не внесли, и «просто открывается» у неё никто не проверял.
+        new object[] { "instructions" },
         // Отдельная страница багов прошивок — пункт секции «ДЛЯ ПРОГРАММИСТА» (бета 2.0). Она
         // рисуется тем же TicketsView, но в другом режиме: пилюли сверху скрыты, вкладка
         // зафиксирована. Режим меняет видимость контролов, поэтому и проверяется отдельно.
@@ -255,6 +258,7 @@ public partial class ViewsRenderTests
                 "network" => new NetworkSyncView(services, host),
                 "hosting" => new HostingView(services, host),
                 "tickets" => new TicketsView(services, host),
+                "instructions" => new InstructionQueueView(services, host),
                 "fwbugs" => new TicketsView(services, host, fwBugsOnly: true),
                 "cleanup" => new DiskCleanupView(services, host),
                 "mobile" => new MobileAccessView(services, host),

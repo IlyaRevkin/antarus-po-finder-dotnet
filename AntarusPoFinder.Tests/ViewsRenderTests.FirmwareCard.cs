@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -468,5 +468,50 @@ public partial class ViewsRenderTests
         var pixels = new byte[bitmap.PixelWidth * bitmap.PixelHeight * 4];
         bitmap.CopyPixels(pixels, bitmap.PixelWidth * 4, 0);
         return pixels;
+    }
+
+    private static List<string> MoreMenuTexts(FirmwareCard card) =>
+        card.MorePanel.Children.OfType<Button>().Select(b => b.Content?.ToString() ?? "").ToList();
+
+    /// <summary>Жалоба Ильи 17.12.2026: «галочку поставил, всё равно открывается pdf». Переключатель
+    /// работал, но в меню оба пункта назывались «Открыть инструкцию…», и привычный пункт с PDF
+    /// оставался первым. Теперь интерактивная инструкция называется своим именем и стоит первой —
+    /// но только там, где html рядом с PDF действительно лежит.</summary>
+    [Theory]
+    [InlineData(true, true, "Открыть интерактивную инструкцию")]
+    [InlineData(true, false, "Открыть инструкцию")]
+    [InlineData(false, true, null)]
+    public void FirmwareCard_InteractiveInstructionItemAppearsOnlyWhenHtmlIsThere(
+        bool preferInteractive, bool hasHtml, string? expected)
+    {
+        Ui.Run(() =>
+        {
+            using var file = new TempDb();
+            using var db = new Database(file.Path);
+            var card = ThemedFirmwareCard(new ConfigService(db), "Light");
+            card.Configure(FirmwareRenderResult("SMH5"), new FirmwareCardFlags
+            {
+                HasInstructions = true,
+                HasInstructionDocx = true,
+                HasInstructionPrintable = true,
+                PreferInteractiveInstructions = preferInteractive,
+                HasInstructionHtml = hasHtml,
+            });
+            RenderFirmwareCard(card, 520);
+            var items = MoreMenuTexts(card);
+            // Печать PDF доступна всегда и никуда не делась.
+            Assert.Contains("Открыть инструкцию для печати (PDF)", items);
+            Assert.Contains("Печать инструкции", items);
+            if (expected is null)
+            {
+                Assert.DoesNotContain("Открыть интерактивную инструкцию", items);
+                Assert.DoesNotContain("Открыть инструкцию", items);
+                return;
+            }
+            Assert.Contains(expected, items);
+            if (expected == "Открыть интерактивную инструкцию")
+                Assert.True(items.IndexOf(expected) < items.IndexOf("Открыть инструкцию для печати (PDF)"),
+                    "интерактивная инструкция обязана стоять выше пункта с PDF");
+        });
     }
 }

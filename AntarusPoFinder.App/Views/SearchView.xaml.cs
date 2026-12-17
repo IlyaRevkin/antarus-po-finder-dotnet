@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -1236,7 +1236,7 @@ public partial class SearchView : UserControl
 
     private readonly record struct DiskScan(bool HasLfs, bool HasPsl, bool HasPlcFile, bool HasHmi,
         bool HasIoMap, bool HasInstructions, bool HasInstructionDocx, bool HasInstructionPrintable,
-        bool HasInstructionStub, bool HasModbus,
+        bool HasInstructionStub, bool HasInstructionHtml, bool HasModbus,
         string? PlcOpenExtension, string? HmiOpenExtension, bool NetworkAlive, bool DiskMissing,
         IReadOnlyList<string> BuiltExecutions,
         // «Кто и когда вручную заменил файл прошивки» — читается из CHANGELOG.md папки версии тем
@@ -1286,6 +1286,11 @@ public partial class SearchView : UserControl
         // (см. FirmwareCardFlags.HasInstructionStub). Ищем, лишь когда документа нет: иначе это
         // лишний обход папки на сетевом диске у каждой карточки.
         var hasInstrStub = !hasInstructions && InstructionStub.ExistingIn(instructionFolder) is not null;
+        // Интерактивная инструкция рядом с PDF — именно ОНА включает отдельный пункт меню. Без этого
+        // признака карточка не отличала бы «переключатель включён, html есть» от «переключатель
+        // включён, html нет», и во втором случае пункт «Открыть инструкцию» молча открывал бы PDF —
+        // ровно та жалоба, с которой переключатель и вернулся: «галочку поставил, всё равно pdf».
+        var hasInstrHtml = instr.Html is not null;
         var hasModbus = ResolveDocFile(result, net, result.ModbusMapPath, "Карта Modbus") is not null;
         // Наличие и расширения уже посчитаны Core теми же резолверами, которыми открываются файлы.
 
@@ -1323,7 +1328,7 @@ public partial class SearchView : UserControl
         var replacement = FirmwareFileReplace.LastReplacementNote(replacements);
 
         return new DiskScan(files.HasLfs, files.HasPsl, files.HasPlcFile, files.HasHmi, hasIoMap, hasInstructions, hasInstrDocx, hasInstrPrintable,
-            hasInstrStub, hasModbus, files.PlcOpenExtension, files.HmiOpenExtension, networkAlive, diskMissing, builtExecutions,
+            hasInstrStub, hasInstrHtml, hasModbus, files.PlcOpenExtension, files.HmiOpenExtension, networkAlive, diskMissing, builtExecutions,
             replacement, net);
     }
 
@@ -1461,6 +1466,7 @@ public partial class SearchView : UserControl
                 HasInstructionDocx = scan.HasInstructionDocx,
                 HasInstructionPrintable = scan.HasInstructionPrintable,
                 HasInstructionStub = scan.HasInstructionStub,
+                HasInstructionHtml = scan.HasInstructionHtml,
                 HasModbus = scan.HasModbus,
                 // HasStoredQr не трогаем: он из базы, обход диска про него ничего не знает, и
                 // `baseFlags with { … }` сохраняет его сам — строка оставлена комментарием, чтобы
