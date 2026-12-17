@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Linq;
 
 namespace AntarusPoFinder.Core.Services;
@@ -39,6 +39,9 @@ public static class InstructionDocResolver
     public static InstructionDoc Resolve(string? storedPath, string? sharedFolder,
         string? excludeSubfolder = InstructionStorage.PreviousFolderName)
     {
+        // Переименованную папку версии (откат дописал «_ОТКАТАНО» и т.п.) чиним и здесь, а не только
+        // внутри DocFileResolver: по storedPath ниже выбирается ещё и папка документа.
+        storedPath = VersionPathRetarget.Fix(storedPath);
         var newest = DocFileResolver.Resolve(storedPath, sharedFolder, excludeSubfolder);
         var folder = FolderOf(newest, storedPath, sharedFolder);
         if (folder is null || !Directory.Exists(folder))

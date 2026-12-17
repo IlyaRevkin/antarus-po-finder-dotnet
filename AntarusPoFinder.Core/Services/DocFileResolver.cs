@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Linq;
 
 namespace AntarusPoFinder.Core.Services;
@@ -38,6 +38,10 @@ public static class DocFileResolver
     private static string? StoredCandidate(string? storedPath)
     {
         if (string.IsNullOrEmpty(storedPath)) return null;
+        // Папку версии могли переименовать прямо на диске (чаще всего — откатом, он дописывает
+        // «_ОТКАТАНО»). Записанный путь при этом устаревает, а файл лежит на месте под другим
+        // адресом — см. VersionPathRetarget.
+        storedPath = VersionPathRetarget.Fix(storedPath) ?? storedPath;
         if (File.Exists(storedPath)) return IsNotADocument(storedPath) ? null : storedPath;
         return Directory.Exists(storedPath) ? LatestFileIn(storedPath) : null;
     }

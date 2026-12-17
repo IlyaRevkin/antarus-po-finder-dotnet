@@ -1,4 +1,4 @@
-using System.Linq;
+﻿using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace AntarusPoFinder.Core.Services;
@@ -50,7 +50,10 @@ public static class FirmwareDiskPresence
     /// Отличие от <see cref="VersionPresentOnDisk"/>: там точная папка засчитывается только с файлами
     /// (вопрос «прятать ли карточку»), здесь достаточно СУЩЕСТВОВАНИЯ точной папки — открытие само
     /// разберётся с её содержимым, а пустую папку показать полезнее, чем сказать «не найдено».</summary>
-    public static string? ResolveVersionDir(string? firmwareDir, string versionRaw)
+    /// <param name="requireExactVersion">Для действий над прошивкой совпадения только номера ИЛИ
+    /// даты недостаточно: так можно залить перезалив другой сборки. Разрешена лишь однозначно
+    /// найденная папка с тем же полным номером и той же меткой сборки.</param>
+    public static string? ResolveVersionDir(string? firmwareDir, string versionRaw, bool requireExactVersion = false)
     {
         if (string.IsNullOrEmpty(firmwareDir)) return null;
         // ⚠️ Здесь достаточно СУЩЕСТВОВАНИЯ точной папки, файлы внутри не обязательны — этим метод и
@@ -60,7 +63,7 @@ public static class FirmwareDiskPresence
         // соврать «не найдено». Через общее состояние это не проводится: там пустая папка —
         // законное «отсутствует».
         if (Directory.Exists(firmwareDir)) return firmwareDir;
-        var sibling = FindSiblingBuildDir(firmwareDir, versionRaw);
+        var sibling = FindSiblingBuildDir(firmwareDir, versionRaw, requireExactVersion);
         return sibling.State == FolderContent.Files ? sibling.Directory : null;
     }
 
@@ -70,7 +73,8 @@ public static class FirmwareDiskPresence
     /// сборки. Совпадение по номеру ловит перезалив с другой датой (тот же eq.sub.hw.sw), по метке —
     /// правку hw/sw прямо на диске (номер в имени переписали, а дату-время — нет). Настоящее удаление
     /// не даёт ни того, ни другого: соседи — ДРУГИЕ сборки, с другим номером И другой датой.</summary>
-    private static (FolderContent State, string? Directory) FindSiblingBuildDir(string firmwareDir, string versionRaw)
+    private static (FolderContent State, string? Directory) FindSiblingBuildDir(string firmwareDir, string versionRaw,
+        bool requireExactVersion = false)
     {
         var parent = Path.GetDirectoryName(firmwareDir);
         if (string.IsNullOrEmpty(parent) || !Directory.Exists(parent)) return (FolderContent.Empty, null);
@@ -92,15 +96,29 @@ public static class FirmwareDiskPresence
                     var name = Path.GetFileName(dir);
                     var sameNumber = core is not null && core == VersionCore(name);
                     var sameBuild = stamp is not null && name.Contains(stamp, StringComparison.OrdinalIgnoreCase);
+                    if (requireExactVersion)
+                    {
+                        // Метка сборки есть у обоих — обязана совпасть: это и отличает перезалив от
+                        // той же сборки. Метка только с одной стороны (её дописывают к имени уже
+                        // существующей папки или срезают при перекладке) сравнивать не с чем, и
+                        // полного совпадения номера достаточно. Вслепую это не выбирает: ниже
+                        // требуется единственный кандидат.
+                        var folderStamp = VersionStamp(name);
+                        sameBuild = sameNumber && (stamp is null || folderStamp is null || stamp == folderStamp);
+                    }
                     return (dir, sameNumber, sameBuild);
                 })
-                .Where(x => x.sameNumber || x.sameBuild)
+                .Where(x => requireExactVersion ? x.sameBuild : x.sameNumber || x.sameBuild)
                 // Совпадение по МЕТКЕ сборки вперёд совпадения по номеру: метка уникальна для
                 // конкретной сборки, номер же повторяется у перезаливов. Дальше — по алфавиту, чтобы
                 // выбор не зависел от порядка, в котором файловая система отдала каталоги.
                 .OrderBy(x => x.sameBuild ? 0 : 1)
                 .ThenBy(x => x.dir, StringComparer.OrdinalIgnoreCase)
                 .ToList();
+
+            // Два кандидата одной версии — это уже неоднозначность. Для просмотра списка это
+            // допустимо, для действий над прошивкой выбор по алфавиту недопустим.
+            if (requireExactVersion && matches.Count != 1) return (FolderContent.Empty, null);
 
             var inaccessible = false;
             foreach (var m in matches)
@@ -164,6 +182,13 @@ public static class FirmwareDiskPresence
     {
         var parts = name.Split('.');
         if (parts.Length < 4) return null;
-        return string.Join('.', parts[0], parts[1], parts[2], parts[3]);
+        // Пометку, дописанную к самому номеру, в номер не включаем: откат даёт
+        // «3.0.0004.0001_ОТКАТАНО», и без этой обрезки такая папка не опознавалась как ТА ЖЕ версия —
+        // то есть ровно в момент отката переименованная папка переставала находиться. Когда метка
+        // сборки идёт отдельным куском после точки («3.0.0004.0002.20260819_1422_ОТКАТАНО»), первые
+        // четыре куска и так чистые, и обрезка ничего не меняет. Подчёркивания внутри самого номера
+        // не бывает: счётчик — это цифры или буква с четырьмя цифрами (см. FwVersionNumber).
+        var counter = parts[3].Split('_')[0];
+        return counter.Length == 0 ? null : string.Join('.', parts[0], parts[1], parts[2], counter);
     }
 }

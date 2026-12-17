@@ -1,4 +1,4 @@
-using System.Linq;
+﻿using System.Linq;
 using AntarusPoFinder.Core.Domain;
 using AntarusPoFinder.Core.Services;
 using Xunit;
@@ -572,8 +572,9 @@ public class ParamTextParserTests
     [Fact]
     public void WindowsLineEndings_ReadTheSameAsUnix()
     {
-        var windows = ParamTextParser.Parse(LiveSample.Replace("\n", "\r\n"));
-        var unix = ParamTextParser.Parse(LiveSample);
+        var unixSample = LiveSample.Replace("\r\n", "\n");
+        var windows = ParamTextParser.Parse(unixSample.Replace("\n", "\r\n"));
+        var unix = ParamTextParser.Parse(unixSample);
 
         Assert.Equal(unix.Rows.Count, windows.Rows.Count);
         Assert.Equal(unix.Title, windows.Title);
