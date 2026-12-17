@@ -120,46 +120,30 @@ public sealed class S3Client
     /// <summary>Выложить инструкцию, не трогая уже лежащий на хостинге объект: условие
     /// If-None-Match отдаёт решение серверу, чтобы одновременная выкладка с двух машин не
     /// затирала чужой документ.</summary>
-    public async Task<Result> PutConfirmedInstructionIfAbsentAsync(S3Settings s, string key, byte[] pdf, CancellationToken ct = default)
+    public Task<Result> PutConfirmedInstructionIfAbsentAsync(S3Settings s, string key, byte[] pdf, CancellationToken ct = default)
     {
-        if (InstructionRefusal(s, pdf) is { } refusal) return refusal;
-        if (!s.CanPublish) return Result.Fail("Хранилище на хостинге не настроено");
-        if (!SandboxWriteAllowed(s, key, IsSandbox())) return Result.Fail("Тестовый режим: запись вне префикса new запрещена");
-
-        try
-        {
-            using var request = BuildRequest(s, HttpMethod.Put, key, pdf, "application/pdf", DateTimeOffset.UtcNow);
-            request.Headers.TryAddWithoutValidation("If-None-Match", "*");
-            using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-            if (response.StatusCode == System.Net.HttpStatusCode.PreconditionFailed || response.StatusCode == System.Net.HttpStatusCode.Conflict)
-                return Result.Fail("Документ уже есть на хостинге; он не изменён.");
-            if (!response.IsSuccessStatusCode)
-                return Failed(key, pdf.Length, await DescribeFailureAsync(response, ct).ConfigureAwait(false));
-            return Result.Success(PublicUrl(s, key));
-        }
-        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
-        {
-            return Failed(key, pdf.Length, "хранилище не ответило вовремя");
-        }
-        catch (Exception ex)
-        {
-            return Failed(key, pdf.Length, Explain(ex));
-        }
+        if (InstructionRefusal(s, pdf) is { } refusal) return Task.FromResult(refusal);
+        return SendApprovedAsync(s, key, pdf, "application/pdf", ct, InstructionPublisher.WriteMode.CreateOnly);
     }
 
     /// <summary>Выкладка инструкции с заменой прежней редакции: «Перезалить всё» и обычная выкладка
     /// документа, который правили на диске.</summary>
-    /// Проверку «это обычный PDF без вложений» делает InstructionPublisher по самому файлу
-    /// (InstructionPdfPolicy.IsAllowedFile) — до того, как в документ вшивается страница сервиса;
-    /// дублировать её здесь нельзя: сюда приходит уже сшитая временная копия.
-    internal Task<Result> PutInstructionAsync(S3Settings s, string key, byte[] content, CancellationToken ct = default) =>
-        s.HardSizeLimit && content.LongLength > s.MaxFileBytes
-            ? Task.FromResult(Result.Fail($"Файл больше разрешённого предела ({s.MaxFileBytes} байт); выкладка не выполнена."))
-            : SendApprovedAsync(s, key, content, "application/pdf", ct);
+    internal Task<Result> PutInstructionAsync(S3Settings s, string key, byte[] content, InstructionPublisher.WriteMode mode)
+    {
+        // При массовой выкладке проверяем именно прочитанные байты: между открытием
+        // файла для проверки и отправкой цель ссылки на диске могла измениться.
+        if (mode != InstructionPublisher.WriteMode.Replace)
+        {
+            if (InstructionRefusal(s, content) is { } refusal) return Task.FromResult(refusal);
+        }
+        else if (s.HardSizeLimit && content.LongLength > s.MaxFileBytes)
+            return Task.FromResult(Result.Fail($"Файл больше разрешённого предела ({s.MaxFileBytes} байт); выкладка не выполнена."));
+        return SendApprovedAsync(s, key, content, "application/pdf", mode: mode);
+    }
 
     // Отдельная внутренняя ветка: публичные API произвольных данных остаются закрыты,
     // PDF-методы по-прежнему принимают только PDF. Зону проверяет InstructionPublisher.
-    internal Task<Result> PutHtmlInstructionAsync(S3Settings s, string key, byte[] content, CancellationToken ct = default)
+    internal Task<Result> PutHtmlInstructionAsync(S3Settings s, string key, byte[] content, InstructionPublisher.WriteMode mode)
     {
         if (!InstructionHtmlPolicy.IsHtml(key))
             return Task.FromResult(Result.Fail("Ожидается расширение .html/.htm инструкции."));
@@ -167,7 +151,7 @@ public sealed class S3Client
             return Task.FromResult(Result.Fail($"HTML не прошёл проверку самодостаточности — {reason}."));
         if (s.HardSizeLimit && content.LongLength > s.MaxFileBytes)
             return Task.FromResult(Result.Fail($"Файл больше разрешённого предела ({s.MaxFileBytes} байт); выкладка не выполнена."));
-        return SendApprovedAsync(s, key, content, InstructionHtmlPolicy.ContentType, ct);
+        return SendApprovedAsync(s, key, content, InstructionHtmlPolicy.ContentType, mode: mode);
     }
 
     internal Task<Result> PutEncryptedBackupAsync(S3Settings s, string key, byte[] plain, string password, CancellationToken ct = default)
@@ -177,15 +161,23 @@ public sealed class S3Client
         return SendApprovedAsync(s, key, encrypted, "application/octet-stream", ct);
     }
 
-    private async Task<Result> SendApprovedAsync(S3Settings s, string key, byte[] content, string contentType, CancellationToken ct = default)
+    private async Task<Result> SendApprovedAsync(S3Settings s, string key, byte[] content, string contentType,
+        CancellationToken ct = default, InstructionPublisher.WriteMode mode = InstructionPublisher.WriteMode.Replace)
     {
         if (!s.CanPublish) return Result.Fail("Хранилище на хостинге не настроено");
         if (!SandboxWriteAllowed(s, key, IsSandbox())) return Result.Fail("Тестовый режим: запись вне префикса new запрещена");
 
         try
         {
-            var request = BuildRequest(s, HttpMethod.Put, key, content, contentType, DateTimeOffset.UtcNow);
+            // Предпросмотр проходит все проверки, включая обработку HTML, но не делает PUT.
+            if (mode == InstructionPublisher.WriteMode.Preview) return Result.Success(PublicUrl(s, key));
+            using var request = BuildRequest(s, HttpMethod.Put, key, content, contentType, DateTimeOffset.UtcNow);
+            if (mode == InstructionPublisher.WriteMode.CreateOnly)
+                request.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
             using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+            if (mode == InstructionPublisher.WriteMode.CreateOnly &&
+                response.StatusCode is HttpStatusCode.PreconditionFailed or HttpStatusCode.Conflict)
+                return Result.Fail("Документ уже есть на хостинге; он не изменён.");
             if (!response.IsSuccessStatusCode)
                 return Failed(key, content.Length, await DescribeFailureAsync(response, ct).ConfigureAwait(false));
             return Result.Success(PublicUrl(s, key));

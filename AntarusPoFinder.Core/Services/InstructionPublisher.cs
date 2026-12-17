@@ -48,6 +48,9 @@ public interface IInstructionUnpublisher
 /// уже создана, и отменять всё это из-за недоступного хостинга нельзя.</summary>
 public sealed class InstructionPublisher : IInstructionPublisher, IInstructionUnpublisher
 {
+    public enum WriteMode { Replace, CreateOnly, Preview }
+    public WriteMode Mode { get; init; } = WriteMode.Replace;
+
     private readonly S3Settings _settings;
     private readonly S3Client _client;
     private readonly IDocumentToPdf? _pdf;
@@ -169,7 +172,7 @@ public sealed class InstructionPublisher : IInstructionPublisher, IInstructionUn
                 if (new FileInfo(actualPath).Length <= _settings.MaxFileBytes
                     && !SizeAllowed(bytes.LongLength, actualPath, warnings)) return null;
                 var key = _settings.KeyFor(LabelLinkBuilder.RelativeTo(root, logicalPath)!);
-                var result = _client.PutHtmlInstructionAsync(_settings, key, bytes, CancellationToken.None).GetAwaiter().GetResult();
+                var result = _client.PutHtmlInstructionAsync(_settings, key, bytes, Mode).GetAwaiter().GetResult();
                 if (result.Ok) return result.Url;
                 warnings.Add($"Инструкция HTML: на хостинг не выложена — {result.Error}");
                 return null;
@@ -246,7 +249,10 @@ public sealed class InstructionPublisher : IInstructionPublisher, IInstructionUn
     private string? Put(string filePath, string key, List<string> warnings)
     {
         if (!SizeAllowed(filePath, warnings)) return null;
-        if (!InstructionPdfPolicy.IsAllowedFile(filePath))
+        // Консоль проверяет снимок байтов в S3Client. В обычной выкладке сохраняем
+        // потоковую проверку файла до загрузки его целиком в память.
+        if (!string.Equals(Path.GetExtension(filePath), ".pdf", StringComparison.OrdinalIgnoreCase)
+            || Mode == WriteMode.Replace && !InstructionPdfPolicy.IsAllowedFile(filePath))
         {
             warnings.Add($"«{Path.GetFileName(filePath)}»: в S3 допускается только проверенный PDF без встроенных файлов; документ не отправлен.");
             return null;
@@ -254,7 +260,7 @@ public sealed class InstructionPublisher : IInstructionPublisher, IInstructionUn
         // Через путь инструкций, а не общий PutFileAsync: общая отправка произвольных данных в S3
         // закрыта (тикеты, пароли удалённого доступа, снимки диска), а инструкция — публичный
         // документ, ради которого хранилище и заведено.
-        var result = _client.PutInstructionAsync(_settings, key, File.ReadAllBytes(filePath), CancellationToken.None)
+        var result = _client.PutInstructionAsync(_settings, key, File.ReadAllBytes(filePath), Mode)
             .GetAwaiter().GetResult();
 
         if (result.Ok) return result.Url;

@@ -68,6 +68,8 @@
                         <TextBlock Text="ХРАНИЛИЩЕ НА ХОСТИНГЕ" Style="{StaticResource MutedText}" FontWeight="SemiBold" Margin="0,0,0,8"/>
                         <TextBlock x:Name="StorageStateText" TextWrapping="Wrap" Margin="0,0,0,4"
                                    Foreground="{DynamicResource TextBrush}"/>
+                        <TextBlock x:Name="StorageDestinationText" TextWrapping="Wrap" Margin="0,0,0,4"
+                                   Foreground="{DynamicResource TextBrush}"/>
                         <TextBlock x:Name="StorageAddressText" Style="{StaticResource MutedText}" TextWrapping="Wrap"
                                    Margin="0,0,0,10"/>
 
@@ -234,7 +236,7 @@
                             <TextBlock Text="Папка внутри бакета (необязательно):" Margin="0,0,0,4"/>
                             <TextBox x:Name="S3PrefixInput" Height="34" Margin="0,0,0,10"
                                      LostFocus="S3Field_LostFocus" KeyDown="S3Field_KeyDown"
-                                     ToolTip="Пусто — раскладка в бакете повторяет раскладку диска один в один."/>
+                                     ToolTip="Общая папка для всех машин. Для тестового корня new программа сама добавит new/."/>
 
                             <!-- Ключи доступа — файлом, а не полями ввода (просьба Ивана Герасимова от
                                  06.08.2026). Ключи приходят от хостинга готовым файлом, и любой ручной ввод

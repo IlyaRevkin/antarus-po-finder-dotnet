@@ -65,6 +65,18 @@ public sealed record S3Settings(
     /// выкладку можно было приостановить, не стирая реквизиты.</summary>
     public bool CanPublish => Enabled && HasAddress && HasCredentials;
 
+    // У разных машин разные буквы диска и UNC-пути. Тестовое дерево узнаём по имени
+    // самого корня: после переименования new обычный запуск снова пишет по рабочим
+    // ключам с напечатанных наклеек. Явный тестовый профиль всегда остаётся изолирован.
+    public static bool IsTestRoot(string root) =>
+        string.Equals(Path.GetFileName(root.TrimEnd('/', '\\')), "new", StringComparison.OrdinalIgnoreCase);
+
+    // Только копия для инструкций: s3_prefix синхронизируется и должен остаться общим.
+    public S3Settings ForInstructionRoot(string root, bool testProfile = false) =>
+        testProfile || IsTestRoot(root)
+            ? this with { Prefix = string.IsNullOrWhiteSpace(Prefix) ? "new" : Prefix.TrimEnd('/', '\\') + "/new" }
+            : this;
+
     /// <summary>Печать записи БЕЗ секретного ключа. Запись C# по умолчанию печатает все свои
     /// свойства, а <see cref="SecretKey"/> здесь лежит уже расшифрованным (см. ConfigService.S3()) —
     /// то есть одного случайного «{settings}» в тексте предупреждения, в журнале страницы

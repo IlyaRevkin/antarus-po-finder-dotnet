@@ -510,8 +510,7 @@ public partial class InstructionLabelWindow : Window
     /// <summary>Настройки, от которых зависит ссылка, одной записью — чтобы окно и фоновый проход
     /// собирали её из ОДНИХ И ТЕХ ЖЕ значений (см. FirmwareQrSweep.Options).</summary>
     internal static FirmwareQrSweep.Options QrOptions(AppServices services) => new(
-        string.Equals(Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX"), "1", StringComparison.Ordinal)
-            ? services.InstructionBaseUrl() : services.Cfg.InstructionBaseUrl(),
+        services.InstructionBaseUrl(forLedger: true),
         string.Equals(Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_TEST_SANDBOX"), "1", StringComparison.Ordinal)
             ? services.InstructionRoot() : services.Cfg.RootPath(),
         services.Cfg.Translit(),

@@ -158,6 +158,8 @@ public partial class HostingView : UserControl
         // Пустой веб-адрес — не редкость, и строка «адрес для ссылок » с пустотой на конце читается
         // как поломка вёрстки, а не как «не задан».
         var webUrl = string.IsNullOrWhiteSpace(s.WebUrl) ? "не задан (вкладка «Реквизиты»)" : s.WebUrl;
+        var prefix = s.KeyFor("");
+        StorageDestinationText.Text = $"Куда выкладывается: {(prefix.Length == 0 ? "корень бакета" : prefix)}";
         StorageAddressText.Text =
             $"{s.Endpoint} · бакет {s.Bucket} · регион {s.Region} · адрес для ссылок: {webUrl}\n" +
             $"Предел размера файла {limit} МБ, файлы сверх предела {mode}. " +
@@ -1178,7 +1180,8 @@ public partial class HostingView : UserControl
             return;
         }
 
-        if (_services.IsInstructionTestProfile() && keys.Any(key => !key.StartsWith(RootPrefix(), StringComparison.Ordinal)))
+        if ((_services.IsInstructionTestProfile() || S3Settings.IsTestRoot(_services.InstructionRoot()))
+            && keys.Any(key => !key.StartsWith(RootPrefix(), StringComparison.Ordinal)))
         {
             FilesSummaryText.Text = "Тестовый режим: удаление за пределами new запрещено.";
             return;
