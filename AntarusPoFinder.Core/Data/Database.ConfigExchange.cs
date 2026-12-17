@@ -27,6 +27,9 @@ public record AuthoritativeSyncDiff(List<AuthoritativeDiffCategory> Categories)
 
 public partial class Database
 {
+    // Сервер ведёт только копию каталога. Удалять файлы на общем диске вправе сам Finder.
+    public bool MirrorFirmwareFileDeletes { get; init; } = true;
+
     /// <summary>Задел (Задача 7) — «сохранить у себя, не выгружать»: помечает строку fw_versions
     /// так, что ExportHierarchyData её больше не включает в общий конфиг (см. WHERE fv.is_local_only
     /// в запросе ниже). Нет своего UI-переключателя ещё (минимум по задаче — только схема и фильтр
@@ -2806,6 +2809,12 @@ public partial class Database
     /// разъезжаться по машинам.</summary>
     private void MirrorFwTombstone(int id, string localDiskPath, string localHmi, string versionRaw)
     {
+        if (!MirrorFirmwareFileDeletes)
+        {
+            TombstoneFwVersion(id);
+            return;
+        }
+
         var filesShared = IsDiskPathSharedByOtherVersions(localDiskPath, id);
 
         try { if (!filesShared && !string.IsNullOrEmpty(localDiskPath) && Directory.Exists(localDiskPath)) Infrastructure.FileSystemHelpers.RmtreeSafe(localDiskPath); }
@@ -3016,14 +3025,17 @@ public partial class Database
         var newNorm = Path.TrimEndingDirectorySeparator(newPrefix);
         if (string.IsNullOrEmpty(oldNorm) || oldNorm == newNorm) return 0;
 
+        // У корня диска (Z:\) TrimEndingDirectorySeparator оставляет разделитель.
+        // Двойной слеш при проверке префикса терял все карты ВВ с подключённых дисков.
+        var prefix = Path.EndsInDirectorySeparator(oldNorm) ? oldNorm : oldNorm + Path.DirectorySeparatorChar;
         (string Value, bool Changed) Remap(string val)
         {
             if (string.IsNullOrEmpty(val)) return (val, false);
             var norm = Path.GetFullPath(val);
             if (string.Equals(norm, oldNorm, StringComparison.OrdinalIgnoreCase))
                 return (newNorm, true);
-            if (norm.StartsWith(oldNorm + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                return (newNorm + norm[oldNorm.Length..], true);
+            if (norm.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return (Path.Join(newNorm, norm[prefix.Length..]), true);
             return (val, false);
         }
 

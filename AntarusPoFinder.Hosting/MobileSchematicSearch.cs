@@ -121,8 +121,8 @@ public sealed class MobileSchematicSearch : IDisposable
         try
         {
             if (!string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)), file.Root, StringComparison.OrdinalIgnoreCase)) return null;
-            if (!SchematicWebServer.IsSafePath(file.Root, file.Path, checkDefaultExtension: false)) return null;
-            var stream = SchematicWebServer.OpenVerifiedFile(file.Root, file.Path);
+            if (!SchematicFiles.IsSafePath(file.Root, file.Path, checkDefaultExtension: false)) return null;
+            var stream = SchematicFiles.OpenVerifiedFile(file.Root, file.Path);
             return stream is null ? null : (stream, Path.GetFileName(file.Path));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return null; }

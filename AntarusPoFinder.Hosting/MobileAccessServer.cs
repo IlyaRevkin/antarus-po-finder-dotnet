@@ -94,7 +94,8 @@ public sealed class MobileAccessServer : IDisposable
         Func<string, (MobileSite.Page Page, bool Created)>? submitBug = null,
         MobileAccessAuthentication? authentication = null,
         Func<string, string, (MobileSite.Page Page, bool Created)>? submitAuthenticatedBug = null,
-        Func<string, (FileStream Stream, string FileName)?>? schematicFile = null)
+        Func<string, (FileStream Stream, string FileName)?>? schematicFile = null,
+        IPAddress? listenAddress = null, string? displayAddress = null)
     {
         _render = render;
         _ioMap = ioMap;
@@ -103,12 +104,12 @@ public sealed class MobileAccessServer : IDisposable
         _schematicFile = schematicFile;
         _authentication = authentication;
         Token = token;
-        _listener = new TcpListener(authentication is null ? IPAddress.Any : IPAddress.Parse(authentication.Address), port);
+        _listener = new TcpListener(authentication is null ? listenAddress ?? IPAddress.Any : IPAddress.Parse(authentication.Address), port);
         _listener.Start();
         // Реальный порт из сокета, а не параметр: при port=0 (тесты) его выбирает ОС, и узнать его
         // можно только после Start().
         Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
-        Url = $"{(authentication is null ? "http" : "https")}://{authentication?.Address ?? LocalIp()}:{Port}/{Token}/";
+        Url = $"{(authentication is null ? "http" : "https")}://{authentication?.Address ?? displayAddress ?? LocalIp()}:{Port}/{Token}/";
 
         _running = true;
         new Thread(ServeLoop) { IsBackground = true }.Start();
@@ -413,7 +414,7 @@ public sealed class MobileAccessServer : IDisposable
         if (result is null) { Write(stream, 404, "text/plain; charset=utf-8", "Файл схемы недоступен."); return; }
         using var file = result.Value.Stream;
         if (file.Length > 128L * 1024 * 1024) { Write(stream, 413, "text/plain; charset=utf-8", "Файл слишком большой."); return; }
-        var (type, disposition) = SchematicWebServer.FileHeaders(result.Value.FileName);
+        var (type, disposition) = SchematicFiles.FileHeaders(result.Value.FileName);
         var header = Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: {type}\r\nContent-Disposition: {disposition}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; sandbox\r\nContent-Length: {file.Length}\r\nConnection: close\r\n\r\n");
         stream.Write(header);
         if (!head) file.CopyTo(stream);

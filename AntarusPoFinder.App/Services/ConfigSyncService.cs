@@ -456,7 +456,7 @@ public static class ConfigSyncService
             if (bytes is null) return new SharedConfigRead(null, null, readSucceeded);
             readSucceeded = true;
 
-            var (rootNode, hierarchyData) = ParseBytes(bytes);
+            var (rootNode, hierarchyData) = ConfigSnapshot.ParseBytes(bytes);
             var path = ConfigPathFor(root);
             return new SharedConfigRead(new SharedConfigSnapshot(path, rootNode, hierarchyData, marker?.Revision ?? 0, marker?.Changes), null, readSucceeded);
         }
@@ -581,7 +581,7 @@ public static class ConfigSyncService
                 var bytes = transport.ReadConfigAsync().GetAwaiter().GetResult();
                 if (bytes is null) return (new HierarchyExportData(), (string?)null);
 
-                var (_, hierarchy) = ParseBytes(bytes);
+                var (_, hierarchy) = ConfigSnapshot.ParseBytes(bytes);
                 return (hierarchy, (string?)null);
             });
         }
@@ -1596,16 +1596,5 @@ public static class ConfigSyncService
     /// reading the bytes as plain UTF-8 JSON keeps those working during the rollout instead of
     /// erroring out on every machine that hasn't upgraded yet.</summary>
     private static (JsonObject RootNode, HierarchyExportData Hierarchy) Parse(string configPath) =>
-        ParseBytes(File.ReadAllBytes(configPath));
-
-    /// <summary>Тот же разбор, что раньше делал Parse(path) целиком — вынесен отдельно, потому что
-    /// ReadShared теперь получает байты уже прочитанными через ISyncTransport (Задача 1), а не сам
-    /// читает файл с диска.</summary>
-    private static (JsonObject RootNode, HierarchyExportData Hierarchy) ParseBytes(byte[] bytes)
-    {
-        var text = ConfigFileCrypto.TryDecrypt(bytes) ?? Encoding.UTF8.GetString(bytes);
-        var rootNode = JsonNode.Parse(text)!.AsObject();
-        var hierarchyData = JsonSerializer.Deserialize<HierarchyExportData>(text) ?? new HierarchyExportData();
-        return (rootNode, hierarchyData);
-    }
+        ConfigSnapshot.ParseBytes(File.ReadAllBytes(configPath));
 }

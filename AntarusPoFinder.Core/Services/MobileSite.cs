@@ -50,31 +50,31 @@ public static partial class MobileSite
     /// бы, что страницу больше не проверить без настоящего диска. Передаётся
     /// <see cref="IoMapDocs.For"/>; null — раздел карты на карточке просто не появится.</param>
     public static Page Render(Database db, string? path, string? queryString, string linkBase,
-        Func<int, IoMapDoc?>? ioMap = null, string? schematicUrl = null, SchematicResult? schematics = null)
+        Func<int, IoMapDoc?>? ioMap = null, string? schematicUrl = null, SchematicResult? schematics = null, bool catalogOnly = false)
     {
         var trimmed = (path ?? "").Trim('/');
         var query = ParseQuery(queryString);
 
         if (trimmed.Length == 0)
-            return new Page(200, SearchPage(db, query.GetValueOrDefault("q", ""), linkBase));
+            return new Page(200, SearchPage(db, query.GetValueOrDefault("q", ""), linkBase, catalogOnly));
 
-        if (trimmed == "s")
+        if (!catalogOnly && trimmed == "s")
             return new Page(200, SchematicSearchPage(query.GetValueOrDefault("q", ""), linkBase, schematics));
 
         // Параметры ПЧ/УПП живут отдельным адресом, а не вторым режимом того же: закладка на
         // телефоне одна, а наладчик у шкафа приходит либо за прошивкой, либо за настройками, и
         // возвращаться хочет туда же, откуда ушёл.
         if (trimmed == "p")
-            return new Page(200, ParamSearchPage(db, query.GetValueOrDefault("q", ""), linkBase));
+            return new Page(200, ParamSearchPage(db, query.GetValueOrDefault("q", ""), linkBase, catalogOnly));
 
         if (trimmed.StartsWith("v/", StringComparison.Ordinal) &&
             int.TryParse(trimmed[2..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var id))
-            return CardPage(db, id, linkBase, ioMap);
+            return CardPage(db, id, linkBase, ioMap, catalogOnly);
 
         // Единственная страница, с которой с телефона что-то УХОДИТ в базу. Сама по себе она
         // по-прежнему чтение: это бланк, а приём заполненного — отдельный вход (SubmitBug), и
         // попасть в него можно только POST-ом, который разбирает транспорт.
-        if (trimmed == "bug")
+        if (!catalogOnly && trimmed == "bug")
             return BugFormPage(db, Int(query.GetValueOrDefault("v", "")), linkBase, "", "", "");
 
         if (trimmed.StartsWith("io/", StringComparison.Ordinal) &&
@@ -94,10 +94,10 @@ public static partial class MobileSite
 
     // ── Поиск ────────────────────────────────────────────────────────────────
 
-    private static string SearchPage(Database db, string q, string linkBase)
+    private static string SearchPage(Database db, string q, string linkBase, bool catalogOnly)
     {
         var body = new StringBuilder();
-        body.Append(Nav(linkBase, q, paramMode: false));
+        body.Append(Nav(linkBase, q, paramMode: false, catalogOnly: catalogOnly));
         body.Append(SearchForm($"{Esc(linkBase)}/", q, "Шкаф, контроллер, версия"));
 
         if (string.IsNullOrWhiteSpace(q))
@@ -166,7 +166,7 @@ public static partial class MobileSite
 
     // ── Карточка версии ──────────────────────────────────────────────────────
 
-    private static Page CardPage(Database db, int id, string linkBase, Func<int, IoMapDoc?>? ioMap)
+    private static Page CardPage(Database db, int id, string linkBase, Func<int, IoMapDoc?>? ioMap, bool catalogOnly)
     {
         var row = db.GetFwVersionById(id);
         if (row is null)
@@ -252,9 +252,10 @@ public static partial class MobileSite
 
         // Жалоба — внизу карточки. Жалуются после того, как убедились, какая версия стоит, а не до:
         // сверху эта полоса перехватывала бы внимание у статуса, ради которого карточку и открыли.
-        body.Append($"""
-            <p><a class="action warn" href="{Esc(linkBase)}/bug?v={id}">Сообщить о баге прошивки</a></p>
-            """);
+        if (!catalogOnly)
+            body.Append($"""
+                <p><a class="action warn" href="{Esc(linkBase)}/bug?v={id}">Сообщить о баге прошивки</a></p>
+                """);
 
         body.Append($"""<p><a class="back" href="{Esc(linkBase)}/">← к поиску</a></p>""");
         return new Page(200, Shell(title, body.ToString()));
@@ -370,10 +371,10 @@ public static partial class MobileSite
     /// заставляет открывать документ и искать глазами заново.</summary>
     public const int MaxHitRows = 4;
 
-    private static string ParamSearchPage(Database db, string q, string linkBase)
+    private static string ParamSearchPage(Database db, string q, string linkBase, bool catalogOnly)
     {
         var body = new StringBuilder();
-        body.Append(Nav(linkBase, q, paramMode: true));
+        body.Append(Nav(linkBase, q, paramMode: true, catalogOnly: catalogOnly));
         body.Append(SearchForm($"{Esc(linkBase)}/p", q, "P0-10, частота, шкаф"));
 
         if (string.IsNullOrWhiteSpace(q))
@@ -582,14 +583,15 @@ public static partial class MobileSite
     /// <summary>Переключатель между прошивками и параметрами. Запрос переносится в ссылку: человек
     /// набрал слово не в том разделе, и заставлять его набирать то же самое заново на экранной
     /// клавиатуре — худшее, что можно сделать с поиском на телефоне.</summary>
-    private static string Nav(string linkBase, string q, bool paramMode, bool schematicMode = false)
+    private static string Nav(string linkBase, string q, bool paramMode, bool schematicMode = false, bool catalogOnly = false)
     {
         var tail = string.IsNullOrWhiteSpace(q) ? "" : "?q=" + Esc(Uri.EscapeDataString(q));
+        var schematicTab = catalogOnly ? "" : $"""<a class="tab{(schematicMode ? " on" : "")}" href="{Esc(linkBase)}/s{tail}">Схемы</a>""";
         return $"""
             <div class="tabs">
             <a class="tab{(paramMode || schematicMode ? "" : " on")}" href="{Esc(linkBase)}/{tail}">Прошивки</a>
             <a class="tab{(paramMode ? " on" : "")}" href="{Esc(linkBase)}/p{tail}">Параметры ПЧ/УПП</a>
-            <a class="tab{(schematicMode ? " on" : "")}" href="{Esc(linkBase)}/s{tail}">Схемы</a>
+            {schematicTab}
             </div>
             """;
     }

@@ -3,11 +3,9 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media.Imaging;
 using AntarusPoFinder.App.Services;
 using AntarusPoFinder.Core.Domain;
 using AntarusPoFinder.Core.Services;
-using QRCoder;
 
 namespace AntarusPoFinder.App.Views;
 
@@ -186,7 +184,8 @@ public partial class MobileAccessView : UserControl
             var matches = store.Certificates.Find(X509FindType.FindByThumbprint, fingerprint, validOnly: false);
             foreach (var certificate in matches)
                 if (certificate.HasPrivateKey)
-                    return new MobileAccessAuthentication(new X509Certificate2(certificate), address, _services.Cfg.Get("ad_domain"));
+                    return new MobileAccessAuthentication(new X509Certificate2(certificate), address, _services.Cfg.Get("ad_domain"),
+                        (domain, user, password) => WindowsGroupAuth.ValidateAdCredentials(domain, user, password, out _));
         }
         throw new ArgumentException("Сертификат с закрытым ключом не найден в хранилище Windows.");
     }
@@ -284,16 +283,7 @@ public partial class MobileAccessView : UserControl
 
     private void ShowQr(string url)
     {
-        var qr = new QRCodeGenerator().CreateQrCode(url, QRCodeGenerator.ECCLevel.Q);
-        var bytes = new PngByteQRCode(qr).GetGraphic(16);
-        var bmp = new BitmapImage();
-        using var ms = new MemoryStream(bytes);
-        bmp.BeginInit();
-        bmp.CacheOption = BitmapCacheOption.OnLoad;
-        bmp.StreamSource = ms;
-        bmp.EndInit();
-        bmp.Freeze();
-        QrImage.Source = bmp;
+        QrImage.Source = MobileQr.Create(url);
     }
 
     private void Copy_Click(object sender, RoutedEventArgs e) =>

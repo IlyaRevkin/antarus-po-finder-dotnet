@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationIcon>..\AntarusPoFinder.App\Assets\icon.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\AntarusPoFinder.Hosting\AntarusPoFinder.Hosting.csproj" />
+    <PackageReference Include="QRCoder" Version="1.8.0" />
+    <Page Include="..\AntarusPoFinder.App\Themes\Light.xaml" Link="Themes\Light.xaml" />
+    <Page Include="..\AntarusPoFinder.App\Themes\Dark.xaml" Link="Themes\Dark.xaml" />
+    <Compile Include="..\AntarusPoFinder.App\Services\MobileQr.cs" Link="MobileQr.cs" />
+  </ItemGroup>
+</Project>

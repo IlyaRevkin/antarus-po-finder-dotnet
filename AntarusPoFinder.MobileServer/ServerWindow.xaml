@@ -1,0 +1,136 @@
+<Window x:Class="AntarusPoFinder.MobileServer.ServerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Antarus · Мобильный сервер" Width="870" Height="685" MinWidth="790" MinHeight="540"
+        WindowStartupLocation="CenterScreen" Background="{DynamicResource BgBrush}"
+        Foreground="{DynamicResource TextBrush}" FontSize="14">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/AntarusPoFinder.MobileServer;component/Themes/Light.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <Style TargetType="TextBlock">
+                <Setter Property="TextWrapping" Value="Wrap"/>
+            </Style>
+            <Style TargetType="TextBox">
+                <Setter Property="Background" Value="{DynamicResource BgInputBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}"/>
+                <Setter Property="Padding" Value="7,5"/>
+                <Setter Property="Margin" Value="0,4,0,10"/>
+            </Style>
+            <Style TargetType="Button">
+                <Setter Property="Background" Value="{DynamicResource BgCardBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}"/>
+                <Setter Property="Padding" Value="12,7"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border CornerRadius="6" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+                <Style.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value=".8"/></Trigger>
+                    <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".5"/></Trigger>
+                </Style.Triggers>
+            </Style>
+            <Style TargetType="Border" x:Key="Card">
+                <Setter Property="CornerRadius" Value="12"/>
+                <Setter Property="Padding" Value="18"/>
+                <Setter Property="Background" Value="{DynamicResource BgCardBrush}"/>
+            </Style>
+            <Style TargetType="Button" x:Key="Browse" BasedOn="{StaticResource {x:Type Button}}">
+                <Setter Property="Margin" Value="6,4,0,10"/>
+                <Setter Property="Padding" Value="10,4"/>
+                <Setter Property="Content" Value="…"/>
+                <Setter Property="DockPanel.Dock" Value="Right"/>
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="24">
+            <DockPanel Margin="0,0,0,16">
+                <Button x:Name="ThemeButton" DockPanel.Dock="Right" Content="Сменить тему" Click="Theme_Click"/>
+                <TextBlock FontSize="24" FontWeight="SemiBold" Text="Мобильный сервер"/>
+            </DockPanel>
+            <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="282"/></Grid.ColumnDefinitions>
+                <Border Style="{StaticResource Card}" Margin="0,0,14,0">
+                    <StackPanel x:Name="Fields">
+                        <TextBlock Text="Файл настроек"/>
+                        <DockPanel>
+                            <Button Style="{StaticResource Browse}" Click="Settings_Click" ToolTip="Открыть или создать файл настроек"/>
+                            <TextBox x:Name="SettingsPath" ToolTip="Оставьте пустым для ProgramData"/>
+                        </DockPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="90"/></Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,12,0">
+                                <TextBlock Text="Слушать IPv4 · пусто для всех интерфейсов"/>
+                                <TextBox x:Name="Listen"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="Порт"/>
+                                <TextBox x:Name="Port" Text="9877"/>
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock Text="Адрес для телефона · пусто для автовыбора"/>
+                        <DockPanel>
+                            <Button Style="{StaticResource Browse}" Click="Addresses_Click" ToolTip="Выбрать IPv4"/>
+                            <TextBox x:Name="Display"/>
+                        </DockPanel>
+                        <TextBlock Text="Общий конфиг · файл или папка «Конфиг»"/>
+                        <DockPanel>
+                            <Button Style="{StaticResource Browse}" Click="Shared_Click" ToolTip="Выбрать снимок"/>
+                            <TextBox x:Name="Shared"/>
+                        </DockPanel>
+                        <TextBlock Text="Корень диска прошивок · UNC"/>
+                        <DockPanel>
+                            <Button Style="{StaticResource Browse}" Click="Root_Click" ToolTip="Выбрать папку"/>
+                            <TextBox x:Name="RootPath"/>
+                        </DockPanel>
+                        <TextBlock Foreground="{DynamicResource TextMutedBrush}" Text="Папка схем · второй этап"/>
+                        <TextBox x:Name="Schematics" IsEnabled="False"/>
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="1" Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock x:Name="State" Text="Остановлен" FontSize="20" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="Stats" Margin="0,8,0,14" Text="Каталог ещё не загружен" Foreground="{DynamicResource TextMutedBrush}"/>
+                        <Grid Height="200">
+                            <TextBlock TextWrapping="Wrap" Text="После запуска здесь появится QR-код для телефона." TextAlignment="Center"
+                                       Foreground="{DynamicResource TextMutedBrush}" Margin="24,0" VerticalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ElementName=Qr, Path=Source}" Value="{x:Null}">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <Image x:Name="Qr" Width="200" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                        </Grid>
+                        <TextBlock Text="Ссылка для телефона" Margin="0,14,0,0"/>
+                        <TextBox x:Name="Url" IsReadOnly="True" TextWrapping="Wrap" FontSize="13"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+            <StackPanel Orientation="Horizontal" Margin="0,16,0,10">
+                <Button x:Name="Start" Background="{DynamicResource AccentBrush}" Foreground="{DynamicResource TextOnAccentBrush}"
+                        BorderBrush="{DynamicResource AccentBrush}" Click="Start_Click">
+                    <TextBlock Text="Запустить" Foreground="{DynamicResource TextOnAccentBrush}"/>
+                </Button>
+                <Button x:Name="Stop" Content="Остановить" Click="Stop_Click" Margin="10,0" IsEnabled="False"/>
+                <Button x:Name="Refresh" Content="Обновить данные" Click="Refresh_Click" IsEnabled="False"/>
+            </StackPanel>
+            <TextBlock x:Name="Notice" Foreground="{DynamicResource TextMutedBrush}" Text="Телефон должен быть в локальной сети сервера."/>
+        </StackPanel>
+    </ScrollViewer>
+</Window>

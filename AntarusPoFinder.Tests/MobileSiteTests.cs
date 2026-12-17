@@ -26,7 +26,7 @@ public class MobileSiteTests
 
     /// <summary>Заводит в базе шкаф с двумя версиями одного железа: 0001 и более свежую 0002.
     /// Возвращает их id в порядке загрузки.</summary>
-    private static (int Older, int Newer) SeedTwoVersions(Database db, string description = "")
+    internal static (int Older, int Newer) SeedTwoVersions(Database db, string description = "")
     {
         var group = db.GetAllEquipmentGroups().First(g => g.Name == "НГР");
         var subtype = db.GetSubtypesForGroup(group.Id!.Value).First(s => s.Name == "КНС");

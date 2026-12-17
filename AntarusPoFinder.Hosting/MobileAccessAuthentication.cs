@@ -18,11 +18,7 @@ public sealed class MobileAccessAuthentication
     public X509Certificate2 Certificate { get; }
     public string Address { get; }
 
-    public MobileAccessAuthentication(X509Certificate2 certificate, string address, string domain)
-        : this(certificate, address, domain, (domain, user, password) =>
-            WindowsGroupAuth.ValidateAdCredentials(domain, user, password, out _)) { }
-
-    internal MobileAccessAuthentication(X509Certificate2 certificate, string address, string domain,
+    public MobileAccessAuthentication(X509Certificate2 certificate, string address, string domain,
         Func<string, string, string, bool> validate)
     {
         ArgumentNullException.ThrowIfNull(certificate);
