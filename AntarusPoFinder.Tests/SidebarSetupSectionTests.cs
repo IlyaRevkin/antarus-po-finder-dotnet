@@ -92,7 +92,13 @@ public class SidebarSetupSectionTests
             RolesConfig.NavItems.Where(n => n.Section == NavSection.Main).Select(n => n.PageId).ToArray());
 
         Assert.Equal(NavSection.Setup, SectionOf("inspection"));
-        Assert.Equal(NavSection.Setup, SectionOf("itServer"));
+        // «ИТ» живёт в блоке настроек и только в бете — см. ниже.
+        Assert.Equal(NavSection.Setup,
+            RolesConfig.NavItemsFor(beta: true).Single(n => n.PageId == "itServer").Section);
+        // В рабочей раскладке раздела «ИТ» нет вовсе — вместе с «Мобильным доступом»,
+        // которым он и управляет: пульт без самой функции обещал бы несуществующее.
+        Assert.DoesNotContain(RolesConfig.NavItemsFor(beta: false), n => n.PageId == "itServer");
+        Assert.Contains(RolesConfig.NavItemsFor(beta: true), n => n.PageId == "itServer");
         Assert.Equal(NavSection.Dev, SectionOf("upload"));
     }
 
