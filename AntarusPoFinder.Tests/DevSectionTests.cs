@@ -83,8 +83,11 @@ public class DevSectionTests
         Assert.Equal(NavSection.Dev, stable.Single(n => n.PageId == "fwbugs").Section);
         Assert.DoesNotContain(stable, n => n.Section == NavSection.More);
 
-        // Всё, кроме «Мобильного доступа», совпадает до последнего пункта и до порядка.
-        Assert.Equal(beta.Where(n => n.PageId != "mobile"), stable);
+        // Всё, кроме «Мобильного доступа» и раздела «ИТ», совпадает до последнего пункта и до
+        // порядка. «ИТ» отличается не сам по себе: он делает машину постоянным сервером того же
+        // мобильного доступа, которого в рабочей сборке нет. Два пункта уедут в рабочий канал
+        // вместе, после проверки на объекте, — порознь второй обещал бы несуществующее.
+        Assert.Equal(beta.Where(n => n.PageId is not ("mobile" or "itServer")), stable);
     }
 
     /// <summary>⚠️ ЕДИНСТВЕННОЕ, ЧТО ОСТАЛОСЬ ОТЛИЧАТЬСЯ. «Мобильный доступ» поднимает на машине
