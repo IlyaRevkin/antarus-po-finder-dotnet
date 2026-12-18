@@ -552,12 +552,17 @@ public static class AppUpdateService
             // и молча оставалась без заметок. Видно это было не сразу: окно «Что нового» просто не
             // появлялось, а «История изменений программы» копится из тех же заметок и поэтому стояла
             // пустой — «в бете ни одной записи».
-            var tag = beta ? $"{AppIdentity.BetaTagPrefix}v{version}" : $"v{version}";
-            var json = await Http.GetStringAsync($"https://api.github.com/repos/{GitHubOwner}/{GitHubRepo}/releases/tags/{tag}");
-            using var doc = JsonDocument.Parse(json);
-            if (!doc.RootElement.TryGetProperty("body", out var bodyProp)) return null;
-            var body = bodyProp.GetString();
-            return string.IsNullOrWhiteSpace(body) ? null : body;
+            var prefix = beta ? $"{AppIdentity.BetaTagPrefix}v" : "v";
+            foreach (var candidate in TagCandidates(version))
+            {
+                var json = await Http.GetStringAsync(
+                    $"https://api.github.com/repos/{GitHubOwner}/{GitHubRepo}/releases/tags/{prefix}{candidate}");
+                using var doc = JsonDocument.Parse(json);
+                if (!doc.RootElement.TryGetProperty("body", out var bodyProp)) continue;
+                var body = bodyProp.GetString();
+                if (!string.IsNullOrWhiteSpace(body)) return body;
+            }
+            return null;
         }
         catch
         {
@@ -565,6 +570,29 @@ public static class AppUpdateService
             // JSON — во всех случаях одинаково: окно «Что нового» просто не покажется в этот раз.
             return null;
         }
+    }
+
+    /// <summary>Варианты написания тега для одной и той же версии, по порядку проверки.
+    ///
+    /// ⚠️ Версия приходит сюда в том виде, в каком её ПОКАЗЫВАЮТ человеку (CurrentVersionText), а
+    /// там четвёртая цифра печатается, только когда она не ноль (<see cref="Format"/>, правило
+    /// от 24.08.2026). Теги же релизов четырёхзначные всегда. Из-за этого у версии с нулём на конце
+    /// спрашивался тег «v3.0.0» вместо «v3.0.0.0», приходил 404 — и обновление проходило молча:
+    /// ни окна «Что нового», ни записи в журнале изменений. Поймано на рабочей 3.0.0.0, до неё так
+    /// же тихо прошли беты 3.2.4.0 и 3.2.5.0.
+    ///
+    /// Поэтому кандидатов два: сначала ровно то, что передали (у версий с ненулевой четвёртой
+    /// цифрой этого достаточно и лишнего запроса не будет), затем полная четырёхзначная запись.</summary>
+    internal static IEnumerable<string> TagCandidates(string version)
+    {
+        yield return version;
+        if (!Version.TryParse(version, out var parsed)) yield break;
+        var four = new Version(
+            parsed.Major,
+            parsed.Minor,
+            Math.Max(parsed.Build, 0),
+            Math.Max(parsed.Revision, 0)).ToString(4);
+        if (!string.Equals(four, version, StringComparison.OrdinalIgnoreCase)) yield return four;
     }
 
     /// <summary>Устанавливает релиз и перезапускает приложение. Для GitHub-источника сначала

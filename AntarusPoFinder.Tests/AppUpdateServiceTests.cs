@@ -966,4 +966,35 @@ public class AppUpdateServiceTests
         // И обе — впереди последней версии ветки 1.75, с которой обновляются рабочие машины.
         Assert.True(stable > new Version("1.75.13.0"));
     }
+
+    // ── Тег релиза для окна «Что нового» ───────────────────────────────────────────────────────
+    //
+    // Версия приходит в GetReleaseNotesAsync в том виде, в каком её показывают человеку, а там
+    // четвёртая цифра печатается только когда она не ноль. Теги релизов четырёхзначные всегда,
+    // поэтому у 3.0.0.0 спрашивался несуществующий «v3.0.0» и обновление проходило молча.
+
+    [Fact]
+    public void TagCandidates_ВерсияСНулёмНаКонце_ДобавляетЧетырёхзначныйТег()
+    {
+        Assert.Equal(new[] { "3.0.0", "3.0.0.0" }, AppUpdateService.TagCandidates("3.0.0").ToArray());
+    }
+
+    [Fact]
+    public void TagCandidates_ЧетвёртаяЦифраНеНоль_ЛишнегоЗапросаНет()
+    {
+        Assert.Equal(new[] { "2.3.0.2" }, AppUpdateService.TagCandidates("2.3.0.2").ToArray());
+    }
+
+    [Fact]
+    public void TagCandidates_НеВерсия_ОстаётсяКакЕсть()
+    {
+        Assert.Equal(new[] { "latest" }, AppUpdateService.TagCandidates("latest").ToArray());
+    }
+
+    [Fact]
+    public void TagCandidates_ПоказываемаяВерсияТекущейСборки_СодержитЕёНастоящийТег()
+    {
+        var four = AppUpdateService.CurrentVersion.ToString(4);
+        Assert.Contains(four, AppUpdateService.TagCandidates(AppUpdateService.CurrentVersionText));
+    }
 }
