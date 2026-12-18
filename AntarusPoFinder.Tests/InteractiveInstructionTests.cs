@@ -186,7 +186,10 @@ public class InteractiveInstructionTests
     [Theory]
     [InlineData("tickets/ticket.html")]
     [InlineData("Конфиг/config.html")]
-    [InlineData("ПО/ПЖ/SMH5/Инструкция/shared.html")]
+    // «ПО/ПЖ/SMH5/Инструкция/shared.html» здесь больше НЕ значится: общая папка линейки стала
+    // законным местом интерактивной инструкции — у линейки она одна, версии без собственной
+    // читают именно её, а PDF оттуда выкладывался и раньше. См.
+    // InteractiveInstructionSharedFolderTests ниже.
     [InlineData("ПО/ПЖ/SMH5/2.1.0042.0001/HMI/screen.html")]
     [InlineData("ПО/ПЖ/SMH5/2.1.0042.0001/Инструкция/Прежние редакции/old.html")]
     [InlineData("ПО/ПЖ/SMH5/2.1.0042.0001/Инструкция/config.json")]
@@ -470,5 +473,48 @@ public class InteractiveInstructionTests
         Assert.Null(new InstructionPublisher(Settings(), new S3Client(http)).Publish(ticket, logical, root.Path, warnings));
         Assert.Empty(storage.Puts);
         Assert.Contains(warnings, s => s.Contains("папке Инструкция версии"));
+    }
+}
+
+public class InteractiveInstructionSharedFolderTests
+{
+    /// <summary>Интерактивная инструкция ЛИНЕЙКИ лежит в общей папке рядом с папкой контроллера —
+    /// версии без собственной читают именно её. Пока допуск требовал непременно папку версии,
+    /// выложить её на хостинг было нельзя, и QR у всех версий линейки, кроме одной, вёл на PDF.</summary>
+    [Fact]
+    public void SharedLineFolder_IsAllowedForPublishing()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "antarus-html-" + Guid.NewGuid().ToString("N"));
+        var shared = Path.Combine(root, "ПО", "ПЖ", "2.0", "SMH5", "Инструкция");
+        Directory.CreateDirectory(shared);
+        var file = Path.Combine(shared, "инструкция_1.0.0005.0005.html");
+        File.WriteAllText(file, "<html></html>");
+        try
+        {
+            Assert.True(InstructionHtmlPolicy.IsInstructionPath(file, root));
+
+            // Своя папка версии — как и прежде.
+            var own = Path.Combine(root, "ПО", "ПЖ", "2.0", "SMH5", "1.0.0005.0005", "Инструкция");
+            Directory.CreateDirectory(own);
+            var ownFile = Path.Combine(own, "инструкция_1.0.0005.0005.html");
+            File.WriteAllText(ownFile, "<html></html>");
+            Assert.True(InstructionHtmlPolicy.IsInstructionPath(ownFile, root));
+
+            // Вложенная папка внутри слота документом линейки не становится: туда уезжают
+            // прежние редакции, и выкладывать их как действующую инструкцию нельзя.
+            var old = Path.Combine(shared, "Прежние редакции");
+            Directory.CreateDirectory(old);
+            var oldFile = Path.Combine(old, "инструкция_1.0.0005.0001.html");
+            File.WriteAllText(oldFile, "<html></html>");
+            Assert.False(InstructionHtmlPolicy.IsInstructionPath(oldFile, root));
+
+            // Папка с таким именем вне дерева «ПО» допуском не становится.
+            var alien = Path.Combine(root, "Конфиг", "Инструкция");
+            Directory.CreateDirectory(alien);
+            var alienFile = Path.Combine(alien, "что-то.html");
+            File.WriteAllText(alienFile, "<html></html>");
+            Assert.False(InstructionHtmlPolicy.IsInstructionPath(alienFile, root));
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
     }
 }

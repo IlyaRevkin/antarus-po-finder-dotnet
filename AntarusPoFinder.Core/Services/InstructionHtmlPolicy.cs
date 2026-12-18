@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using AntarusPoFinder.Core.Domain;
@@ -12,19 +12,31 @@ public static class InstructionHtmlPolicy
     public static bool IsHtml(string path) => Path.GetExtension(path).Equals(".html", StringComparison.OrdinalIgnoreCase)
         || Path.GetExtension(path).Equals(".htm", StringComparison.OrdinalIgnoreCase);
 
-    // Только непосредственный документ в слоте версии; архивы, общие папки контроллера,
-    // конфиг, тикеты и произвольная папка с именем «Инструкция» этим допуском не становятся.
+    // Документ в слоте «Инструкция» — либо своей папки версии, либо ОБЩЕЙ папки линейки рядом с
+    // папкой контроллера. Вторая здесь не из снисходительности: у линейки инструкция обычно одна,
+    // версии без собственной читают именно её (VersionLayout.SlotBestReadFolder), и PDF оттуда
+    // выкладывается давно. Пока допуск требовал непременно папку версии, интерактивную инструкцию
+    // линейки нельзя было выложить вовсе — QR у всех версий, кроме одной, вёл на PDF.
+    // Архивы, конфиг, тикеты и произвольная папка с именем «Инструкция» допуском по-прежнему
+    // не становятся: путь обязан лежать в дереве «ПО» и упираться в слот не глубже версии.
     public static bool IsInstructionPath(string path, string diskRoot)
     {
         try
         {
             if (!IsHtml(path) || LabelLinkBuilder.RelativeTo(diskRoot, path) is not { } relative) return false;
             var parts = relative.Replace('\\', '/').Split('/');
-            if (parts.Length < 6 || !parts[0].Equals(HierarchyService.FolderPo, StringComparison.OrdinalIgnoreCase)) return false;
+            if (parts.Length < 5 || !parts[0].Equals(HierarchyService.FolderPo, StringComparison.OrdinalIgnoreCase)) return false;
+            // Предпоследний сегмент обязан быть именно слотом «Инструкция»: файл лежит в нём
+            // непосредственно, без вложенных папок вроде «Прежние редакции».
+            if (!parts[^2].Equals(HierarchyFolders.Instructions, StringComparison.OrdinalIgnoreCase)) return false;
             var folder = Path.GetDirectoryName(Path.GetFullPath(path));
-            var version = Path.GetDirectoryName(folder);
-            return version is not null && FwVersionNumber.Parse(Path.GetFileName(version)) is not null
-                && string.Equals(folder, VersionLayout.SlotFolder(version, HierarchyFolders.Instructions), StringComparison.OrdinalIgnoreCase);
+            var owner = Path.GetDirectoryName(folder);
+            if (owner is null) return false;
+            // Папка версии — прежнее правило. Иначе это общая папка линейки: между «ПО» и слотом
+            // остаются группа/подтип/контроллер, то есть два или три сегмента, и не больше.
+            if (FwVersionNumber.Parse(Path.GetFileName(owner)) is not null)
+                return string.Equals(folder, VersionLayout.SlotFolder(owner, HierarchyFolders.Instructions), StringComparison.OrdinalIgnoreCase);
+            return parts.Length is 5 or 6;
         }
         catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException or NotSupportedException) { return false; }
     }
