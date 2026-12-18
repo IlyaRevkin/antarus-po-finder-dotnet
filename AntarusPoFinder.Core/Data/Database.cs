@@ -18,6 +18,28 @@ public partial class Database : IDisposable
     private readonly SqliteConnection _conn;
     public string DataSourcePath => _conn.DataSource;
 
+    // Для пакетной модерации нужна уже подготовленная база. Обычное открытие создало бы
+    // пустую базу при опечатке в пути и запустило бы миграции ещё до показа плана.
+    public static Database OpenExisting(string dbPath, bool readOnly = true) =>
+        new Database(new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.GetFullPath(dbPath),
+            Mode = readOnly ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWrite,
+            ForeignKeys = true,
+            Pooling = false
+        });
+
+    private Database(SqliteConnectionStringBuilder settings)
+    {
+        _conn = new SqliteConnection(settings.ToString());
+        try { _conn.Open(); }
+        catch
+        {
+            _conn.Dispose();
+            throw;
+        }
+    }
+
     public Database(string dbPath)
     {
         var dir = Path.GetDirectoryName(dbPath);
