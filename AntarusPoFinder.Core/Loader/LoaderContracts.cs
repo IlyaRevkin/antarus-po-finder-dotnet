@@ -38,6 +38,8 @@ public sealed record LoaderRequest
     /// <summary>Опциональный путь, куда Loader должен сохранить LFS после успешного deploy PSL.</summary>
     public string? OutputPath { get; init; }
 
+    public bool OverwriteOutput { get; init; } = true;
+
     public string VersionName { get; init; } = "";
 
     public LoaderOptions Options { get; init; } = new();
@@ -91,6 +93,11 @@ public sealed record LoaderProgress(
 /// сообщённые Loader, если они присутствовали в терминальном событии.</summary>
 public sealed record LoaderResult(bool Success, string Message, IReadOnlyList<string> Artifacts)
 {
+    // Пакетную сборку бессмысленно продолжать, если не работает сам инструмент.
+    public bool EnvironmentUnavailable { get; init; }
+
+    public static LoaderResult Unavailable(string message) => Fail(message) with { EnvironmentUnavailable = true };
+
     public static LoaderResult Ok(string message, IReadOnlyList<string>? artifacts = null) =>
         new(true, message, artifacts ?? Array.Empty<string>());
 

@@ -221,7 +221,7 @@ public sealed class SegneticsLoaderBackend : IFirmwareLoaderBackend
         cancellationToken.ThrowIfCancellationRequested();
 
         if (!IsAvailable)
-            return LoaderResult.Fail(UnavailableReason ?? "Segnetics Loader Automation недоступен.");
+            return LoaderResult.Unavailable(UnavailableReason ?? "Segnetics Loader Automation недоступен.");
 
         if (request.Operation is not (LoaderOperation.Deploy or LoaderOperation.Build))
             return LoaderResult.Fail("Searcher поддерживает только загрузку проекта в ПЛК и сборку LFS.");
@@ -256,7 +256,7 @@ public sealed class SegneticsLoaderBackend : IFirmwareLoaderBackend
         if (!string.IsNullOrWhiteSpace(request.OutputPath))
         {
             startRequest["outputPath"] = Path.GetFullPath(request.OutputPath);
-            startRequest["overwriteOutput"] = true;
+            startRequest["overwriteOutput"] = request.OverwriteOutput;
         }
 
         var startInfo = new ProcessStartInfo
@@ -279,11 +279,11 @@ public sealed class SegneticsLoaderBackend : IFirmwareLoaderBackend
         try
         {
             if (!process.Start())
-                return LoaderResult.Fail("Не удалось запустить Segnetics Loader Automation.");
+                return LoaderResult.Unavailable("Не удалось запустить Segnetics Loader Automation.");
         }
         catch (Exception ex)
         {
-            return LoaderResult.Fail($"Не удалось запустить Segnetics Loader Automation: {ex.Message}");
+            return LoaderResult.Unavailable($"Не удалось запустить Segnetics Loader Automation: {ex.Message}");
         }
 
         process.StandardInput.AutoFlush = true;
@@ -423,7 +423,7 @@ public sealed class SegneticsLoaderBackend : IFirmwareLoaderBackend
             if (stderr.Contains("You must install or update .NET", StringComparison.OrdinalIgnoreCase) ||
                 stderr.Contains("Microsoft.NETCore.App", StringComparison.OrdinalIgnoreCase))
             {
-                return LoaderResult.Fail(
+                return LoaderResult.Unavailable(
                     "Не удалось запустить Segnetics Loader Automation: установите Microsoft .NET 8 Runtime x64.");
             }
 
@@ -481,7 +481,10 @@ public sealed class SegneticsLoaderBackend : IFirmwareLoaderBackend
         if (TryReadString(error, "logDirectory", out var logDirectory))
             progress.Report(new LoaderProgress(-1, "Диагностика",
                 $"Диагностические файлы Loader: {logDirectory}", LoaderLogLevel.Info));
-        return LoaderResult.Fail(message);
+        // Текст локализован, поэтому готовность среды определяем по коду протокола.
+        return TryReadString(error, "code", out var code) && code == "ISOLATED_SMLOGIX_NOT_READY"
+            ? LoaderResult.Unavailable(message)
+            : LoaderResult.Fail(message);
     }
 
     private static void ReportWarnings(JsonElement root, IProgress<LoaderProgress> progress)

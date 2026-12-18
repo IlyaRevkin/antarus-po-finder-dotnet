@@ -11,6 +11,8 @@ namespace AntarusPoFinder.Core.Loader;
 /// сразу, не дожидаясь следующей синхронизации. Пустое поле = такой папки сейчас нет.</summary>
 public sealed record LfsPublishPlan(string? NetworkFolder, string? LocalFolder)
 {
+    public bool CreateOnly { get; init; }
+
     public bool HasAny => NetworkFolder is not null || LocalFolder is not null;
 
     /// <summary>Сетевая папка первой: если шара отвалится посреди публикации, до неё уже дойдёт.</summary>
@@ -57,7 +59,7 @@ public static class LfsPublisher
     /// (<see cref="Services.FirmwareFileReplace"/>): там новый файл обязан занять место прежнего под
     /// ЕГО именем — на диске файл прошивки назван номером версии, а пересобранный у наладчика
     /// называется как ему удобно.</param>
-    public static string Publish(string builtFile, string destDir, string? fileName = null)
+    public static string Publish(string builtFile, string destDir, string? fileName = null, bool createOnly = false)
     {
         if (string.IsNullOrWhiteSpace(builtFile))
             throw new ArgumentException("Не указан собранный файл.", nameof(builtFile));
@@ -66,14 +68,19 @@ public static class LfsPublisher
         if (string.IsNullOrWhiteSpace(destDir))
             throw new ArgumentException("Не указана папка публикации.", nameof(destDir));
 
-        Directory.CreateDirectory(destDir);
+        if (!createOnly) Directory.CreateDirectory(destDir);
         var final = Path.Combine(destDir,
             string.IsNullOrWhiteSpace(fileName) ? Path.GetFileName(builtFile) : fileName!);
-        var temp = final + TempSuffix;
+        // Пока шла сборка, коллега мог начать свою публикацию. Нельзя делить с ним
+        // даже временный файл, а запрет замены обязателен на самом переименовании.
+        var temp = createOnly ? Path.Combine(destDir, $"{Guid.NewGuid():N}{TempSuffix}") : final + TempSuffix;
         try
         {
-            File.Copy(builtFile, temp, overwrite: true);
-            File.Move(temp, final, overwrite: true);
+            File.Copy(builtFile, temp, overwrite: !createOnly);
+            if (createOnly && Directory.EnumerateFiles(destDir).Any(path =>
+                    LoaderFiles.LfsExtension.Equals(Path.GetExtension(path), StringComparison.OrdinalIgnoreCase)))
+                throw new IOException("Во время сборки в папке появился LFS.");
+            File.Move(temp, final, overwrite: !createOnly);
             return final;
         }
         catch (Exception)
@@ -95,7 +102,7 @@ public static class LfsPublisher
 
         foreach (var dir in plan.Folders)
         {
-            try { published.Add(Publish(builtFile, dir)); }
+            try { published.Add(Publish(builtFile, dir, createOnly: plan.CreateOnly)); }
             catch (Exception ex) { warnings.Add($"Не удалось сохранить LFS в {dir}: {ex.Message}"); }
         }
 

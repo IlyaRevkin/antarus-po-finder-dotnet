@@ -184,6 +184,7 @@ public static class LfsConversionService
             SourcePath = localSource,
             WorkspaceDir = workspace.Dir,
             OutputPath = outputPath,
+            OverwriteOutput = !plan.Publish.CreateOnly,
             VersionName = versionName,
         };
 
@@ -198,7 +199,8 @@ public static class LfsConversionService
         }
 
         if (!result.Success)
-            return new LfsConversionResult(LfsConversionStatus.Failed, result.Message,
+            return new LfsConversionResult(
+                result.EnvironmentUnavailable ? LfsConversionStatus.Unavailable : LfsConversionStatus.Failed, result.Message,
                 Array.Empty<string>(), Array.Empty<string>());
 
         if (!File.Exists(outputPath))

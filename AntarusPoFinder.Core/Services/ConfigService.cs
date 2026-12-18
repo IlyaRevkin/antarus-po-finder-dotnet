@@ -355,9 +355,10 @@ public partial class ConfigService
 
     private readonly Database _db;
 
-    public ConfigService(Database db)
+    public ConfigService(Database db, bool createDirectories = true)
     {
         _db = db;
+        if (!createDirectories) return;
         Directory.CreateDirectory(AppData);
         Directory.CreateDirectory(LocalFw);
         Directory.CreateDirectory(LocalTemplates);

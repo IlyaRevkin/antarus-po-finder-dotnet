@@ -29,6 +29,24 @@ public partial class Database : IDisposable
             Pooling = false
         });
 
+    // Снимок учитывает и подтверждённые записи в WAL. Копирование одного файла .db
+    // их потеряло бы, а для предварительного просмотра не нужен временный файл.
+    public static Database OpenMemorySnapshot(string dbPath)
+    {
+        using var source = OpenExisting(dbPath);
+        var copy = new Database(new SqliteConnectionStringBuilder { DataSource = ":memory:", Pooling = false });
+        try
+        {
+            source._conn.BackupDatabase(copy._conn);
+            return copy;
+        }
+        catch
+        {
+            copy.Dispose();
+            throw;
+        }
+    }
+
     private Database(SqliteConnectionStringBuilder settings)
     {
         _conn = new SqliteConnection(settings.ToString());
