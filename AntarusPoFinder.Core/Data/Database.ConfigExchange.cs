@@ -3025,6 +3025,26 @@ public partial class Database
         ("param_files", "disk_path"),
     };
 
+    /// <summary>Сколько записей указывает внутрь этой папки — по тем же колонкам, что переписывает
+    /// <see cref="RemapPathPrefix"/>. Нужно консольной утилите переезда, чтобы показать объём работы
+    /// ДО правки и проверить, что после неё под старым корнем не осталось ничего.</summary>
+    public int CountFwPathsUnder(string prefix)
+    {
+        var norm = Path.TrimEndingDirectorySeparator(prefix);
+        if (string.IsNullOrEmpty(norm)) return 0;
+        var count = 0;
+        foreach (var (table, column) in PathColumns)
+        {
+            using var reader = ExecuteReader($"SELECT {column} FROM {table} WHERE {column} <> ''");
+            while (reader.Read())
+            {
+                var value = reader.IsDBNull(0) ? "" : reader.GetString(0);
+                if (value.StartsWith(norm, StringComparison.OrdinalIgnoreCase)) count++;
+            }
+        }
+        return count;
+    }
+
     public int RemapPathPrefix(string oldPrefix, string newPrefix)
     {
         var oldNorm = Path.TrimEndingDirectorySeparator(oldPrefix);
