@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Threading.Tasks;
 using System.Windows;
@@ -905,7 +905,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
     {
         var entry = WhatsNewNotificationAction.Resolve(actionTag, _services.Cfg.AppChangelogHistory());
         if (entry is null) return null;
-        return (() => Views.TextViewDialog.Show(Application.Current?.MainWindow,
+        return (() => Views.TextViewDialog.ShowReleaseNotes(Application.Current?.MainWindow,
             $"Что нового в v{entry.Version}", entry.Notes), true);
     }
 
@@ -1556,7 +1556,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
 
         if (string.IsNullOrWhiteSpace(notes)) return; // сети нет / релиза с таким тегом нет — не критично, просто не показываем
 
-        Views.TextViewDialog.Show(Application.Current?.MainWindow, $"Что нового в v{current}", notes);
+        Views.TextViewDialog.ShowReleaseNotes(Application.Current?.MainWindow, $"Что нового в v{current}", notes);
     }
 
     // ── Firmware updates ─────────────────────────────────────────────────────

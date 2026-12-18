@@ -34,7 +34,7 @@ public partial class AppChangelogWindow : Window
             // список и показываем понятное объяснение вместо пустого окна.
             Intro.Text = "Здесь появится список изменений по версиям после того, как программа " +
                          "обновится. Пока обновлений на этом компьютере не было.";
-            BodyText.Text = "";
+            BodyDocument.Document = ReleaseNotesView.Build("");
         }
         else
         {
@@ -44,7 +44,7 @@ public partial class AppChangelogWindow : Window
 
     private void VersionsList_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
-        BodyText.Text = VersionsList.SelectedItem is Row row ? row.Body : "";
+        BodyDocument.Document = ReleaseNotesView.Build(VersionsList.SelectedItem is Row row ? row.Body : "");
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();

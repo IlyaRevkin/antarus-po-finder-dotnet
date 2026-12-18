@@ -1,4 +1,4 @@
-<Window x:Class="AntarusPoFinder.App.Views.AppChangelogWindow"
+﻿<Window x:Class="AntarusPoFinder.App.Views.AppChangelogWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Icon="/Assets/icon.ico"
@@ -38,8 +38,11 @@
 
             <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="Transparent"/>
 
-            <TextBox Grid.Column="2" x:Name="BodyText" IsReadOnly="True" TextWrapping="Wrap"
-                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"/>
+            <!-- Документ, а не TextBox: в заметках к релизу бывают снимки экрана, и показать их
+                 надо картинками, а не строкой «![…](…)» — см. ReleaseNotesView. -->
+            <FlowDocumentScrollViewer Grid.Column="2" x:Name="BodyDocument"
+                                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                      IsToolBarVisible="False"/>
         </Grid>
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
