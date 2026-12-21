@@ -58,7 +58,7 @@ public record FwSyncTarget(int SubtypeId, int ControllerId, string GroupName, st
 /// по-прежнему означает «пропустить» (завести версию не тому контроллеру хуже, чем не завести).</description></item>
 /// </list></summary>
 public record FwOpcSyncTarget(int SubtypeId, string GroupName, string SubtypeName, string OpcPath,
-    Dictionary<int, (int ControllerId, string ControllerName)> ControllerByHw, HashSet<string> KnownVersions)
+    Dictionary<int, (int ControllerId, string ControllerName)> ControllerByHw, HashSet<string> KnownFolders)
 {
     public int? ControllerId { get; init; }
     public string ControllerName { get; init; } = "";
@@ -1134,11 +1134,10 @@ public class HierarchyService
                         ctrlPath, known));
 
                     // Новая раскладка ОПЦ (этап 5): «ОПЦ» внутри контроллера — контроллер известен из
-                    // пути, гадать по hw не нужно. Тот же набор известных версий, что и у обычных
-                    // папок: ОПЦ-версия — такая же строка fw_versions этой пары подтип/контроллер.
+                    // пути, гадать по hw не нужно.
                     opcTargets.Add(new FwOpcSyncTarget(sub.Id!.Value, g.Name, sub.Name,
                         OpcLayout.ControllerOpcFolder(ctrlPath),
-                        new Dictionary<int, (int, string)>(), known)
+                        new Dictionary<int, (int, string)>(), _db.GetKnownOpcFolders(sub.Id.Value, ctrl.Id.Value))
                     {
                         ControllerId = ctrl.Id!.Value,
                         ControllerName = ctrl.Name,
@@ -1166,7 +1165,7 @@ public class HierarchyService
                 foreach (var hw in ambiguousHw) byHw.Remove(hw);
 
                 // Та же поправка на надгробия, что и у обычных папок контроллеров выше.
-                var knownInSubtype = _db.GetKnownVersionRaws(sub.Id!.Value, null);
+                var knownInSubtype = _db.GetKnownOpcFolders(sub.Id!.Value, null);
                 opcTargets.Add(new FwOpcSyncTarget(sub.Id!.Value, g.Name, sub.Name,
                     OpcLayout.SubtypeOpcFolder(groupSubPath), byHw, knownInSubtype));
             }
@@ -1229,7 +1228,7 @@ public class HierarchyService
                 // запись с выдуманным номером хуже, чем ненайденная папка.
                 var parsed = OpcLayout.ResolveVersion(versionDir);
                 if (parsed is null) { skipped++; continue; }
-                if (opc.KnownVersions.Contains(parsed.Raw)) { skipped++; continue; }
+                if (opc.KnownFolders.Contains(Path.GetFileName(versionDir))) { skipped++; continue; }
 
                 // Контроллер: из пути (новая раскладка) либо, как раньше, из hw-номера версии.
                 int controllerId;
@@ -1247,7 +1246,7 @@ public class HierarchyService
                 else { skipped++; continue; }
 
                 var target = new FwSyncTarget(opc.SubtypeId, controllerId, opc.GroupName, opc.SubtypeName,
-                    controllerName, opc.OpcPath, opc.KnownVersions);
+                    controllerName, opc.OpcPath, opc.KnownFolders);
                 var markers = OpcLayout.ParseFolderName(Path.GetFileName(versionDir.TrimEnd(Path.DirectorySeparatorChar)));
                 candidates.Add(new FwDiskCandidate(target, parsed, versionDir,
                     ReadFirmwareFilename(versionDir, errors), ChangelogFile.TryRead(versionDir), IsOpc: true)
@@ -1256,10 +1255,6 @@ public class HierarchyService
                     // разбор идёт по имени файла, как и раньше (см. ImportFwCandidates).
                     OpcMarkers = markers is { RequestNum: "", CabinetSn: "" } ? null : markers,
                 });
-                // Две ОПЦ-папки одного подтипа с одним номером версии — теоретически возможны только
-                // при ручной правке диска; помечаем номер как известный, чтобы во второй раз он не
-                // завёлся ещё одной записью в этом же проходе.
-                opc.KnownVersions.Add(parsed.Raw);
             }
         }
 
@@ -1295,7 +1290,8 @@ public class HierarchyService
         var addedItems = new List<string>();
         int added = 0;
 
-        foreach (var c in scan.Candidates)
+        // Сначала заводим все обычные основы из этого же прохода.
+        foreach (var c in scan.Candidates.OrderBy(candidate => candidate.IsOpc))
         {
             try
             {
@@ -1308,6 +1304,13 @@ public class HierarchyService
                     ? c.OpcMarkers ?? FirmwareNaming.ParseOpcMarkers(c.Filename)
                     : ("", "");
 
+                var version = c.Version;
+                if (c.IsOpc)
+                {
+                    var sw = _db.GetOpcSwVersion(c.Target.SubtypeId, c.Target.ControllerId, version.HwVersion);
+                    version = version.WithSwVersion(sw);
+                }
+
                 _db.AddFwVersion(new Domain.FwVersionRecord
                 {
                     IsOpc = c.IsOpc,
@@ -1315,12 +1318,12 @@ public class HierarchyService
                     CabinetSn = cabinetSn,
                     SubtypeId = c.Target.SubtypeId,
                     ControllerId = c.Target.ControllerId,
-                    EqPrefix = c.Version.EqPrefix,
-                    SubPrefix = c.Version.SubPrefix,
-                    HwVersion = c.Version.HwVersion,
-                    SwVersion = c.Version.SwVersion,
-                    DtStr = c.Version.DtStr,
-                    VersionRaw = c.Version.Raw,
+                    EqPrefix = version.EqPrefix,
+                    SubPrefix = version.SubPrefix,
+                    HwVersion = version.HwVersion,
+                    SwVersion = version.SwVersion,
+                    DtStr = version.DtStr,
+                    VersionRaw = version.Raw,
                     Filename = c.Filename,
                     DiskPath = c.VersionDir,
                     Description = string.IsNullOrWhiteSpace(c.Changelog?.Description)
@@ -1337,7 +1340,7 @@ public class HierarchyService
                 foreach (var tag in c.Changelog?.Tags ?? new List<string>())
                     _db.AddTag(tag);
                 added++;
-                addedItems.Add(c.Label);
+                addedItems.Add((c with { Version = version }).Label);
             }
             catch (Exception e)
             {

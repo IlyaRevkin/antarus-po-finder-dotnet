@@ -763,6 +763,31 @@ public partial class Database
         return result;
     }
 
+    // Разные заявки могут иметь один номер с основой. После перенумерации на диске
+    // остаётся прежний номер, поэтому узнаём папку по имени, включая удалённые записи.
+    internal HashSet<string> GetKnownOpcFolders(int subtypeId, int? controllerId)
+    {
+        using var reader = ExecuteReader("""
+            SELECT disk_path, version_raw FROM fw_versions
+            WHERE subtype_id=@s AND is_opc=1 AND (@c IS NULL OR controller_id=@c)
+            """, cmd =>
+        {
+            cmd.Parameters.AddWithValue("@s", subtypeId);
+            cmd.Parameters.AddWithValue("@c", (object?)controllerId ?? DBNull.Value);
+        });
+        var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        while (reader.Read())
+        {
+            var path = GetString(reader, "disk_path");
+            folders.Add(string.IsNullOrWhiteSpace(path) ? reader.GetString(1)
+                : System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(path)));
+        }
+        return folders;
+    }
+
+    public int GetOpcSwVersion(int subtypeId, int controllerId, int hwVersion, string? execution = null) =>
+        GetLastActiveFwVersion(subtypeId, controllerId, hwVersion, execution)?.SwVersion ?? 1;
+
     /// <summary>Номера версий, которые для этой пары подтип/контроллер уже ЗАВОДИЛИСЬ — включая
     /// удалённые (deleted_at) и откатанные. Именно этот список досмотр диска (HierarchyService.
     /// PlanFwSync/ScanFwDisk) считает «уже известными» и не заводит по ним новых записей.
@@ -780,7 +805,7 @@ public partial class Database
     /// общая на весь подтип, см. PlanFwSync).</summary>
     public HashSet<string> GetKnownVersionRaws(int subtypeId, int? controllerId)
     {
-        var sql = "SELECT version_raw FROM fw_versions WHERE subtype_id=@s";
+        var sql = "SELECT version_raw FROM fw_versions WHERE subtype_id=@s AND is_opc=0";
         if (controllerId is not null) sql += " AND controller_id=@c";
 
         var result = new HashSet<string>(StringComparer.Ordinal);

@@ -21,6 +21,6 @@ public static class FirmwareTestScan
         // Номера из рабочей базы не должны скрывать совпадающие версии тестового дерева.
         return new FwSyncPlan(
             plan.Targets.Select(t => t with { KnownVersions = new HashSet<string>() }).ToList(),
-            plan.OpcTargets?.Select(t => t with { KnownVersions = new HashSet<string>() }).ToList());
+            plan.OpcTargets?.Select(t => t with { KnownFolders = new HashSet<string>() }).ToList());
     }
 }

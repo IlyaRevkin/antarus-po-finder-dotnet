@@ -139,6 +139,7 @@ public partial class LegacyImportDialog : Window
             set { if (_result == value) return; _result = value; OnPropertyChanged(); }
         }
 
+        public bool IsOpc => !string.IsNullOrWhiteSpace(RequestNum) || !string.IsNullOrWhiteSpace(CabinetSn);
         public bool Ready => Group is not null && Subtype is not null && Modification is not null;
 
         public void UseUnpacked(string folder, string mainFile, List<string> extras)
@@ -341,7 +342,8 @@ public partial class LegacyImportDialog : Window
             return;
         }
 
-        var todo = _rows.Where(r => r.Take && r.Ready).ToList();
+        // Сначала переносим обычные версии, чтобы ОПЦ видели все основы из этой партии.
+        var todo = _rows.Where(r => r.Take && r.Ready).OrderBy(r => r.IsOpc).ToList();
         if (todo.Count == 0) return;
 
         var reply = AppMessageBox.Show(
@@ -448,7 +450,11 @@ public partial class LegacyImportDialog : Window
             VersionDate = DateFromFileCheck.IsChecked == true && row.Finding.Modified > DateTime.MinValue
                 ? row.Finding.Modified
                 : null,
-            OpcEnabled = row.RequestNum.Trim().Length > 0 || row.CabinetSn.Trim().Length > 0,
+            OpcEnabled = row.IsOpc,
+            // Старое дерево не различает исполнения. Берём основу по всей линейке шкафа.
+            OpcBaseSwVersion = row.IsOpc
+                ? _services.Db.GetOpcSwVersion(row.Subtype!.Id!.Value, row.Modification!.ControllerId, row.Modification.HwVersion)
+                : null,
             RequestNumRaw = row.RequestNum.Trim(),
             CabinetSnRaw = row.CabinetSn.Trim(),
             RootPath = _services.Cfg.RootPath(),

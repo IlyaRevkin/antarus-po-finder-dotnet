@@ -62,6 +62,14 @@ public sealed class FwVersionNumber : IComparable<FwVersionNumber>
         return new FwVersionNumber(raw, eqPrefix, subPrefix, hwVersion, swVersion, dtStr);
     }
 
+    public FwVersionNumber WithSwVersion(int swVersion)
+    {
+        // Не подставляем сегодняшнюю дату вместо отсутствующей или повреждённой.
+        DateTime? date = DtStr.Length == 0 ? null
+            : DateTime.ParseExact(DtStr, "yyyyMMdd_HHmm", CultureInfo.InvariantCulture);
+        return Build(EqPrefix, SubPrefix, HwVersion, swVersion, date, includeDate: date.HasValue);
+    }
+
     public static FwVersionNumber? Parse(string s)
     {
         var m = ParsePattern.Match(s.Trim());

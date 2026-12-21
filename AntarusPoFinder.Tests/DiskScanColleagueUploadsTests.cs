@@ -78,6 +78,70 @@ public class DiskScanColleagueUploadsTests : IDisposable
 
     // ── Папка ОПЦ ─────────────────────────────────────────────────────────
 
+    [Fact]
+    public void OpcImport_InheritsOrdinarySw_EvenWhenScannedFirst_AndDoesNotReimport()
+    {
+        var (group, subtype, mod) = Cabinet();
+        SeedOnDisk("3.0.0005.0004", false, "base.psl");
+        SeedOnDisk("3.0.0006.0099", false, "other.psl");
+        foreach (var request in new[] { "06219", "32277" })
+        {
+            var dir = _hierarchy.FwPath(Root, group.Name, subtype.Name, mod.ControllerName,
+                "3.0.0005.0050", isOpc: true, requestNum: request);
+            SeedFolder(dir, "3.0.0005.0050", "custom.psl", Array.Empty<string>());
+        }
+        SeedLegacyOpc("3.0.0005.0049.20260818_1020", "old.psl");
+        var scan = HierarchyService.ScanFwDisk(_hierarchy.PlanFwSync(Root));
+        scan.Candidates.Reverse();
+        Assert.Equal(5, _hierarchy.ImportFwCandidates(scan).Added);
+        var opc = _db.GetFwVersions().Where(v => v.IsOpc).ToList();
+        Assert.Equal(3, opc.Count);
+        Assert.All(opc, v => Assert.Equal(4, v.SwVersion));
+        Assert.Equal(2, opc.Count(v => v.VersionRaw == "3.0.0005.0004"));
+        Assert.Contains(opc, v => v.VersionRaw == "3.0.0005.0004.20260818_1020");
+        Assert.Equal(5, _db.GetNextSwVersion(subtype.Id!.Value, mod.ControllerId, 5));
+        Assert.Equal(0, Scan().Added);
+    }
+
+    [Fact]
+    public void OpcRenumber_PreviewsThenRepairsOnlyMismatches_KeepingDateAndPaths()
+    {
+        var (_, subtype, mod) = Cabinet();
+        int Add(int hw, int sw, string raw, bool opc = true) => _db.AddFwVersion(new FwVersionRecord
+        {
+            SubtypeId = subtype.Id!.Value, ControllerId = mod.ControllerId,
+            EqPrefix = 3, SubPrefix = 0, HwVersion = hw, SwVersion = sw,
+            VersionRaw = raw, DtStr = FwVersionNumber.Parse(raw)?.DtStr ?? "",
+            IsOpc = opc, DiskPath = Path.Combine(Root, raw), Filename = "original.psl"
+        });
+        var ordinary = Add(5, 4, "3.0.0005.0004", false);
+        var dated = Add(5, 50, "3.0.0005.0050.20260818_1020");
+        var noBase = Add(6, 9, "3.0.0006.0009");
+        Add(5, 4, "3.0.0005.0004");
+        var bad = Add(5, 7, "3.0.0005.0007.20261301_0000");
+
+        using var snapshot = Database.OpenMemorySnapshot(_dbFile.Path);
+        var preview = snapshot.RenumberOpc();
+        Assert.Equal(2, preview.Count);
+        Assert.Equal(3, preview.Sum(l => l.Mismatches.Count));
+        Assert.Equal(50, snapshot.GetFwVersionById(dated)!.SwVersion);
+        Assert.Equal(50, _db.GetFwVersionById(dated)!.SwVersion);
+
+        var report = _db.RenumberOpc(apply: true);
+        Assert.Equal(2, report.SelectMany(l => l.Mismatches).Count(r => r.NewRaw != null));
+        var repaired = _db.GetFwVersionById(dated)!;
+        Assert.Equal(4, repaired.SwVersion);
+        Assert.Equal("3.0.0005.0004.20260818_1020", repaired.VersionRaw);
+        Assert.Equal("20260818_1020", repaired.DtStr);
+        Assert.Equal(Path.Combine(Root, "3.0.0005.0050.20260818_1020"), repaired.DiskPath);
+        Assert.Equal("original.psl", repaired.Filename);
+        Assert.Equal("3.0.0006.0001", _db.GetFwVersionById(noBase)!.VersionRaw);
+        Assert.Equal(4, _db.GetFwVersionById(ordinary)!.SwVersion);
+        var skipped = Assert.Single(_db.RenumberOpc().SelectMany(l => l.Mismatches));
+        Assert.Equal(bad, skipped.Id);
+        Assert.NotNull(skipped.SkipReason);
+    }
+
     /// <summary>Папка «ОПЦ» лежит рядом с папками контроллеров и общая на все — досмотр её вообще не
     /// открывал, и нестандартная версия коллеги не появлялась здесь никогда.</summary>
     [Fact]
@@ -89,7 +153,7 @@ public class DiskScanColleagueUploadsTests : IDisposable
         var result = Scan();
 
         Assert.Equal(1, result.Added);
-        var stored = Stored("3.0.005.0777");
+        var stored = Stored("3.0.0005.0001");
         Assert.Equal(mod.ControllerId, stored.ControllerId);
         Assert.True(stored.IsOpc);
     }
@@ -101,7 +165,7 @@ public class DiskScanColleagueUploadsTests : IDisposable
 
         Scan();
 
-        var stored = Stored("3.0.005.0778");
+        var stored = Stored("3.0.0005.0001");
         Assert.Equal("01312", stored.RequestNum);
         Assert.Equal("00042", stored.CabinetSn);
     }
@@ -132,7 +196,7 @@ public class DiskScanColleagueUploadsTests : IDisposable
         var result = Scan();
 
         Assert.Equal(1, result.Added);
-        var stored = Stored("3.0.999.0001");
+        var stored = Stored("3.0.0999.0001");
         Assert.Equal(mod.ControllerId, stored.ControllerId);
         Assert.True(stored.IsOpc);
     }
@@ -152,7 +216,7 @@ public class DiskScanColleagueUploadsTests : IDisposable
         var result = Scan();
 
         Assert.Equal(1, result.Added);
-        var stored = Stored("3.0.005.0781");
+        var stored = Stored("3.0.0005.0001");
         Assert.Equal("01312", stored.RequestNum);
         Assert.Equal("00042", stored.CabinetSn);
         Assert.Equal(mod.ControllerId, stored.ControllerId);

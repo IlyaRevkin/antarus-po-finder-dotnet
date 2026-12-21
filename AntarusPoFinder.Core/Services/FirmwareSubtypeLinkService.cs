@@ -251,12 +251,14 @@ public static class FirmwareSubtypeLinkService
     }
 
     /// <summary>Номер версии копии: префикс типа тот же, префикс подтипа — СВОЙ, hw тот же (это
-    /// свойство контроллера), sw — следующий свободный в ряду этого подтипа. Дата/время берутся у
+    /// свойство контроллера), sw у ОПЦ наследуется от основы подтипа. Дата/время берутся у
     /// исходной версии: сборка одна и та же, и разводить их временем копирования значило бы врать про
     /// то, когда программу собрали. У версии без штампа времени копия тоже без штампа.</summary>
     private static FwVersionNumber NextNumberFor(Database db, FwVersionRecord primary, EquipmentSubType extra)
     {
-        var sw = db.GetNextSwVersion(extra.Id!.Value, primary.ControllerId, primary.HwVersion);
+        var sw = primary.IsOpc
+            ? db.GetOpcSwVersion(extra.Id!.Value, primary.ControllerId, primary.HwVersion)
+            : db.GetNextSwVersion(extra.Id!.Value, primary.ControllerId, primary.HwVersion);
         if (string.IsNullOrEmpty(primary.DtStr))
             return FwVersionNumber.Build(primary.EqPrefix, extra.Prefix, primary.HwVersion, sw, includeDate: false);
 

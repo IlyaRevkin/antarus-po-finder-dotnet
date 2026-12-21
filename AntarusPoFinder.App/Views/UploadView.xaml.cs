@@ -809,8 +809,7 @@ public partial class UploadView : UserControl
             var execution = FwExecution.Normalize(ExecutionCombo?.Text);
             int swInt = IsOpc
                 ? SelectedOpcBaseSw
-                    ?? _services.Db.GetLastActiveFwVersion(subtype.Id!.Value, mod.ControllerId, hwInt, execution)?.SwVersion
-                    ?? _services.Db.GetNextSwVersion(subtype.Id!.Value, mod.ControllerId, hwInt)
+                    ?? _services.Db.GetOpcSwVersion(subtype.Id!.Value, mod.ControllerId, hwInt, execution)
                 : KeepSwVersionCheck.IsChecked == true
                     ? _services.Db.GetLastActiveFwVersion(subtype.Id!.Value, mod.ControllerId, hwInt, execution)?.SwVersion
                         ?? _services.Db.GetNextSwVersion(subtype.Id!.Value, mod.ControllerId, hwInt)

@@ -101,7 +101,7 @@ public class FirmwareUploadRequest
     /// заявки и серийник шкафа — попадают в имя папки и файла, а не в сам номер версии.
     ///
     /// null — основу не выбирали: тогда ею считается текущая последняя версия шкафа, а если версий
-    /// нет вовсе — обычный следующий номер. Поведение не зависит от того, успела ли форма заполнить
+    /// нет вовсе — единица. Поведение не зависит от того, успела ли форма заполнить
     /// список (то же правило, что и у SwVersionChoiceApplies).</summary>
     public int? OpcBaseSwVersion { get; set; }
 
@@ -565,10 +565,9 @@ public static class FirmwareUploadService
             // ОПЦ собирается НА ОСНОВЕ уже имеющейся прошивки и номера обычной линейки не расходует
             // (см. Database.GetNextSwVersion — ОПЦ-строки в MAX не входят). Номер берётся у выбранной
             // основы; основу не выбрали — у текущей последней версии шкафа; версий нет вовсе (самая
-            // первая загрузка в эту комбинацию) — обычный следующий номер, брать больше неоткуда.
+            // первая загрузка в эту комбинацию) — начинаем с единицы.
             swInt = request.OpcBaseSwVersion
-                    ?? db.GetLastActiveFwVersion(subOption.Id!.Value, mod.ControllerId, hwInt, execution)?.SwVersion
-                    ?? db.GetNextSwVersion(subOption.Id!.Value, mod.ControllerId, hwInt);
+                    ?? db.GetOpcSwVersion(subOption.Id!.Value, mod.ControllerId, hwInt, execution);
             fwv = FwVersionNumber.Build(group.Prefix, subOption.Prefix, hwInt, swInt, request.VersionDate,
                 includeDate: request.IncludeDateInVersion);
         }
