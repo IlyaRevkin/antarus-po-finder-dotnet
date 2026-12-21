@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using AntarusPoFinder.Core.Domain;
 using AntarusPoFinder.Core.Services;
 
@@ -21,25 +21,29 @@ public partial class Database
             return DateTime.TryParseExact(v.DtStr, "yyyyMMdd_HHmm", CultureInfo.InvariantCulture,
                 DateTimeStyles.None, out var dt) ? dt : null;
 
+        // Дата ФАЙЛА идёт раньше даты загрузки намеренно. У импортированных записей upload_date —
+        // это минута импорта дерева, одна на сотни версий: номера из неё вышли бы одинаковыми и
+        // разъезжались бы искусственным сдвигом минут. У самих файлов прошивок дата настоящая.
+        if (!string.IsNullOrWhiteSpace(v.Filename) && Path.GetFileName(v.Filename) == v.Filename
+            && Path.IsPathFullyQualified(v.DiskPath))
+            foreach (var folder in VersionLayout.FirmwareFolders(v.DiskPath))
+            {
+                try
+                {
+                    var file = new FileInfo(Path.Combine(folder, v.Filename));
+                    if (file.Exists && file.LastWriteTimeUtc > DateTime.FromFileTimeUtc(0))
+                        return file.LastWriteTime;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+                {
+                    // У старой раскладки файл может лежать прямо в папке версии.
+                }
+            }
+
         if (DateTime.TryParseExact(v.UploadDate, ["yyyy-MM-dd HH:mm:ss.FFFFFFF", "yyyy-MM-dd HH:mm",
                 "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK", "yyyyMMdd_HHmm"], CultureInfo.InvariantCulture,
                 DateTimeStyles.AllowWhiteSpaces, out var upload)) return upload;
 
-        if (string.IsNullOrWhiteSpace(v.Filename) || Path.GetFileName(v.Filename) != v.Filename
-            || !Path.IsPathFullyQualified(v.DiskPath)) return null;
-        foreach (var folder in VersionLayout.FirmwareFolders(v.DiskPath))
-        {
-            try
-            {
-                var file = new FileInfo(Path.Combine(folder, v.Filename));
-                if (file.Exists && file.LastWriteTimeUtc > DateTime.FromFileTimeUtc(0))
-                    return file.LastWriteTime;
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
-            {
-                // У старой раскладки файл может лежать прямо в папке версии.
-            }
-        }
         return null;
     }
 
