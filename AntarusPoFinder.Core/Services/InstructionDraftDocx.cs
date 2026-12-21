@@ -21,6 +21,7 @@ public static class InstructionDraftDocx
         var xml = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>");
         Paragraph(xml, "Черновик инструкции", true);
         Paragraph(xml, draft.Firmware, true);
+        if (draft.CabinetDetails.Length > 0) Paragraph(xml, draft.CabinetDetails, true);
         foreach (var block in draft.Blocks)
         {
             Paragraph(xml, block.Title, true);

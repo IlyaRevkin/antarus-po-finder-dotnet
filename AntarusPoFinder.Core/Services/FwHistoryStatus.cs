@@ -5,7 +5,8 @@ using AntarusPoFinder.Core.Domain;
 
 namespace AntarusPoFinder.Core.Services;
 
-/// <summary>Статус версии внутри истории ОДНОГО шкафа (подтип + контроллер).
+/// <summary>Статус версии внутри истории пары «подтип + контроллер».
+/// Обычные версии образуют одну линейку, у ОПЦ своя линейка для каждой пары «заявка + SN».
 ///
 /// Поле status в БД знает ровно два состояния: 'active' и 'rolled_back' — то есть «активны» там все
 /// версии, которые не откатывали, включая давно замененные. В окне истории это выглядело так, будто
@@ -57,6 +58,23 @@ public static class FwHistoryStatus
     /// группе (обычный случай) результат в точности совпадает с прежним поведением: «текущая» —
     /// первая живая версия своей hw-группы по естественному порядку.</summary>
     public static List<string> Labels(IReadOnlyList<FwVersionRecord> newestFirst)
+    {
+        var labels = new string[newestFirst.Count];
+        // Сохраняем исходный порядок строк даже при чередовании разных шкафов.
+        foreach (var group in newestFirst.Select((v, index) => (v, index))
+                     .GroupBy(x => LineKey(x.v)))
+        {
+            var current = LineLabels(group.Select(x => x.v).ToList());
+            int i = 0;
+            foreach (var item in group) labels[item.index] = current[i++];
+        }
+        return labels.ToList();
+    }
+
+    internal static (bool IsOpc, string Request, string Sn) LineKey(FwVersionRecord version) =>
+        version.IsOpc ? (true, version.RequestNum.Trim(), version.CabinetSn.Trim()) : (false, "", "");
+
+    private static List<string> LineLabels(IReadOnlyList<FwVersionRecord> newestFirst)
     {
         // «Живые» — те, что вообще выдаются: ни откатанные, ни выключенные (FwStatus.IsHidden).
         // Выключенная версия не может быть «текущей» и не заменяет соседей — иначе выключение одной

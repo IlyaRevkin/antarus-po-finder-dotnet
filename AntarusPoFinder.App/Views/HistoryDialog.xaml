@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="clr-namespace:AntarusPoFinder.App.Views"
         Icon="pack://application:,,,/AntarusPoFinder.App;component/Assets/icon.ico"
-        Title="История версий" Width="880" Height="520" MinWidth="600" MinHeight="400"
+        Title="История версий" Width="990" Height="520" MinWidth="600" MinHeight="400"
         Background="{DynamicResource BgBrush}"
         WindowStartupLocation="CenterOwner">
     <Window.Resources>
@@ -26,18 +26,30 @@
         <GridSplitter Grid.Row="0" Height="0"/>
         <Grid Grid.Row="0">
             <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="2*"/>
                 <RowDefinition Height="6"/>
                 <RowDefinition Height="1*"/>
             </Grid.RowDefinitions>
 
-            <DataGrid Grid.Row="0" x:Name="VersionsGrid" AutoGenerateColumns="False"
+            <ComboBox x:Name="KindFilter" Grid.Row="0" HorizontalAlignment="Left"
+                      Width="150" Margin="0,0,0,8" AutomationProperties.Name="Тип версии">
+                <ComboBoxItem Content="Все"/>
+                <ComboBoxItem Content="Обычные"/>
+                <ComboBoxItem Content="ОПЦ"/>
+            </ComboBox>
+            <DataGrid Grid.Row="1" x:Name="VersionsGrid" AutoGenerateColumns="False"
                       SelectionChanged="VersionsGrid_SelectionChanged" MouseDoubleClick="VersionsGrid_MouseDoubleClick">
                 <DataGrid.Columns>
-                    <DataGridTemplateColumn Header="Версия" Width="180">
+                    <DataGridTemplateColumn Header="Версия" Width="270">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
-                                <views:CopyableVersionText Text="{Binding VersionRaw}" Margin="6,0"/>
+                                <StackPanel Margin="6,3" VerticalAlignment="Center">
+                                    <views:CopyableVersionText Text="{Binding VersionRaw}"/>
+                                    <TextBlock Text="{Binding OpcInfo}" TextWrapping="Wrap" FontSize="12"
+                                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridCell}}"
+                                               FontWeight="Normal" Visibility="{Binding OpcVisibility}"/>
+                                </StackPanel>
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
@@ -67,9 +79,9 @@
                 </DataGrid.RowStyle>
             </DataGrid>
 
-            <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent"/>
+            <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" Background="Transparent"/>
 
-            <Grid Grid.Row="2" Margin="0,4,0,0">
+            <Grid Grid.Row="3" Margin="0,4,0,0">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="Auto"/>

@@ -3457,12 +3457,13 @@ public partial class SearchView : UserControl
         if (_historyWindows.TryGetValue((result.SubtypeId, result.ControllerId), out var opened) &&
             opened.IsLoaded)
         {
+            opened.ShowLine(versions, result.IsOpc);
             if (opened.WindowState == WindowState.Minimized) opened.WindowState = WindowState.Normal;
             opened.Activate();
             return;
         }
 
-        var dlg = new HistoryDialog(result.Name, versions, _services, result.SubtypeId, result.ControllerId, _host)
+        var dlg = new HistoryDialog(result.Name, versions, _services, result.SubtypeId, result.ControllerId, _host, result.IsOpc)
         {
             Owner = Window.GetWindow(this)
         };

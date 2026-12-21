@@ -96,7 +96,7 @@ public sealed class InstructionQueueView : UserControl
                     catch (Exception ex) { return S3Client.Result.Fail("PDF опубликован по адресу " + result.Url + ", но ссылка не записана в историю: " + ex.Message); }
                     return result;
                 };
-            new InstructionDraftWindow(row.Equipment, row.Number, attach, publish) { Owner = Window.GetWindow(this) }.ShowDialog();
+            new InstructionDraftWindow(row.Equipment, row.Number, attach, publish, record: row.Version) { Owner = Window.GetWindow(this) }.ShowDialog();
             await RefreshAsync();
         };
         skip.Click += async (_, _) => await ToggleSkipAsync();
@@ -316,6 +316,6 @@ public sealed class InstructionQueueView : UserControl
     {
         var equipment = version is null ? "Без привязки к прошивке" : $"{version.GroupName} / {version.SubtypeName} / {version.CtrlName}";
         var number = version is null ? "Версия не выбрана" : $"{version.VersionRaw} — статус не подтверждён";
-        return new InstructionDraftWindow(equipment, number, localOnly: true);
+        return new InstructionDraftWindow(equipment, number, localOnly: true, record: version);
     }
 }

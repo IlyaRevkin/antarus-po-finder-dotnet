@@ -1162,13 +1162,17 @@ public partial class Database
         ExecuteNonQuery("""
             UPDATE fw_versions SET manual_current=0
             WHERE subtype_id=@s AND controller_id=@c AND hw_version=@h
-              AND IFNULL(execution,'') = @e
+              AND IFNULL(execution,'') = @e AND IFNULL(is_opc,0)=@opc
+              AND (@opc=0 OR (TRIM(IFNULL(request_num,''))=@request AND TRIM(IFNULL(cabinet_sn,''))=@sn))
             """, cmd =>
         {
             cmd.Parameters.AddWithValue("@s", v.SubtypeId);
             cmd.Parameters.AddWithValue("@c", v.ControllerId);
             cmd.Parameters.AddWithValue("@h", v.HwVersion);
             cmd.Parameters.AddWithValue("@e", FwExecution.Normalize(v.Execution));
+            cmd.Parameters.AddWithValue("@opc", v.IsOpc ? 1 : 0);
+            cmd.Parameters.AddWithValue("@request", v.RequestNum.Trim());
+            cmd.Parameters.AddWithValue("@sn", v.CabinetSn.Trim());
         });
         ExecuteNonQuery("UPDATE fw_versions SET manual_current=1 WHERE id=@id", cmd => cmd.Parameters.AddWithValue("@id", fwVersionId));
         return true;

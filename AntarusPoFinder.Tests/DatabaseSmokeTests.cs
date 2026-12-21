@@ -299,7 +299,8 @@ public class DatabaseSmokeTests
 
     // ── Ручной статус («Сделать текущей» / «Вернуть в активные») ────────────────
 
-    private static int Seed(Database db, EquipmentGroup group, EquipmentSubType subtype, ControllerModification mod, int sw, string status = "active") =>
+    private static int Seed(Database db, EquipmentGroup group, EquipmentSubType subtype, ControllerModification mod, int sw, string status = "active",
+        string sn = "") =>
         db.AddFwVersion(new FwVersionRecord
         {
             SubtypeId = subtype.Id!.Value,
@@ -314,6 +315,9 @@ public class DatabaseSmokeTests
             DiskPath = "",
             Description = "test",
             Status = status,
+            IsOpc = sn.Length > 0,
+            RequestNum = sn.Length > 0 ? "70102" : "",
+            CabinetSn = sn,
         });
 
     [Fact]
@@ -329,7 +333,13 @@ public class DatabaseSmokeTests
         var id1 = Seed(db, group, subtype, mod, 1);
         var id2 = Seed(db, group, subtype, mod, 2);
 
+        var first = Seed(db, group, subtype, mod, 3, sn: "Ш1");
+        var second = Seed(db, group, subtype, mod, 4, sn: "Ш2");
+        Assert.True(db.SetFwVersionManualCurrent(first));
+        Assert.True(db.SetFwVersionManualCurrent(second));
         Assert.True(db.SetFwVersionManualCurrent(id1));
+        Assert.True(db.GetFwVersionById(first)!.ManualCurrent);
+        Assert.True(db.GetFwVersionById(second)!.ManualCurrent);
         Assert.True(db.GetFwVersionById(id1)!.ManualCurrent);
         Assert.False(db.GetFwVersionById(id2)!.ManualCurrent);
 

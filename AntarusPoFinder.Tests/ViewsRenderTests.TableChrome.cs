@@ -18,6 +18,24 @@ public partial class ViewsRenderTests
         public void Highlight() => IsHighlighted = true;
     }
 
+    [Fact]
+    public void HistoryKindFilterFollowsSourceWhenWindowIsReused() => Ui.Run(() =>
+    {
+        var versions = new System.Collections.Generic.List<Core.Domain.FwVersionRecord>
+        {
+            new() { VersionRaw = "2.1.0004.0050", IsOpc = true, RequestNum = "70102", CabinetSn = "Ш1" },
+            new() { VersionRaw = "2.1.0004.0004" },
+            new() { VersionRaw = "2.1.0004.0003" }
+        };
+        var history = new HistoryDialog("КНС", versions, Services(), 0, 0, new SilentHost(), isOpc: true);
+        Assert.Single(history.VersionsGrid.Items.Cast<object>());
+        history.KindFilter.SelectedIndex = 0;
+        Assert.Equal(3, history.VersionsGrid.Items.Count);
+        history.ShowLine(versions, isOpc: false);
+        Assert.Equal(2, history.VersionsGrid.Items.Count);
+        history.Close();
+    });
+
     [Theory]
     [InlineData("Dark")]
     [InlineData("Light")]

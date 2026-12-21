@@ -13,6 +13,25 @@ public class FwHistoryStatusTests
         new() { HwVersion = hw, SwVersion = sw, VersionRaw = $"1.1.{hw:000}.{sw:0000}", Status = status };
 
     [Fact]
+    public void CurrentIsIndependentForStandardAndEachRequestAndCabinet()
+    {
+        static FwVersionRecord Cabinet(string request, string sn, int sw) => new()
+        {
+            IsOpc = true, RequestNum = request, CabinetSn = sn, HwVersion = 4, SwVersion = sw
+        };
+        var labels = FwHistoryStatus.Labels(new[]
+        {
+            Cabinet("70102", "Ш1", 50), V(4, 4), Cabinet("70102", "Ш2", 49),
+            Cabinet("70103", "Ш1", 48), Cabinet("70102", "Ш1", 47), V(4, 3)
+        });
+        Assert.Equal(new[]
+        {
+            FwHistoryStatus.Current, FwHistoryStatus.Current, FwHistoryStatus.Current,
+            FwHistoryStatus.Current, FwHistoryStatus.Superseded, FwHistoryStatus.Superseded
+        }, labels);
+    }
+
+    [Fact]
     public void OnlyNewestVersionIsCurrent_RestAreSuperseded()
     {
         var versions = new List<FwVersionRecord> { V(1, 3), V(1, 2), V(1, 1) };

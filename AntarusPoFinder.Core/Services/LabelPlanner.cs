@@ -105,6 +105,16 @@ public sealed record LabelPlan
 /// раскладка не имеет права ни при каких значениях настроек.</summary>
 public static class LabelPlanner
 {
+    // Номер и метка сборки печатаются целиком на отдельных строках.
+    public static string VersionText(string raw, Domain.FwVersionRecord? record)
+    {
+        if (Domain.FwVersionNumber.Parse(raw) is { DtStr.Length: > 0 } version)
+            raw = version.Raw[..version.Raw.LastIndexOf('.')] + "\n" + version.DtStr;
+        if (record?.IsOpc == true && OpcLayout.CabinetDetails(record.RequestNum, record.CabinetSn, "\n") is { Length: > 0 } details)
+            raw += "\n" + details;
+        return raw;
+    }
+
     /// <summary>Минимальная ширина текстовой колонки рядом с кодом. Уже — и заголовок превращается в
     /// лесенку из одной буквы, поэтому вместо этого текст переезжает под код.</summary>
     public const double MinTextMm = 16;

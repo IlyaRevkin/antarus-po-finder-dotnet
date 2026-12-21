@@ -17,6 +17,9 @@ public partial class HistoryDialog : Window
     private class Row
     {
         public FwVersionRecord Record { get; init; } = null!;
+        public Visibility OpcVisibility => Record.IsOpc ? Visibility.Visible : Visibility.Collapsed;
+        public string OpcInfo => OpcLayout.CabinetDetails(Record.RequestNum, Record.CabinetSn) is { Length: > 0 } details
+            ? $"ОПЦ · {details}" : "ОПЦ";
         public string VersionRaw => Record.VersionRaw;
         public string DateDisplay => Record.DtStr.Length == 13
             ? $"{Record.DtStr[6..8]}.{Record.DtStr[4..6]}.{Record.DtStr[0..4]} {Record.DtStr[9..11]}:{Record.DtStr[11..13]}"
@@ -35,6 +38,7 @@ public partial class HistoryDialog : Window
         public string StatusLabel { get; init; } = "";
     }
 
+    private List<Row> _rows = new();
     private readonly AppServices _services;
     private readonly IAppHost _host;
     private readonly int _subtypeId;
@@ -50,7 +54,7 @@ public partial class HistoryDialog : Window
     /// актуальным — см. FwHistoryStatus; versions приходят от новых к старым, как их отдаёт
     /// Database.GetFwVersionsHistory.</summary>
     public HistoryDialog(string cabinetTitle, List<FwVersionRecord> versions,
-        AppServices services, int subtypeId, int controllerId, IAppHost host)
+        AppServices services, int subtypeId, int controllerId, IAppHost host, bool isOpc = false)
     {
         InitializeComponent();
         Title = $"История версий — {cabinetTitle}";
@@ -60,6 +64,13 @@ public partial class HistoryDialog : Window
         _subtypeId = subtypeId;
         _controllerId = controllerId;
 
+        ShowLine(versions, isOpc);
+        KindFilter.SelectionChanged += (_, _) => ApplyFilter(_selectedRecord?.Id);
+    }
+
+    public void ShowLine(List<FwVersionRecord> versions, bool isOpc)
+    {
+        KindFilter.SelectedIndex = isOpc ? 2 : 1;
         LoadRows(versions, selectVersionId: null);
     }
 
@@ -84,13 +95,24 @@ public partial class HistoryDialog : Window
     private void LoadRows(List<FwVersionRecord> versions, int? selectVersionId)
     {
         var labels = FwHistoryStatus.Labels(versions);
-        var rows = versions.Select((v, i) => new Row
+        _rows = versions.Select((v, i) => new Row
         {
             Record = v,
             IsCurrent = labels[i] == FwHistoryStatus.Current,
             StatusLabel = labels[i],
             UsageTotal = v.Id is int id ? _services.Db.GetFwUsageTotal(id) : 0,
         }).ToList();
+        ApplyFilter(selectVersionId);
+    }
+
+    private void ApplyFilter(int? selectVersionId)
+    {
+        var rows = KindFilter.SelectedIndex switch
+        {
+            1 => _rows.Where(r => !r.Record.IsOpc).ToList(),
+            2 => _rows.Where(r => r.Record.IsOpc).ToList(),
+            _ => _rows
+        };
         VersionsGrid.ItemsSource = rows;
 
         var pick = selectVersionId is int want ? rows.FirstOrDefault(r => r.Record.Id == want) : null;

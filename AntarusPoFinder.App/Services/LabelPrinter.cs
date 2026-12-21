@@ -235,11 +235,22 @@ public static class LabelPrinter
         if (!string.IsNullOrWhiteSpace(title)) stack.Children.Add(Text(title, plan.TitlePt, bold: true));
         // Своя строка человека идёт после версии тем же кеглем — место под неё отвела раскладка
         // (LabelPlanner.TextBlockHeightMm), здесь только раскладывается.
-        foreach (var line in new[] { subtitle, note })
+        var gap = new Thickness(0, MmToDiu(LabelPlanner.CaptionGapMm), 0, 0);
+        if (!string.IsNullOrWhiteSpace(subtitle))
         {
-            if (string.IsNullOrWhiteSpace(line)) continue;
-            var extra = Text(line, plan.SubtitlePt, bold: false);
-            extra.Margin = new Thickness(0, MmToDiu(LabelPlanner.CaptionGapMm), 0, 0);
+            // Узкая этикетка: уменьшаем весь блок номера, не разрезая дату или SN.
+            var version = Text(subtitle, plan.SubtitlePt, bold: false);
+            version.TextWrapping = TextWrapping.NoWrap;
+            stack.Children.Add(new Viewbox
+            {
+                Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
+                HorizontalAlignment = HorizontalAlignment.Left, Margin = gap, Child = version
+            });
+        }
+        if (!string.IsNullOrWhiteSpace(note))
+        {
+            var extra = Text(note, plan.SubtitlePt, bold: false);
+            extra.Margin = gap;
             stack.Children.Add(extra);
         }
 

@@ -34,7 +34,11 @@ public static class InstructionHtmlPolicy
             if (owner is null) return false;
             // Папка версии — прежнее правило. Иначе это общая папка линейки: между «ПО» и слотом
             // остаются группа/подтип/контроллер, то есть два или три сегмента, и не больше.
-            if (FwVersionNumber.Parse(Path.GetFileName(owner)) is not null)
+            // В ОПЦ папка шкафа заменяет номер версии только на штатной глубине
+            // ПО / тип / [подтип /] контроллер / ОПЦ / шкаф / Инструкция / файл.
+            var inOpc = parts.Length is 7 or 8
+                && parts[^4].Equals(HierarchyFolders.Opc, StringComparison.OrdinalIgnoreCase);
+            if (inOpc || FwVersionNumber.Parse(Path.GetFileName(owner)) is not null)
                 return string.Equals(folder, VersionLayout.SlotFolder(owner, HierarchyFolders.Instructions), StringComparison.OrdinalIgnoreCase);
             return parts.Length is 5 or 6;
         }

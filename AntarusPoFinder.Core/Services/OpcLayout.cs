@@ -29,6 +29,14 @@ namespace AntarusPoFinder.Core.Services;
 /// <see cref="FindMigratedFolder"/> на каждой машине (см. HierarchyService.RepairOpcDiskPaths).</summary>
 public static class OpcLayout
 {
+    public static string CabinetDetails(string? requestNum, string? cabinetSn, string separator = " · ")
+    {
+        var fields = new List<string>();
+        if (!string.IsNullOrWhiteSpace(requestNum)) fields.Add($"Заявка {requestNum.Trim()}");
+        if (!string.IsNullOrWhiteSpace(cabinetSn)) fields.Add($"Шкаф SN{cabinetSn.Trim()}");
+        return string.Join(separator, fields);
+    }
+
     /// <summary>Имя папки ОПЦ-версии по её «адресу шкафа». Правило простое и обратимое:
     /// <list type="bullet">
     /// <item><description>есть и заявка, и SN → <c>01312_SN00042</c> (заявка первой: по ней шкаф ищут

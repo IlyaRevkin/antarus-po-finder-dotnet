@@ -447,6 +447,7 @@
                                     <ComboBox x:Name="OpcBaseCombo" Height="34" DisplayMemberPath="Label"
                                               SelectionChanged="OpcBase_SelectionChanged"
                                               ToolTip="Прошивка, на основе которой собрана эта ОПЦ. Её номер sw достанется ОПЦ-версии, а обычная линейка номеров не сдвинется."/>
+                                    <TextBlock x:Name="OpcBaseHint" Margin="0,4,0,0" TextWrapping="Wrap"/>
                                 </StackPanel>
 
                                 <!-- Оба поля в ОДНОЙ сетке, а не в двух подряд: только так подписи

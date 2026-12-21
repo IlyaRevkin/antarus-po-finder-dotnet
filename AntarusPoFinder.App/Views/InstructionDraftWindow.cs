@@ -27,14 +27,15 @@ public sealed class InstructionDraftWindow : Window
     private string? _attachedPath;
 
     public InstructionDraftWindow(string equipment, string version, Func<InstructionDraft, string>? attach = null,
-        Func<string, string, Task<S3Client.Result>>? publish = null, bool localOnly = false)
+        Func<string, string, Task<S3Client.Result>>? publish = null, bool localOnly = false,
+        AntarusPoFinder.Core.Domain.FwVersionRecord? record = null)
     {
         if (localOnly && (attach is not null || publish is not null))
             throw new ArgumentException("Локальный черновик нельзя привязать или опубликовать.");
         _localOnly = localOnly;
         _attach = attach;
         _publish = publish;
-        _draft = InstructionDraft.Create(equipment, version);
+        _draft = InstructionDraft.Create(equipment, version, record);
         Title = "Черновик инструкции — " + version;
         Width = 900; Height = 650; MinWidth = 600; MinHeight = 430;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;

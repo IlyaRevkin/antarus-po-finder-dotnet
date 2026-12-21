@@ -500,6 +500,17 @@ public class InteractiveInstructionSharedFolderTests
             File.WriteAllText(ownFile, "<html></html>");
             Assert.True(InstructionHtmlPolicy.IsInstructionPath(ownFile, root));
 
+            var controller = Path.GetDirectoryName(shared)!;
+            var cabinet = OpcLayout.FolderName("70102", "Ш261235936", "");
+            var opc = VersionLayout.SlotFolder(Path.Combine(controller, "ОПЦ", cabinet), HierarchyFolders.Instructions);
+            Directory.CreateDirectory(opc);
+            var interactive = Path.Combine(opc, "index.htm");
+            File.WriteAllText(interactive, "<html></html>");
+            Assert.Equal(new[] { interactive }, InstructionHtmlPolicy.Companions(opc, root));
+            Assert.False(InstructionHtmlPolicy.IsInstructionPath(Path.Combine(opc, "Архив", "index.htm"), root));
+            Assert.False(InstructionHtmlPolicy.IsInstructionPath(Path.Combine(controller, "Архив", cabinet, "Инструкция", "index.htm"), root));
+            Assert.False(InstructionHtmlPolicy.IsInstructionPath(Path.Combine(controller, "Архив", "ОПЦ", cabinet, "Инструкция", "index.htm"), root));
+
             // Вложенная папка внутри слота документом линейки не становится: туда уезжают
             // прежние редакции, и выкладывать их как действующую инструкцию нельзя.
             var old = Path.Combine(shared, "Прежние редакции");

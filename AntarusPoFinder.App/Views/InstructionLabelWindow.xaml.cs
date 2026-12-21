@@ -46,6 +46,9 @@ public partial class InstructionLabelWindow : Window
     /// уж тем более читать полузаполненную форму.</summary>
     private bool _filling;
 
+    private static string LabelSubtitle(AppServices services, int fwVersionId, string subtitle) =>
+        LabelPlanner.VersionText(subtitle, fwVersionId > 0 ? services.Db.GetFwVersionById(fwVersionId) : null);
+
     public InstructionLabelWindow(AppServices services, IAppHost host, string title, string subtitle,
         string? instructionFile, int fwVersionId = 0, string instructionRecordPath = "")
     {
@@ -53,7 +56,7 @@ public partial class InstructionLabelWindow : Window
         _services = services;
         _host = host;
         _title = title;
-        _subtitle = subtitle;
+        _subtitle = LabelSubtitle(services, fwVersionId, subtitle);
         _layout = LabelLayout.FromConfig(services.Cfg);
 
         var (content, explanation) = ResolveQrContent(services, instructionFile, fwVersionId, instructionRecordPath);
@@ -494,7 +497,7 @@ public partial class InstructionLabelWindow : Window
             if (link.Warning is not null)
                 AppMessageBox.Show(link.Warning, "QR и этикетка", MessageBoxButton.OK, MessageBoxImage.Warning);
             var layout = LabelLayout.FromConfig(services.Cfg);
-            var label = LabelPrinter.BuildLabel(layout, content, title, subtitle, content, layout.EffectiveHoleText(), out _);
+            var label = LabelPrinter.BuildLabel(layout, content, title, LabelSubtitle(services, fwVersionId, subtitle), content, layout.EffectiveHoleText(), out _);
             var outcome = LabelPrinter.Print(label, services.Cfg.LabelPrinter(), $"Этикетка — {title}", layout);
             host.ShowStatus(outcome.Message, category: NotificationCategory.UserActions);
             if (!outcome.Ok)

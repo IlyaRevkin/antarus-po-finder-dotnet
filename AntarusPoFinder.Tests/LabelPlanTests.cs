@@ -46,6 +46,18 @@ public class LabelPlanTests
     /// <summary>Перебор настроек, которые человек реально может выставить в окне макета. Ни одно
     /// сочетание не имеет права дать содержимое за пределами печатной области.</summary>
     [Fact]
+    public void VersionAndBuildStayWholeOnSeparateLines()
+    {
+        const string raw = "2.1.0004.0004.20260930_0747";
+        const string version = "2.1.0004.0004\n20260930_0747";
+        Assert.Equal(version, LabelPlanner.VersionText(raw, null));
+        var opc = LabelPlanner.VersionText(raw, new() { IsOpc = true, RequestNum = "70102", CabinetSn = "Ш261235936" });
+        Assert.Equal(version + "\nЗаявка 70102\nШкаф SNШ261235936", opc);
+        foreach (var width in new[] { 50, 97.5 })
+            Assert.True(LabelPlanner.Plan(new LabelLayout { WidthMm = width }, Title, opc, Url).FitsInsideBand());
+    }
+
+    [Fact]
     public void Plan_KeepsEverythingInsideThePrintableArea_ForEverySettingCombination()
     {
         var checkedCount = 0;

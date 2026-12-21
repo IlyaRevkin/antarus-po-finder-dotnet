@@ -97,6 +97,23 @@ public class MobileSiteTests
     /// <summary>А на самой текущей версии ссылки «актуальная — вон та» быть не должно: она и есть
     /// актуальная, и ссылка на саму себя сбивала бы с толку ровно в том месте, где должна успокаивать.</summary>
     [Fact]
+    public void Card_DoesNotRecommendAnotherCabinetsOpc()
+    {
+        using var dbFile = new TempDb();
+        using var db = new Database(dbFile.Path);
+        var (older, newer) = SeedTwoVersions(db);
+        var source = db.GetFwVersionById(newer)!;
+        db.AddFwVersion(new FwVersionRecord
+        {
+            SubtypeId = source.SubtypeId, ControllerId = source.ControllerId, HwVersion = source.HwVersion,
+            VersionRaw = "2.1.0001.0050.20260930_0747", DtStr = "20260930_0747", SwVersion = 50,
+            IsOpc = true, RequestNum = "70102", CabinetSn = "Ш1", Status = FwStatus.Active
+        });
+        Assert.Contains($"{Base}/v/{newer}", MobileSite.Render(db, $"v/{older}", "", Base).Html);
+        Assert.DoesNotContain("Актуальная сейчас", MobileSite.Render(db, $"v/{newer}", "", Base).Html);
+    }
+
+    [Fact]
     public void Card_OfCurrentVersion_SaysSo_AndOffersNoAlternative()
     {
         using var dbFile = new TempDb();

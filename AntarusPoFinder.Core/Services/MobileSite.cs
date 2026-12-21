@@ -184,7 +184,9 @@ public static partial class MobileSite
         // номеру: текущей может быть отмеченная руками версия, а у разных исполнений и HW текущая
         // своя. Единственное место, где это правило живёт, — FwHistoryStatus, и считать его заново
         // здесь было бы вторым, расходящимся ответом на тот же вопрос.
-        var history = db.GetFwVersionsHistory(row.SubtypeId, row.ControllerId);
+        var line = FwHistoryStatus.LineKey(row);
+        var history = db.GetFwVersionsHistory(row.SubtypeId, row.ControllerId)
+            .Where(v => FwHistoryStatus.LineKey(v) == line).ToList();
         var labels = FwHistoryStatus.Labels(history);
         var status = "";
         string? currentRaw = null;

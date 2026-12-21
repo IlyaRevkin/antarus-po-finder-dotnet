@@ -17,6 +17,26 @@ public class InstructionQueueTests
     public void StateDoesNotConfuseOfflineDiskWithMissingInstruction(bool online, bool exists, bool skip, string expected) =>
         Assert.Equal(expected, InstructionQueue.State(online, exists, skip));
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void InstructionDraftIncludesCabinetOnlyForOpc(bool isOpc)
+    {
+        const string details = "Заявка 70102 · Шкаф SNШ261235936";
+        var record = new FwVersionRecord { IsOpc = isOpc, RequestNum = "70102", CabinetSn = "Ш261235936" };
+        var draft = InstructionDraft.Load(InstructionDraft.Create("КНС", "2.1.0004.0004", record).Save());
+        Assert.Equal(isOpc, draft.Markdown().Contains(details));
+        using var buffer = new MemoryStream();
+        InstructionDraftDocx.Write(buffer, draft);
+        buffer.Position = 0;
+        using var archive = new ZipArchive(buffer, ZipArchiveMode.Read);
+        using var xml = archive.GetEntry("word/document.xml")!.Open();
+        XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        var lines = XDocument.Load(xml).Descendants(w + "t").Select(e => e.Value).ToList();
+        Assert.Equal(draft.Firmware, lines[1]);
+        Assert.Equal(isOpc ? details : "Титульный лист", lines[2]);
+    }
+
     [Fact]
     public void SkipUsesPortableIdentityForOpcAndOrdinaryVersions()
     {

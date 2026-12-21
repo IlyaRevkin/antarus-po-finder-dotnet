@@ -22,11 +22,20 @@ public sealed class InstructionDraft
         public string Text { get; set; } = "";
         public List<Signal> Signals { get; set; } = new();
     }
+    public bool IsOpc { get; set; }
+    public string RequestNum { get; set; } = "";
+    public string CabinetSn { get; set; } = "";
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string CabinetDetails => IsOpc ? OpcLayout.CabinetDetails(RequestNum, CabinetSn) : "";
+
     public string Firmware { get; set; } = "";
     public List<Block> Blocks { get; set; } = new();
     public ControllerConfiguration Hardware { get; set; } = new();
 
-    public static InstructionDraft Create(string equipment, string version) => new() {
+    public static InstructionDraft Create(string equipment, string version, Domain.FwVersionRecord? record = null) => new() {
+        IsOpc = record?.IsOpc == true,
+        RequestNum = record?.RequestNum ?? "",
+        CabinetSn = record?.CabinetSn ?? "",
         Firmware = $"{equipment} — {version}",
         Blocks = new[] { "Титульный лист", "Общие сведения", "Описание контроллера", "Входы и выходы ПЛК / FMR", "Экраны и управление", "Настройки", "Аварии", "Опции", "Обслуживание" }
             .Select(title => new Block { Title = title }).ToList()
@@ -43,7 +52,9 @@ public sealed class InstructionDraft
     }
     public string Markdown()
     {
-        var text = new StringBuilder().AppendLine("# Черновик инструкции").AppendLine().AppendLine(Firmware).AppendLine();
+        var text = new StringBuilder().AppendLine("# Черновик инструкции").AppendLine().AppendLine(Firmware);
+        if (CabinetDetails.Length > 0) text.AppendLine().AppendLine(CabinetDetails);
+        text.AppendLine();
         foreach (var b in Blocks)
         {
             text.AppendLine("## " + b.Title).AppendLine().AppendLine(b.Text).AppendLine();

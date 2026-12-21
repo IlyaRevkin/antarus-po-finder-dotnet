@@ -59,7 +59,7 @@ public partial class UploadView : UserControl
     /// <summary>Строка списка «Базовая версия» у ОПЦ: подпись для человека и сам номер sw, который
     /// достанется ОПЦ-версии. Хранится именно sw, а не вся запись, — больше от основы ничего и не
     /// берётся (файлы у ОПЦ свои, папка своя, см. FirmwareUploadRequest.OpcBaseSwVersion).</summary>
-    private record OpcBaseOption(string Label, int SwVersion);
+    private record OpcBaseOption(string Label, int SwVersion, string Number);
 
     /// <summary>See SearchView.OnboardingTarget for why this exists — same reasoning.</summary>
     public FrameworkElement? OnboardingTarget(string key) => key switch
@@ -592,11 +592,12 @@ public partial class UploadView : UserControl
         }
 
         var options = candidates
-            .Select((v, i) => new OpcBaseOption(i == 0 ? $"{v.VersionRaw}  —  текущая" : v.VersionRaw, v.SwVersion))
+            .Select((v, i) => new OpcBaseOption(i == 0 ? $"{v.VersionRaw}  —  текущая" : v.VersionRaw,
+                v.SwVersion, string.Join(".", v.VersionRaw.Split('.').Take(4))))
             .ToList();
+        OpcBasePanel.Visibility = Visibility.Visible;
         OpcBaseCombo.ItemsSource = options;
         OpcBaseCombo.SelectedIndex = 0;
-        OpcBasePanel.Visibility = Visibility.Visible;
     }
 
     /// <summary>Номер sw выбранной основы — или null, если выбирать было не из чего. Читается и
@@ -760,6 +761,13 @@ public partial class UploadView : UserControl
         // после InitializeComponent, поэтому ранний выход ничего не теряет.
         if (PreviewLabel is null || InheritedTagsHint is null) return;
 
+        // Выбранный резерв имеет приоритет над основой, как в FirmwareUploadService.
+        var reservation = GetSelectedReservation();
+        OpcBaseHint.Text = reservation is not null
+            ? $"Номер ПО закреплён резервом: {reservation.VersionRaw}"
+            : OpcBaseCombo.SelectedItem is OpcBaseOption option
+                ? $"Номер ПО будет взят у основы: {option.Number}" : "";
+
         // Конфигурация исполнения: путь считает ТОТ ЖЕ код, который потом и кладёт файлы
         // (FirmwareExecutionBuild.Prepare — см. PlaceExecutionBuild). Своего Path.Combine здесь нет
         // намеренно: разойдись предпросмотр с делом, человек увидел бы один путь, а файл уехал бы по
@@ -789,7 +797,6 @@ public partial class UploadView : UserControl
         }
 
         int hwInt = mod.HwVersion;
-        var reservation = GetSelectedReservation();
         var fwv = reservation is not null ? FwVersionNumber.Parse(reservation.VersionRaw) : null;
         if (fwv is null)
         {
