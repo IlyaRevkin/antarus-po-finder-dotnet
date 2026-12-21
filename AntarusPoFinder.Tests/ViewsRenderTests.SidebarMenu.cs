@@ -189,9 +189,19 @@ public partial class ViewsRenderTests
                 }
                 var quickApp = buttons.Single(button => button.Content is QuickAppItem);
                 Assert.Contains(DesignDescendants(quickApp).OfType<System.Windows.Shapes.Path>(), path => path.Visibility == Visibility.Visible);
+                // Активный пункт больше не заливается акцентом целиком (жалоба «активное не очень»):
+                // текст остаётся обычным, а «где я» показывают приглушённая подложка и полоса слева
+                // тем же цветом оформления. Проверяем именно это, иначе вид молча откатится.
                 var active = routes.Single(button => Equals(button.CommandParameter, "search"));
-                Assert.Equal(((SolidColorBrush)Application.Current.FindResource("TextOnAccentBrush")).Color, ((SolidColorBrush)active.Foreground).Color);
-                Assert.Equal(Visibility.Visible, ((UIElement)active.Template.FindName("ActiveMarker", active)).Visibility);
+                Assert.Equal(((SolidColorBrush)Application.Current.FindResource("TextBrush")).Color, ((SolidColorBrush)active.Foreground).Color);
+                var marker = (Border)active.Template.FindName("ActiveMarker", active);
+                Assert.Equal(Visibility.Visible, marker.Visibility);
+                Assert.Same(Application.Current.FindResource("AccentBrush"), marker.Background);
+                var activeFill = (Border)active.Template.FindName("ActiveFill", active);
+                Assert.InRange(activeFill.Opacity, 0.1, 0.4);
+                Assert.Same(Application.Current.FindResource("AccentBrush"), activeFill.Background);
+                var idle = routes.First(button => !Equals(button.CommandParameter, "search"));
+                Assert.Equal(0, ((Border)idle.Template.FindName("ActiveFill", idle)).Opacity);
 
                 var page = vm.CurrentPageContent;
                 vm.ToggleSidebarCommand.Execute(null);

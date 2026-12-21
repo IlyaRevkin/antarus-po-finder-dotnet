@@ -490,23 +490,34 @@
             </Grid.ColumnDefinitions>
             <Path Data="{Binding Icon}" Style="{StaticResource MenuStrokeIcon}"/>
             <TextBlock Grid.Column="1" Text="{Binding Label}" Margin="10,0,0,0" Style="{StaticResource SidebarMenuLabel}"/>
-            <Border CornerRadius="7" Padding="3,0" MinWidth="16" VerticalAlignment="Top"
+            <!-- СЧЁТЧИК РОВНЫЙ, а не «как получится». Жалоба Ильи 21.12.2026: «счётчик не ровный» —
+                 высота кружка складывалась из размера цифры и отступов, то есть зависела от шрифта
+                 темы, скругление 7 при такой высоте давало овал, а выравнивание по верху ещё и
+                 прижимало цифру к краю. Теперь высота задана числом (16), скругление ровно её
+                 половина, а цифра центрирована по обеим осям: при одной цифре это круг, при двух —
+                 пилюля той же высоты. -->
+            <Border Height="16" CornerRadius="8" Padding="4,0" MinWidth="16"
                     Background="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource TextOnAccentBrush}" BorderThickness="1"
                     Visibility="{Binding BadgeCount, Converter={StaticResource SidebarCountToVis}}">
                 <Border.Style>
                     <Style TargetType="Border">
                         <Setter Property="Grid.Column" Value="2"/>
                         <Setter Property="Margin" Value="4,0,0,0"/>
+                        <!-- В развёрнутом меню счётчик стоит в строке наравне с подписью; в
+                             свёрнутом ему негде встать рядом, и он садится углом на сам значок. -->
+                        <Setter Property="VerticalAlignment" Value="Center"/>
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding DataContext.IsSidebarCompact, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
                                 <Setter Property="Grid.Column" Value="0"/>
                                 <Setter Property="HorizontalAlignment" Value="Right"/>
+                                <Setter Property="VerticalAlignment" Value="Top"/>
                                 <Setter Property="Margin" Value="0,-7,-13,0"/>
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>
                 </Border.Style>
-                <TextBlock Text="{Binding BadgeText}" FontSize="9" Foreground="{DynamicResource TextOnAccentBrush}" HorizontalAlignment="Center"/>
+                <TextBlock Text="{Binding BadgeText}" FontSize="10" FontWeight="SemiBold" LineHeight="12" LineStackingStrategy="BlockLineHeight"
+                           Foreground="{DynamicResource TextOnAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"/>
             </Border>
         </Grid>
     </DataTemplate>
@@ -522,20 +533,32 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Grid>
+                        <!-- ПОДЛОЖКА АКТИВНОГО ПУНКТА, а не сплошная заливка акцентом.
+                             Жалоба Ильи 21.12.2026: «ну как-то активное не очень». Залитая целиком
+                             кнопка в тёмной теме светится ярче всего меню и перетягивает взгляд на
+                             себя, а текст на ней приходилось выворачивать в TextOnAccent — то есть
+                             активный пункт читался другим шрифтом по цвету, чем все соседние.
+                             Теперь акцент приглушён прозрачностью, а «где я» показывает полоса
+                             слева тем же акцентом: приём виден в любой теме и не спорит с текстом.
+                             Прозрачность ставится отдельным слоем, а не кистью с альфой: кисть
+                             пришлось бы заводить на каждую тему и держать в ней свой hex. -->
+                        <Border x:Name="ActiveFill" Background="{DynamicResource AccentBrush}" Opacity="0"
+                                CornerRadius="{DynamicResource NavCorner}"/>
                         <Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="1" CornerRadius="{DynamicResource NavCorner}" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
                         </Border>
-                        <Border x:Name="ActiveMarker" Width="3" Margin="0,7" HorizontalAlignment="Left"
-                                Background="{DynamicResource TextOnAccentBrush}" Visibility="Collapsed"/>
+                        <Border x:Name="ActiveMarker" Width="3" Margin="0,6" HorizontalAlignment="Left" CornerRadius="2"
+                                Background="{DynamicResource AccentBrush}" Visibility="Collapsed"/>
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
                         </Trigger>
                         <Trigger Property="Tag" Value="Active">
-                            <Setter TargetName="Face" Property="Background" Value="{DynamicResource AccentBrush}"/>
-                            <Setter Property="Foreground" Value="{DynamicResource TextOnAccentBrush}"/>
+                            <Setter TargetName="ActiveFill" Property="Opacity" Value="0.22"/>
+                            <Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                            <Setter Property="FontWeight" Value="SemiBold"/>
                             <Setter TargetName="ActiveMarker" Property="Visibility" Value="Visible"/>
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
@@ -682,13 +705,21 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Grid>
-                        <Ellipse x:Name="Bg" Fill="{DynamicResource BgInputBrush}" Stroke="{DynamicResource BorderBrush2}" StrokeThickness="1"/>
+                        <!-- Кружок обведён ЦВЕТОМ ОФОРМЛЕНИЯ постоянно, а не только под курсором.
+                             Жалоба Ильи 21.12.2026: «крутой кружочек в цвет оформления потерялся» —
+                             обводка по BorderBrush2 на тёмном фоне шапки почти не отличается от
+                             самого фона, и значки программ выглядели просто наклеенными на панель.
+                             Под курсором кольцо толстеет и внутри зажигается тот же акцент — это
+                             отличие от покоя, а не появление кольца из ниоткуда. -->
+                        <Ellipse x:Name="Bg" Fill="{DynamicResource BgInputBrush}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5"/>
+                        <!-- Подсветка ПОВЕРХ Bg: заливка кружка непрозрачная, снизу её не видно. -->
+                        <Ellipse x:Name="Glow" Fill="{DynamicResource AccentBrush}" Opacity="0" IsHitTestVisible="False"/>
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bg" Property="Stroke" Value="{DynamicResource AccentBrush}"/>
-                            <Setter TargetName="Bg" Property="StrokeThickness" Value="2"/>
+                            <Setter TargetName="Bg" Property="StrokeThickness" Value="2.5"/>
+                            <Setter TargetName="Glow" Property="Opacity" Value="0.18"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
