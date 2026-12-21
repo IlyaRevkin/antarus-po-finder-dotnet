@@ -187,10 +187,18 @@ public sealed class InstructionQueueView : UserControl
             _status.Text = "Проверяем все версии и собираем таблицу без инструкций…";
             var result = await Task.Run(() => {
                 var entries = MissingInstructionExport.Collect(versions, excluded, root);
-                var path = MissingInstructionExport.Write(outputFolder, entries, root, DateTime.Now);
-                return (Path: path, Count: entries.Count);
+                var now = DateTime.Now;
+                var path = MissingInstructionExport.Write(outputFolder, entries, root, now);
+                // ВТОРЫМ ФАЙЛОМ — сводка объединёнными диапазонами (просьба Ильи 21.12.2026:
+                // «выгрузку таблицей… чтобы отправить руководителю… нужно объединить»). Оба файла
+                // сразу и за один обход диска: обход долгий, а выбирать вид таблицы ДО него —
+                // значит гонять его дважды и заставлять человека угадывать, что ему понадобится.
+                var summary = InstructionRangeSummary.Write(outputFolder, entries, root, now);
+                return (Path: path, Summary: summary,
+                    Count: entries.Count, Documents: InstructionRangeSummary.Group(entries).Count);
             });
-            _status.Text = $"Таблица сохранена: {result.Path}. Прошивок без инструкции: {result.Count}.";
+            _status.Text = $"Таблица сохранена: {result.Path}. Прошивок без инструкции: {result.Count}. " +
+                $"Сводка по диапазонам (для руководителя): {result.Summary}. Инструкций написать: {result.Documents}.";
             _host.ShowStatus(_status.Text);
         }
         catch (Exception ex)

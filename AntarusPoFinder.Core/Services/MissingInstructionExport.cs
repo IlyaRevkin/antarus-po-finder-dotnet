@@ -113,6 +113,24 @@ public static class MissingInstructionExport
         return text.ToString();
     }
 
+    /// <summary>Куда таблицу писать можно. Сетевые папки и сам диск прошивок запрещены: выгрузка
+    /// нужна, чтобы УНЕСТИ сведения с диска, а файл, положенный обратно на общий диск, через день
+    /// станет ещё одним документом неясного происхождения рядом с настоящими.
+    ///
+    /// Вынесено отдельно, потому что правило одно на обе выгрузки — подробную и сводную
+    /// (см. InstructionRangeSummary.Write): разойдясь, они разрешили бы разное.</summary>
+    internal static string RequireLocalOutput(string folder, string sourceRoot)
+    {
+        var output = Path.GetFullPath(folder);
+        var source = Path.GetFullPath(sourceRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (output.StartsWith(@"\\", StringComparison.Ordinal)
+            || new DriveInfo(Path.GetPathRoot(output)!).DriveType == DriveType.Network
+            || string.Equals(output.TrimEnd(Path.DirectorySeparatorChar), source, StringComparison.OrdinalIgnoreCase)
+            || output.StartsWith(source + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Выберите локальную папку вне диска прошивок для сохранения таблицы.");
+        return output;
+    }
+
     private static string YesNo(bool value) => value ? "Да" : "Нет";
 
     private static void AppendRow(StringBuilder text, IEnumerable<string> cells) =>
@@ -126,13 +144,7 @@ public static class MissingInstructionExport
     public static string Write(string folder, IEnumerable<MissingInstructionEntry> entries, string sourceRoot,
         DateTime exportedAt)
     {
-        var output = Path.GetFullPath(folder);
-        var source = Path.GetFullPath(sourceRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        if (output.StartsWith(@"\\", StringComparison.Ordinal)
-            || new DriveInfo(Path.GetPathRoot(output)!).DriveType == DriveType.Network
-            || string.Equals(output.TrimEnd(Path.DirectorySeparatorChar), source, StringComparison.OrdinalIgnoreCase)
-            || output.StartsWith(source + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Выберите локальную папку вне диска прошивок для сохранения таблицы.");
+        var output = RequireLocalOutput(folder, sourceRoot);
         var path = Path.Combine(output, $"Прошивки без инструкции_{exportedAt:yyyyMMdd_HHmmss}.csv");
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
