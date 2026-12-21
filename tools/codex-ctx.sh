@@ -19,12 +19,31 @@
 # это влияет прямо: в замере 20.12.2026 Codex ответил «показан только фрагмент файла». Если
 # заданию нужен полный текст — запускай обычным `codex exec`, без этой обёртки.
 
-NODE24="C:/Users/Ilia/node24/node-v24.24.0-win-x64"
+# Машин две — домашняя и рабочая, пользователи и пути разные. Поэтому папка ищется, а не
+# прописывается одна: ANTARUS_NODE24 перекрывает поиск, дальше смотрим домашний каталог.
+CANDIDATES=(
+    "$ANTARUS_NODE24"
+    "$HOME/node24/node-v24.24.0-win-x64"
+    "/c/Users/Ilia/node24/node-v24.24.0-win-x64"
+    "/c/Users/Наладка3/node24/node-v24.24.0-win-x64"
+)
 
-if [ ! -x "$NODE24/node.exe" ]; then
-    echo "Нет Node 24 в $NODE24 — context-mode работать не будет." >&2
-    echo "Либо поставь его туда, либо запускай обычным codex exec." >&2
+NODE24=""
+for dir in "${CANDIDATES[@]}"; do
+    [ -n "$dir" ] && [ -x "$dir/node.exe" ] && { NODE24="$dir"; break; }
+done
+
+if [ -z "$NODE24" ]; then
+    echo "Node 24 не найден — context-mode работать не будет." >&2
+    echo "Поставь его рядом (node24/node-v24.24.0-win-x64) или укажи в ANTARUS_NODE24," >&2
+    echo "либо запускай обычным codex exec: без плагина всё работает как раньше." >&2
     exit 1
 fi
 
-PATH="$NODE24:$PATH" exec codex exec -C "C:\\Users\\Ilia\\Desktop\\AntarusPoFinder" --skip-git-repo-check "$@"
+# Репозиторий лежит по-разному на двух машинах — берём папку этого самого скрипта.
+# Codex ждёт путь в виде Windows (C:\…), а не в виде Git Bash (/c/…), поэтому pwd -W.
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO="$(cd "$REPO_DIR" && pwd -W 2>/dev/null)"
+[ -z "$REPO" ] && REPO="$REPO_DIR"
+
+PATH="$NODE24:$PATH" exec codex exec -C "$REPO" --skip-git-repo-check "$@"
