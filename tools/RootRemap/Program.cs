@@ -79,7 +79,7 @@ if (audit)
         Console.WriteLine($"Корень в настройках: {root}");
         var total = 0;
         var missing = new List<(string Column, string Value)>();
-        var inAlt = 0;
+        var inAlt = new List<string>();
         foreach (var (table, column, value) in auditDb.EnumerateStoredPaths())
         {
             total++;
@@ -92,12 +92,19 @@ if (audit)
             var tail = Relative(root, value);
             if (tail is null) continue;
             var candidate = Path.Combine(alt, tail);
-            if (File.Exists(candidate) || Directory.Exists(candidate)) inAlt++;
+            if (File.Exists(candidate) || Directory.Exists(candidate)) inAlt.Add(value);
         }
 
         Console.WriteLine($"Путей в базе: {total}");
         Console.WriteLine($"Нет на диске: {missing.Count}");
-        if (alt is not null) Console.WriteLine($"Из них нашлось под «{alt}»: {inAlt}");
+        if (alt is not null)
+        {
+            // Эти переезд и потерял: в прежнем дереве они есть, в действующем их нет. Остальные
+            // потерянные пути были битыми и до переезда — их список тут только запутает.
+            Console.WriteLine($"Из них нашлось под «{alt}»: {inAlt.Count}");
+            foreach (var value in inAlt.Distinct().OrderBy(v => v, StringComparer.OrdinalIgnoreCase))
+                Console.WriteLine($"  ! {value}");
+        }
         foreach (var group in missing.GroupBy(m => m.Column).OrderByDescending(g => g.Count()))
         {
             Console.WriteLine($"  {group.Key}: {group.Count()}");
