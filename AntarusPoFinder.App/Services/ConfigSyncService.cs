@@ -1074,6 +1074,30 @@ public static class ConfigSyncService
     /// ONLY app_users both ways (same last-writer-wins rule as a normal import), and writes back the
     /// merged roster leaving every other key exactly as read — no hierarchy/settings data from this
     /// machine is ever pushed.</summary>
+    /// <summary>Ключ, под которым лежит причина последней НЕУДАЧНОЙ отправки списка пользователей.
+    ///
+    /// Жалоба Ильи 21.12.2026: «почему-то не отображается наладчик larionov.v, он только что
+    /// авторизовался». Отправка своей строки в общий список — best-effort, и до сих пор её провал
+    /// глотался полностью: на машине вошедшего всё хорошо, у администратора человека нет, и узнать,
+    /// доехало ли, нельзя было ничем. Теперь причина сохраняется и показывается на вкладке
+    /// «Пользователи» — там же, где её ищут.</summary>
+    public const string RosterPushErrorKey = "app_users_push_error";
+
+    /// <summary>Отправить свою строку в общий список, запомнив исход. Вход не отменяется ни при
+    /// каком отказе: шара отваливается регулярно, и запретить из-за этого работу нельзя.</summary>
+    public static void TryPushAppUsers(AppServices services, string root, string exportedBy)
+    {
+        try
+        {
+            PushAppUsersOnly(services, root, exportedBy);
+            services.Cfg.Set(RosterPushErrorKey, "");
+        }
+        catch (Exception ex)
+        {
+            services.Cfg.Set(RosterPushErrorKey, $"{DateTime.Now:yyyy-MM-dd HH:mm} — {ex.Message}");
+        }
+    }
+
     public static void PushAppUsersOnly(AppServices services, string root, string exportedBy)
     {
         if (string.IsNullOrEmpty(root) || !Directory.Exists(root))

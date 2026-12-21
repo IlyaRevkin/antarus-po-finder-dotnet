@@ -194,8 +194,9 @@ public partial class AdStartupLoginDialog : Window
             if (user.Id is not null) _services.Db.RecordAppUserLogonDomain(user.Id.Value, domain);
 
             // Best-effort, same reasoning as RoleSwitchDialog.AdAuth_Click — never blocks login.
-            try { ConfigSyncService.PushAppUsersOnly(_services, _cfg.RootPath(), $"{login} ({RolesConfig.RoleLabel(role)})"); }
-            catch { /* share unreachable — next successful login or manual retry will catch it up */ }
+            // Исход запоминается (ConfigSyncService.TryPushAppUsers): молчаливый провал означал,
+            // что коллега «вошёл», но у администратора в списке так и не появился.
+            ConfigSyncService.TryPushAppUsers(_services, _cfg.RootPath(), $"{login} ({RolesConfig.RoleLabel(role)})");
         }
 
         _ = AdGroupSnapshot.SaveAfterLoginAsync(_services, normalized, domain, groupSnapshot);
@@ -259,8 +260,7 @@ public partial class AdStartupLoginDialog : Window
                 role = user.Role;
 
                 // Best-effort, как и в AD-ветке: недоступная шара вход не отменяет.
-                try { ConfigSyncService.PushAppUsersOnly(_services, _cfg.RootPath(), $"{identity.UserName} ({RolesConfig.RoleLabel(role)})"); }
-                catch { /* поедет со следующим удачным входом или ручной отправкой */ }
+                ConfigSyncService.TryPushAppUsers(_services, _cfg.RootPath(), $"{identity.UserName} ({RolesConfig.RoleLabel(role)})");
             }
 
             RecordRememberChoice(normalized);
@@ -367,8 +367,7 @@ public partial class AdStartupLoginDialog : Window
             // из домена B через доверительные отношения. Пишем то, что было на самом деле.
             if (user.Id is not null) services.Db.RecordAppUserLogonDomain(user.Id.Value, domain);
 
-            try { ConfigSyncService.PushAppUsersOnly(services, cfg.RootPath(), $"{shownLogin} ({RolesConfig.RoleLabel(role)})"); }
-            catch { /* диск недоступен — уедет со следующим входом или ручной отправкой */ }
+            ConfigSyncService.TryPushAppUsers(services, cfg.RootPath(), $"{shownLogin} ({RolesConfig.RoleLabel(role)})");
         }
         catch (Exception)
         {

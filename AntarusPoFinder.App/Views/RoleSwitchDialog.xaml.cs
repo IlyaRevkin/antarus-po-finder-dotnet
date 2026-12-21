@@ -147,8 +147,7 @@ public partial class RoleSwitchDialog : Window
         // login here would sit in this machine's local roster forever and never reach any other
         // machine, including the administrator's own "Пользователи" list. Never blocks login on a
         // slow/unreachable share.
-        try { ConfigSyncService.PushAppUsersOnly(_services, _cfg.RootPath(), $"{login} ({RolesConfig.RoleLabel(user.Role)})"); }
-        catch { /* share unreachable — next successful login or manual retry will catch it up */ }
+        ConfigSyncService.TryPushAppUsers(_services, _cfg.RootPath(), $"{login} ({RolesConfig.RoleLabel(user.Role)})");
 
         if (isNewUser)
             AppMessageBox.Show(
@@ -220,8 +219,7 @@ public partial class RoleSwitchDialog : Window
             // Откуда он вошёл — отдельный факт от роли (см. AppUser.LogonDomain).
             if (user.Id is not null) services.Db.RecordAppUserLogonDomain(user.Id.Value, domain);
 
-            try { ConfigSyncService.PushAppUsersOnly(services, cfg.RootPath(), $"{shownLogin} ({RolesConfig.RoleLabel(role)})"); }
-            catch { /* диск недоступен — уедет со следующим входом или ручной отправкой */ }
+            ConfigSyncService.TryPushAppUsers(services, cfg.RootPath(), $"{shownLogin} ({RolesConfig.RoleLabel(role)})");
         }
         catch (Exception)
         {

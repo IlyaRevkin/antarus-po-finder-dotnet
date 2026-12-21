@@ -3419,6 +3419,14 @@ public partial class SettingsView : UserControl
         ApplyUsersFilter();
         // Ответ на «к какому домену отношусь я» — прямо над таблицей, без единого вопроса человеку.
         UsersMachineDomainText.Text = MachineDomain.Hint(MachineDomainProbe.Current(), _services.Cfg.Get("ad_domain"));
+        // ПОЧЕМУ КОЛЛЕГИ НЕТ В СПИСКЕ. Запись о вошедшем уходит в общий конфиг узким каналом с его
+        // же машины, и раньше провал этой отправки не оставлял следа вообще: человек вошёл, а у
+        // администратора его нет, и причина неизвестна. Теперь она лежит в настройках и говорится
+        // здесь же. Пусто — последняя отправка удалась, строки нет (см. ConfigSyncService).
+        var rosterError = _services.Cfg.Get(Services.ConfigSyncService.RosterPushErrorKey);
+        if (!string.IsNullOrWhiteSpace(rosterError))
+            UsersMachineDomainText.Text += "\n⚠ Список пользователей с этой машины в общий конфиг не ушёл: "
+                + rosterError + ". Коллеги не увидят здешние входы, пока отправка не пройдёт.";
 
         UpdateUserRoleChoices();
     }
