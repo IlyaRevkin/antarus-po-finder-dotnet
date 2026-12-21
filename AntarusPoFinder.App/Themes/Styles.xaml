@@ -989,6 +989,67 @@
         </Setter>
     </Style>
 
+    <!-- Контекстные меню создаются и в разметке, и из кода. Системный шаблон
+         рисует собственную подложку поверх фона темы. -->
+    <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Separator">
+                    <Border Height="1" Margin="6,4" Background="{DynamicResource BorderBrush2}"/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="ContextMenu">
+        <Setter Property="Background" Value="{DynamicResource BgCardBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContextMenu">
+                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="1" Padding="4">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" CanContentScroll="True">
+                            <ItemsPresenter/>
+                        </ScrollViewer>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="MenuItem">
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        <Setter Property="Background" Value="{DynamicResource BgCardBrush}"/>
+        <Style.Triggers>
+            <Trigger Property="Role" Value="SubmenuItem">
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="MenuItem">
+                            <Border Background="{TemplateBinding Background}" Padding="10,6" CornerRadius="3">
+                                <ContentPresenter ContentSource="Header" RecognizesAccessKey="True">
+                                    <ContentPresenter.Resources>
+                                        <!-- Текст наследует цвет пункта, в том числе при наведении. -->
+                                        <Style TargetType="TextBlock"/>
+                                    </ContentPresenter.Resources>
+                                </ContentPresenter>
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Trigger>
+            <Trigger Property="IsHighlighted" Value="True">
+                <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource TextOnAccentBrush}"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Background" Value="{DynamicResource BgCardBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
     <!-- DataGridColumnHeader — like ComboBox above, WPF's default header chrome is drawn by the
          system theme (near-white background) and ignores the DataGrid's own Background setter,
          so it needs its own full template. Must keep PART_LeftHeaderGripper/PART_RightHeaderGripper
@@ -1005,7 +1066,15 @@
         <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}"/>
         <Setter Property="BorderThickness" Value="0,0,1,1"/>
-        <Setter Property="Padding" Value="10,8"/>
+        <Setter Property="Padding" Value="6,4"/>
+        <Setter Property="MinHeight" Value="36"/>
+        <Setter Property="ContentTemplate">
+            <Setter.Value>
+                <DataTemplate>
+                    <TextBlock Text="{Binding}" TextWrapping="Wrap" Style="{x:Null}"/>
+                </DataTemplate>
+            </Setter.Value>
+        </Setter>
         <Setter Property="FontWeight" Value="SemiBold"/>
         <Setter Property="HorizontalContentAlignment" Value="Left"/>
         <Setter Property="Template">
@@ -1041,6 +1110,13 @@
                         </Thumb>
                     </Grid>
                     <ControlTemplate.Triggers>
+                        <!-- Справа от столбцов WPF добавляет пустую шапку. -->
+                        <Trigger Property="Content" Value="{x:Null}">
+                            <Setter TargetName="SortArrow" Property="Visibility" Value="Collapsed"/>
+                        </Trigger>
+                        <Trigger Property="CanUserSort" Value="False">
+                            <Setter TargetName="SortArrow" Property="Visibility" Value="Collapsed"/>
+                        </Trigger>
                         <Trigger Property="SortDirection" Value="Ascending">
                             <Setter TargetName="SortArrow" Property="Opacity" Value="1"/>
                             <Setter TargetName="SortArrow" Property="Data" Value="M0,5 L8,5 L4,0 Z"/>
@@ -1167,6 +1243,7 @@
     </Style>
 
     <Style TargetType="DataGrid">
+        <Setter Property="MinColumnWidth" Value="55"/>
         <Setter Property="Background" Value="{DynamicResource BgCardBrush}"/>
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}"/>
@@ -1188,7 +1265,6 @@
          переведённые на этот стиль явно), RoomyDataGrid применяется точечно через Style="{StaticResource RoomyDataGrid}". -->
     <Style x:Key="RoomyDataGrid" TargetType="DataGrid" BasedOn="{StaticResource {x:Type DataGrid}}">
         <Setter Property="RowHeight" Value="34"/>
-        <Setter Property="ColumnHeaderHeight" Value="38"/>
         <!-- Вертикальные разделители между колонками. Базовый стиль DataGrid рисует только
              горизонтальные линии; в таблице иерархии из-за этого «Тип шкафа» (короткие ПЖ/НГР слева)
              визуально сливался с соседним «Префикс типа» — жалоба «тип шкафа к левому краю съехал и
@@ -1215,7 +1291,6 @@
          double.NaN через x:Static можно, но читается это хуже, чем два повторённых Setter'а. -->
     <Style x:Key="WrappingDataGrid" TargetType="DataGrid" BasedOn="{StaticResource {x:Type DataGrid}}">
         <Setter Property="MinRowHeight" Value="34"/>
-        <Setter Property="ColumnHeaderHeight" Value="38"/>
         <Setter Property="GridLinesVisibility" Value="All"/>
         <Setter Property="VerticalGridLinesBrush" Value="{DynamicResource BorderBrush2}"/>
     </Style>

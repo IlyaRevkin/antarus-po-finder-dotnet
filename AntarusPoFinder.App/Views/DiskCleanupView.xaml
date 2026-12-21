@@ -43,7 +43,7 @@
                   Style="{StaticResource RoomyDataGrid}"
                   MouseDoubleClick="FindingsGrid_MouseDoubleClick">
             <DataGrid.Columns>
-                <DataGridTemplateColumn Header="" Width="40">
+                <DataGridTemplateColumn Header="Выбор" Width="Auto" MinWidth="60" HeaderStyle="{StaticResource CenteredColumnHeader}">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <CheckBox IsChecked="{Binding Selected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"

@@ -226,13 +226,17 @@
                      данных нет. В исходном txt линий нет вовсе. Стиль WrappingDataGrid при этом не
                      трогаем — по нему живёт окно переноса пачкой, а там таблица и есть форма.
 
-                     MinRowHeight и ColumnHeaderHeight занижены против общего вида таблиц
-                     осознанно: здесь плотность важнее единообразия, ради неё всё и делалось. -->
+                     Сохраняем компактные строки и шапку, разрешая перенос длинных подписей. -->
                 <DataGrid Grid.Row="1" x:Name="RowsGrid" AutoGenerateColumns="False" IsReadOnly="True"
                           CanUserResizeColumns="True" SelectionMode="Single" SelectionUnit="FullRow"
                           Style="{StaticResource WrappingDataGrid}"
-                          GridLinesVisibility="Horizontal" MinRowHeight="24" ColumnHeaderHeight="30"
+                          GridLinesVisibility="Horizontal" MinRowHeight="24"
                           HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                    <DataGrid.ColumnHeaderStyle>
+                        <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+                            <Setter Property="MinHeight" Value="30"/>
+                        </Style>
+                    </DataGrid.ColumnHeaderStyle>
                     <!-- Разделы таблицы отбиты строкой через всю ширину — как «=========[Настройка
                          ШУ]» в исходном txt. До этого группа была обычным значением первой колонки,
                          повторявшимся из строки в строку: и читалось хуже, и место занимало зря.

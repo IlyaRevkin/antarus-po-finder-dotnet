@@ -43,7 +43,7 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTextColumn Header="Описание" Binding="{Binding Description}" Width="*" ElementStyle="{StaticResource DataGridCellText}"/>
+                <DataGridTextColumn Header="Описание" Binding="{Binding Description}" Width="*" MinWidth="150" ElementStyle="{StaticResource DataGridCellText}"/>
                 <DataGridTextColumn Header="Дата" Binding="{Binding DateOnly}" Width="100" ElementStyle="{StaticResource DataGridCellText}"/>
                 <!-- КТО ЗАЛИЛ. На модерации первый вопрос по незнакомой версии — «к кому идти», и
                      до сих пор ответ приходилось искать перепиской, хотя он лежит в базе. -->
@@ -56,7 +56,7 @@
                      карточки и вопрос в конце, хотя чаще всего править там нечего: теги уже стоят, надо
                      просто подтвердить. Просьба дословно: «во вкладке модерации прошивок добавь
                      сделать релизной без необходимости открывать». -->
-                <DataGridTemplateColumn Header="" Width="360">
+                <DataGridTemplateColumn Header="Действия" Width="360">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <StackPanel Orientation="Horizontal">
