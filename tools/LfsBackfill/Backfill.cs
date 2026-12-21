@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using AntarusPoFinder.Core.Domain;
 using AntarusPoFinder.Core.Loader;
 using AntarusPoFinder.Core.Services;
@@ -170,7 +170,11 @@ internal sealed class Backfill(string tree, IFirmwareLoaderBackend? backend, int
 
     private static void RequireRealPath(string path)
     {
-        if (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
+        // Windows Server дедуплицирует файлы на диске прошивок: у них стоит ReparsePoint, хотя
+        // это обычные файлы, а не ссылки, — в дереве таких тысячи. Грубая проверка по флагу
+        // отбросила бы их все. SafeEntry пропускает только дедупликацию (тег 0x80000013) и
+        // по-прежнему запрещает каталоги-ссылки и любые неизвестные теги.
+        if (!FirmwareTestReparse.SafeEntry(path, File.GetAttributes(path)))
             throw new IOException($"ссылка: {path}");
     }
 
