@@ -130,12 +130,47 @@ public partial class PassportPrintWindow : Window
         {
             return Directory.EnumerateFiles(folder, "*", SearchOption.TopDirectoryOnly)
                 .Where(f => !DocFileResolver.IsShortcut(f))
+                .Where(IsTemplateCandidate)
                 .ToList();
         }
         catch (Exception)
         {
             return new List<string>();
         }
+    }
+
+    /// <summary>Похож ли файл на шаблон паспорта. Жалоба Ильи 21.12.2026 со скриншотом списка:
+    /// «и тут что за мусор?» — рядом с «Паспорт_Шаблон.docx» в выпадающем списке стояли
+    /// «~$спорт_Шаблон.doc» и «Thumbs.db».
+    ///
+    /// Первое — служебный файл Word: он появляется сам, пока документ открыт у кого-то из коллег,
+    /// и имя у него обрезано с начала именно так. Второе — кэш эскизов проводника. Выбрать можно
+    /// было и то и другое, и паспорт из этого не вышел бы.
+    ///
+    /// Фильтруем по расширению, а не по имени: шаблон — это документ Word, и список обязан
+    /// состоять из документов Word. Скрытые и системные файлы отсекаются отдельно — Thumbs.db
+    /// обычно именно такой, а словарь известных мусорных имён пришлось бы пополнять вечно.</summary>
+    private static bool IsTemplateCandidate(string path)
+    {
+        var name = Path.GetFileName(path);
+        if (name.StartsWith("~$", StringComparison.Ordinal)) return false;
+
+        var extension = Path.GetExtension(path);
+        if (!extension.Equals(".docx", StringComparison.OrdinalIgnoreCase) &&
+            !extension.Equals(".doc", StringComparison.OrdinalIgnoreCase) &&
+            !extension.Equals(".dotx", StringComparison.OrdinalIgnoreCase)) return false;
+
+        try
+        {
+            var attributes = File.GetAttributes(path);
+            if (attributes.HasFlag(FileAttributes.Hidden) || attributes.HasFlag(FileAttributes.System)) return false;
+        }
+        catch (Exception)
+        {
+            // Атрибуты не прочитались — это не повод прятать файл: шара может отвечать через раз.
+        }
+
+        return true;
     }
 
     private void ShowHint()

@@ -59,6 +59,12 @@ public partial class NewVersionsView : UserControl
         /// <summary>Возврат каретки и перевод строки. Заданы кодами, а не символьными
         /// литералами: файл правится и скриптами тоже, а там обратный слэш легко теряется.</summary>
         private static readonly char[] NewLines = { (char)13, (char)10 };
+        /// <summary>«Выключить» или «Включить» — по текущему состоянию самой прошивки. Одна кнопка
+        /// с меняющейся подписью, а не две: вторая всегда была бы неуместной ровно наполовину
+        /// случаев, и человек жал бы не ту.</summary>
+        public string DisableButtonText =>
+            Core.Services.FwStatus.IsDisabled(Record.Status) ? "Включить" : "Выключить";
+
         public string TagsDisplay => string.IsNullOrWhiteSpace(Record.Tags) ? "—" : Record.Tags;
         public string DateOnly => Record.UploadDate.Length >= 10 ? Record.UploadDate[..10] : Record.UploadDate;
     }
@@ -119,6 +125,39 @@ public partial class NewVersionsView : UserControl
         Release(row.Item, title);
         LoadData();
     }
+
+    /// <summary>Выключить прошивку (или включить обратно) прямо из очереди модерации.
+    ///
+    /// Действие идёт по ВСЕМ записям этой прошивки, а не по главной: строка здесь — прошивка
+    /// целиком, и выключенная «наполовину» версия (видна под одним подтипом шкафа и не видна под
+    /// другим) была бы хуже любого из двух честных состояний.</summary>
+    private void DisableButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not RecentRow row) return;
+        if (FirmwareLifecycleActions.ToggleDisabled(_services, _host, RecordsOf(row), TitleOf(row.Item)))
+            LoadData();
+    }
+
+    private void RollbackButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not RecentRow row) return;
+        if (FirmwareLifecycleActions.Rollback(_services, _host, RecordsOf(row), TitleOf(row.Item)))
+            LoadData();
+    }
+
+    private void DeleteButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not RecentRow row) return;
+        if (FirmwareLifecycleActions.Delete(_services, _host, RecordsOf(row), TitleOf(row.Item)))
+            LoadData();
+    }
+
+    /// <summary>Все записи прошивки по идентификаторам из очереди. Берём их из базы заново, а не
+    /// держим в строке: между открытием страницы и нажатием кнопки версию мог тронуть коллега, а
+    /// решать судьбу прошивки по устаревшему снимку нельзя. Пропавшие записи просто выпадают —
+    /// значит, их уже кто-то удалил.</summary>
+    private IReadOnlyList<FwVersionRecord> RecordsOf(RecentRow row) =>
+        row.Item.Ids.Select(id => _services.Db.GetFwVersionById(id)).OfType<FwVersionRecord>().ToList();
 
     private void RecentGrid_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {

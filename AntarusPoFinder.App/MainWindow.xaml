@@ -269,7 +269,15 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <StackPanel Orientation="Vertical" Margin="3,0" MinWidth="48" MaxWidth="100">
+                                <!-- ШИРИНА ЯЧЕЙКИ ОДНА НА ВСЕ ЯРЛЫКИ. Жалоба Ильи 21.12.2026:
+                                     «ярлыки чот рассыпались… расстояние кривое и названия не
+                                     влезают». Ячейка тянулась по длине подписи, поэтому между
+                                     «ATM» и «FMR» был один промежуток, а между «Meterus» и
+                                     «Диспетчер устройств» — совсем другой, и значки переставали
+                                     читаться как один ряд. Теперь шаг одинаковый, а подпись
+                                     занимает две строки: «Центр управления сетью» в одну строку
+                                     не помещается ни при какой ширине, разумной для ряда значков. -->
+                                <StackPanel Orientation="Vertical" Margin="4,0" Width="72">
                                     <Button Style="{StaticResource QuickAppBubbleButton}" Foreground="{DynamicResource TextBrush}" Width="36" Height="36" HorizontalAlignment="Center"
                                             Command="{Binding LaunchCommand}" ToolTip="{Binding Name}">
                                         <!-- Значок программы приходит из её exe размером 32×32 (см.
@@ -288,6 +296,7 @@
                                     </Button>
                                     <TextBlock Text="{Binding Name}" Style="{StaticResource MutedText}" FontSize="10"
                                                HorizontalAlignment="Center" TextAlignment="Center" TextTrimming="CharacterEllipsis"
+                                               TextWrapping="Wrap" MaxHeight="24" LineHeight="12" LineStackingStrategy="BlockLineHeight"
                                                Margin="0,2,0,0" ToolTip="{Binding Name}"
                                                Visibility="{Binding DataContext.QuickAppsTopShowLabels, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
                                 </StackPanel>

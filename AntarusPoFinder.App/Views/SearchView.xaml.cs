@@ -812,7 +812,7 @@ public partial class SearchView : UserControl
                     AppMessageBox.Show("Локальная папка недоступна или содержит ссылку.", "Тестовая копия", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
-                try { Process.Start(new ProcessStartInfo("explorer.exe", folder) { UseShellExecute = true }); }
+                try { Services.ShellOpen.Folder(folder, "Открыть папку"); }
                 catch (Exception ex) { AppMessageBox.Show(ex.Message, "Тестовая копия", MessageBoxButton.OK, MessageBoxImage.Warning); }
             };
             var actions = new StackPanel();
@@ -1185,7 +1185,7 @@ public partial class SearchView : UserControl
                     {
                         var cacheRoot = Path.Combine(ConfigService.AppData, "test-firmware-cache");
                         var copy = await Task.Run(() => FirmwareTestCache.Create(index, row, cacheRoot));
-                        Process.Start(new ProcessStartInfo(copy.SelectedFile) { UseShellExecute = true });
+                        Services.ShellOpen.File(copy.SelectedFile, "Тестовая папка");
                     }
                     catch (Exception ex) { AppMessageBox.Show(ex.Message, "Тестовая папка", MessageBoxButton.OK, MessageBoxImage.Warning); }
                     finally { openFile.Content = oldLabel; openFile.IsEnabled = true; }
@@ -2438,7 +2438,7 @@ public partial class SearchView : UserControl
         {
             try
             {
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{hit.Path}\"") { UseShellExecute = true });
+                Services.ShellOpen.Select(hit.Path, "Показать файл");
                 return;
             }
             catch (Exception) { /* ниже — обычное открытие папки */ }
@@ -2801,9 +2801,9 @@ public partial class SearchView : UserControl
             return;
         }
         if (Directory.Exists(target))
-            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+            Services.ShellOpen.Folder(target, "Открыть папку");
         else
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{target}\"") { UseShellExecute = true });
+            Services.ShellOpen.Select(target, "Открыть папку");
     }
 
     /// <summary>Открыть папку версии именно на сетевом диске (result.FirmwareDir уже приведён к нашей
@@ -2824,7 +2824,7 @@ public partial class SearchView : UserControl
                 "Открыть папку на сервере", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
+        Services.ShellOpen.Folder(dir, "Открыть папку на сервере");
     }
 
     /// <summary>Откуда брать файлы ВЫБРАННОГО на карточке исполнения — один ответ на все действия

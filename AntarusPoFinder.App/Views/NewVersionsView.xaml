@@ -56,7 +56,12 @@
                      карточки и вопрос в конце, хотя чаще всего править там нечего: теги уже стоят, надо
                      просто подтвердить. Просьба дословно: «во вкладке модерации прошивок добавь
                      сделать релизной без необходимости открывать». -->
-                <DataGridTemplateColumn Header="Действия" Width="360">
+                <!-- Судьба прошивки решается здесь же. Просьба Ильи 21.12.2026: «добавь возможность
+                     через модерирование прошивки её отключить или откатить или удалить». Раньше за
+                     этими тремя действиями приходилось уходить в Настройки → Прошивки и искать ту
+                     же версию заново в общем списке. Делают они ровно то же самое, что и там: код
+                     один на оба места (FirmwareLifecycleActions). -->
+                <DataGridTemplateColumn Header="Действия" Width="Auto" MinWidth="360">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <StackPanel Orientation="Horizontal">
@@ -68,6 +73,20 @@
                                 <Button Content="Отказать в релизе" Style="{StaticResource SecondaryButton}"
                                         Padding="10,3" Margin="6,0,0,0" Click="RejectReleaseButton_Click"
                                         ToolTip="Удалить всю группу из модерации и освободить её номера для повторной выдачи"/>
+                                <!-- Отбивка: слева решения о ВЫПУСКЕ, справа — о судьбе самой
+                                     прошивки. Разные по смыслу кнопки в один ряд без разделителя
+                                     читаются как продолжение друг друга, а «Удалить» рядом с
+                                     «В релиз» этого не прощает. -->
+                                <Border Width="1" Margin="8,3" Background="{DynamicResource BorderBrush2}"/>
+                                <Button x:Name="DisableButton" Content="{Binding DisableButtonText}" Style="{StaticResource SecondaryButton}"
+                                        Padding="10,3" Margin="0,0,6,0" Click="DisableButton_Click"
+                                        ToolTip="Убрать версию из поиска и выдачи, оставив её в истории. Включается этой же кнопкой"/>
+                                <Button Content="Откатить" Style="{StaticResource SecondaryButton}"
+                                        Padding="10,3" Margin="0,0,6,0" Click="RollbackButton_Click"
+                                        ToolTip="Пометить откатанной: номер освободится, файлы на диске останутся"/>
+                                <Button Content="Удалить" Style="{StaticResource SecondaryButton}"
+                                        Padding="10,3" Click="DeleteButton_Click"
+                                        ToolTip="Безвозвратно удалить записи и файлы на диске. Истории не остаётся"/>
                             </StackPanel>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>

@@ -5462,28 +5462,7 @@ public partial class SettingsView : UserControl
     {
         var v = GetSelectedFwVersion();
         if (v is null) return;
-        if (v.Status == "rolled_back")
-        {
-            AppMessageBox.Show("Эта версия уже откатана.", "Откат версии", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-
-        // Пока в папку версии пишет долгая операция (сборка LFS, заливка), менять каталог
-        // нельзя: на диске остался бы файл, которому в базе больше ничего не отвечает.
-        if (BusySubjectGuard.Blocked(_services, v.DiskPath, "Откат версии")) return;
-
-        var reply = AppMessageBox.Show(
-            $"Откатить версию {v.DisplayVersion}?\n\nЗапись в базе будет помечена как откатанная.\nСледующая загрузка получит тот же SW-номер заново.\nФайлы на диске останутся нетронутыми.",
-            "Откат версии", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
-        if (reply != MessageBoxResult.Yes) return;
-
-        _services.Db.RollbackFwVersion(v.Id!.Value);
-        // Правка состояния прошивки — такая же неотправленная правка, как правка справочника: без
-        // регистрации в накопителе плашка «изменений не отправлено» молчит, и у коллег версия
-        // остаётся прежней (см. UploadView, случай Success).
-        _host.PushCatalogChange($"Откатана версия {v.DisplayVersion}",
-            v.Id?.ToString() ?? "", NotificationCategory.FirmwareCatalogChanged);
-        LoadFirmwareTab();
+        if (FirmwareLifecycleActions.Rollback(_services, _host, new[] { v }, TitleOfFw(v))) LoadFirmwareTab();
     }
 
     /// <summary>Ручной оверрайд «текущей» версии в её hw-группе (см. Database.
@@ -5529,38 +5508,7 @@ public partial class SettingsView : UserControl
     {
         var v = GetSelectedFwVersion();
         if (v is null) return;
-        if (FwStatus.IsRolledBack(v.Status))
-        {
-            AppMessageBox.Show("Версия откатана. Сначала верните её в активные, потом решайте, выдавать её или нет.",
-                "Выключение версии", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-
-        if (FwStatus.IsDisabled(v.Status))
-        {
-            if (!_services.Db.EnableFwVersion(v.Id!.Value)) return;
-            _host.PushCatalogChange($"Включена версия {v.DisplayVersion}",
-                v.Id?.ToString() ?? "", NotificationCategory.FirmwareCatalogChanged);
-            _host.InvalidateSearchResults();
-            _host.ShowStatus($"Версия включена: {v.DisplayVersion}", category: NotificationCategory.FirmwareCatalogChanged);
-            LoadFirmwareTab();
-            return;
-        }
-
-        var reply = AppMessageBox.Show(
-            $"Выключить версию {v.DisplayVersion}?\n\n" +
-            "Версия перестанет показываться в поиске и выдаче, но останется в истории.\n" +
-            "SW-номер за ней сохраняется, файлы и папка на диске не трогаются.\n" +
-            "Включить обратно можно этой же кнопкой.",
-            "Выключение версии", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
-        if (reply != MessageBoxResult.Yes) return;
-
-        if (!_services.Db.DisableFwVersion(v.Id!.Value)) return;
-        _host.PushCatalogChange($"Выключена версия {v.DisplayVersion}",
-            v.Id?.ToString() ?? "", NotificationCategory.FirmwareCatalogChanged);
-        _host.InvalidateSearchResults();
-        _host.ShowStatus($"Версия выключена: {v.DisplayVersion}", category: NotificationCategory.FirmwareCatalogChanged);
-        LoadFirmwareTab();
+        if (FirmwareLifecycleActions.ToggleDisabled(_services, _host, new[] { v }, TitleOfFw(v))) LoadFirmwareTab();
     }
 
     /// <summary>«Оставить только эту» — третий случай из заказанных: «намеренно сделали 3 копии
@@ -5643,60 +5591,13 @@ public partial class SettingsView : UserControl
     {
         var v = GetSelectedFwVersion();
         if (v is null) return;
-        var title = $"{v.GroupName} {v.SubtypeName} {v.CtrlName} {v.DisplayVersion}";
-
-        // Пока в папку версии пишет долгая операция (сборка LFS, заливка), менять каталог
-        // нельзя: на диске остался бы файл, которому в базе больше ничего не отвечает.
-        if (BusySubjectGuard.Blocked(_services, v.DiskPath, "Удаление прошивки")) return;
-
-        // Та же прошивка может быть заведена под несколькими подтипами шкафов — файлы на диске при
-        // этом ОДНИ (см. FirmwareSubtypeLinkService). Тогда это удаление ссылки, а не прошивки:
-        // файлы остаются другим записям, и говорим об этом прямо, чтобы «безвозвратно» не пугало зря.
-        var filesShared = v.Id is not null && _services.Db.IsDiskPathSharedByOtherVersions(v.DiskPath, v.Id.Value);
-
-        var confirm = AppMessageBox.Show(
-            $"Удалить прошивку «{title}» безвозвратно?\n\n" +
-            (filesShared
-                ? "Файлы на диске останутся: эта же прошивка заведена ещё под другим подтипом шкафа " +
-                  "и лежит на диске одна на всех. Удалится только эта запись.\n"
-                : "Будут удалены запись в базе и файлы на диске (папка версии" +
-                  (string.IsNullOrEmpty(v.HmiPath) ? "" : ", включая приложенный HMI-проект") + ").\n") +
-            "Это НЕЛЬЗЯ отменить из приложения (не «Откатить» — история не остаётся).\n\n" +
-            "Удаление перенесётся на другие машины при следующей синхронизации конфига (Настройки → " +
-            "Сетевые диски) — включая попытку убрать файлы и там. До тех пор, пока хотя бы одна другая " +
-            "машина не синхронизируется, прошивка на ней ещё будет видна.",
-            "Удаление прошивки", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
-        if (confirm != MessageBoxResult.Yes) return;
-
-        var warnings = new List<string>();
-        try
-        {
-            if (!filesShared && !string.IsNullOrEmpty(v.DiskPath) && Directory.Exists(v.DiskPath))
-                FileSystemHelpers.RmtreeSafe(v.DiskPath);
-        }
-        catch (Exception ex) { warnings.Add($"Папка версии: {ex.Message}"); }
-
-        try
-        {
-            if (!filesShared && !string.IsNullOrEmpty(v.HmiPath) && v.HmiPath.Contains(v.VersionRaw, StringComparison.OrdinalIgnoreCase))
-            {
-                if (Directory.Exists(v.HmiPath)) FileSystemHelpers.RmtreeSafe(v.HmiPath);
-                else if (File.Exists(v.HmiPath)) File.Delete(v.HmiPath);
-            }
-        }
-        catch (Exception ex) { warnings.Add($"HMI-проект: {ex.Message}"); }
-
-        _services.Db.TombstoneFwVersion(v.Id!.Value);
-        // Удаление — такое же решение модерации, как «выпустить», и точно так же обязано доехать до
-        // коллег с любой машины: узкий канал (ConfigSyncService.PushFirmwareAndModerationOnly) дописывает
-        // tombstone в общий конфиг, не дожидаясь полного экспорта администратора.
-        ConfigSyncService.RecordAndPushModeration(_services, v.Id!.Value, _services.CurrentUserName);
-        _host.ShowStatus($"Удалено: {v.DisplayVersion}", category: NotificationCategory.FirmwareCatalogChanged);
-        if (warnings.Count > 0)
-            AppMessageBox.Show("Запись удалена из базы, но не все файлы удалось убрать с диска:\n" + string.Join("\n", warnings),
-                "Удаление прошивки", MessageBoxButton.OK, MessageBoxImage.Warning);
-        LoadFirmwareTab();
+        if (FirmwareLifecycleActions.Delete(_services, _host, new[] { v }, TitleOfFw(v))) LoadFirmwareTab();
     }
+
+    /// <summary>Как прошивка зовётся в вопросах и сообщениях. Один вид названия на все три решения
+    /// о её судьбе — иначе в одном окне «КНС SMH4 2.1.0004.0004», а в соседнем голый номер.</summary>
+    private static string TitleOfFw(Core.Domain.FwVersionRecord v) =>
+        $"{v.GroupName} {v.SubtypeName} {v.CtrlName} {v.DisplayVersion}";
 
     /// <summary>Экспортирует таблицу нумерации версий (типы шкафов, подтипы, контроллеры) в
     /// отдельный Excel-файл, формируя её из текущих данных БД (см. FwVersionTableExportService) —
