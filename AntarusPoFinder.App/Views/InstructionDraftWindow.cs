@@ -33,14 +33,21 @@ public sealed class InstructionDraftWindow : Window
     {
         if (localOnly && (attach is not null || publish is not null))
             throw new ArgumentException("Локальный черновик нельзя привязать или опубликовать.");
+        // WPF ищет неявный стиль по точному типу окна.
+        SetResourceReference(StyleProperty, typeof(Window));
         _localOnly = localOnly;
         _attach = attach;
         _publish = publish;
         _draft = InstructionDraft.Create(equipment, version, record);
-        Title = "Черновик инструкции — " + (record?.IsOpc == true ? FirmwareNaming.CopyableVersionName(version, true, record.RequestNum, record.CabinetSn) : version);
+        Title = localOnly && record is null
+            ? "Черновик инструкции без привязки к прошивке"
+            : "Черновик инструкции — " + (record?.IsOpc == true
+                ? FirmwareNaming.CopyableVersionName(version, true, record.RequestNum, record.CabinetSn)
+                : version);
         Width = 900; Height = 650; MinWidth = 600; MinHeight = 430;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var root = new DockPanel { Margin = new Thickness(14) };
+        root.SetResourceReference(Panel.BackgroundProperty, "BgBrush");
         var note = new TextBlock { Text = localOnly
             ? "Локальный черновик без подтверждённой привязки: сохранение и экспорт только в папку черновиков этого профиля. Публикация и изменение файлов прошивки недоступны."
             : "Черновик: блоки и сигналы сохраняются в JSON и выгружаются в DOCX или Markdown. Автоматический PDF и фирменный шаблон пока не подключены; готовый PDF можно опубликовать в тесте.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) };
@@ -73,6 +80,7 @@ public sealed class InstructionDraftWindow : Window
     private static void AddButton(Panel panel, string label, Action action)
     {
         var button = new Button { Content = label, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(8, 4, 8, 4) };
+        button.SetResourceReference(StyleProperty, "SecondaryButton");
         button.Click += (_, _) => action(); panel.Children.Add(button);
     }
     private void Commit()
@@ -208,10 +216,17 @@ public sealed class InstructionDraftWindow : Window
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
         var ok = new Button { Content = "Сохранить", IsDefault = true, Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 8, 0) };
         var cancel = new Button { Content = "Отмена", IsCancel = true, Padding = new Thickness(12, 5, 12, 5) };
+        cancel.SetResourceReference(StyleProperty, "SecondaryButton");
         buttons.Children.Add(ok); buttons.Children.Add(cancel); DockPanel.SetDock(buttons, Dock.Bottom); root.Children.Add(buttons);
         var table = new DataGrid { ItemsSource = rows, AutoGenerateColumns = false, CanUserAddRows = true, CanUserDeleteRows = true };
         foreach (var column in new[] { ("Устройство", nameof(InstructionDraft.Signal.Device)), ("Канал", nameof(InstructionDraft.Signal.Channel)), ("Тип сигнала", nameof(InstructionDraft.Signal.Type)), ("Назначение", nameof(InstructionDraft.Signal.Name)) })
-            table.Columns.Add(new DataGridTextColumn { Header = column.Item1, Binding = new Binding(column.Item2) { UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged }, Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
+            table.Columns.Add(new DataGridTextColumn
+            {
+                Header = column.Item1,
+                Binding = new Binding(column.Item2) { UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged },
+                EditingElementStyle = TryFindResource(typeof(TextBox)) as Style,
+                Width = new DataGridLength(1, DataGridLengthUnitType.Star)
+            });
         root.Children.Add(table); window.Content = root;
         ok.Click += (_, _) => { table.CommitEdit(DataGridEditingUnit.Cell, true); table.CommitEdit(DataGridEditingUnit.Row, true); window.DialogResult = true; };
         if (window.ShowDialog() != true) return;

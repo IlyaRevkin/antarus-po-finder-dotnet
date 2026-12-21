@@ -41,6 +41,8 @@ public sealed class InstructionQueueView : UserControl
 
     public InstructionQueueView(AppServices services, IAppHost host)
     {
+        SetResourceReference(BackgroundProperty, "BgBrush");
+        SetResourceReference(ForegroundProperty, "TextBrush");
         _services = services;
         _host = host;
         var root = new DockPanel { Margin = new Thickness(20) };
@@ -53,6 +55,7 @@ public sealed class InstructionQueueView : UserControl
             ToolTip = "Создать черновик из блоков для выбранной обычной прошивки или ОПЦ." };
         createRow.Children.Add(create);
         top.Children.Add(createRow);
+        _pendingOnly.SetResourceReference(StyleProperty, "InstructionCheckBox");
         top.Children.Add(_pendingOnly);
         top.Children.Add(_status);
         DockPanel.SetDock(top, Dock.Top); root.Children.Add(top);
@@ -62,7 +65,8 @@ public sealed class InstructionQueueView : UserControl
         var history = new Button { Content = "История ссылок", Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(12, 6, 12, 6) };
         var skip = new Button { Content = "Пропустить / вернуть", Padding = new Thickness(12, 6, 12, 6) };
         actions.Children.Add(refresh); actions.Children.Add(edit); actions.Children.Add(history); actions.Children.Add(skip);
-        _exportMissing.SetResourceReference(StyleProperty, "SecondaryButton");
+        foreach (var action in new[] { refresh, edit, history, skip, _exportMissing })
+            action.SetResourceReference(StyleProperty, "SecondaryButton");
         System.Windows.Automation.AutomationProperties.SetAutomationId(_exportMissing, _exportMissing.Name);
         actions.Children.Add(_exportMissing);
         DockPanel.SetDock(actions, Dock.Bottom); root.Children.Add(actions);
@@ -111,6 +115,7 @@ public sealed class InstructionQueueView : UserControl
         _grid.Columns.Add(new DataGridTextColumn
         {
             Header = label, Binding = new Binding(property),
+            MinWidth = 140,
             Width = width.HasValue ? new DataGridLength(width.Value, DataGridLengthUnitType.Star) : DataGridLength.Auto
         });
 

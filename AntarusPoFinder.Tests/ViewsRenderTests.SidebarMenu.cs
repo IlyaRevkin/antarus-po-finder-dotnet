@@ -141,7 +141,7 @@ public partial class ViewsRenderTests
             // Секция может быть скрыта в исходной раскладке; компактное меню обязано показать маршруты.
             vm.SetupSectionExpanded = false;
             vm.DevSectionExpanded = false;
-            vm.QuickApps.Add(new QuickAppItem("Программа без значка", @"Z:\missing-sidebar-test.exe"));
+            vm.QuickApps.Add(new QuickAppItem("Программа без значка", file.Path + ".exe"));
             vm.QuickAppsSidebarVisible = true;
             window.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
             try
@@ -313,7 +313,7 @@ public partial class ViewsRenderTests
             cfg.SetDesignExperimentEnabled(DesignExperiments.SidebarMenu.Collapsible, true);
             var services = new AppServices(db, cfg, new HierarchyService(db));
             var window = SidebarWindow(services, out var vm);
-            vm.QuickApps.Add(new QuickAppItem("Программа без значка", @"Z:\missing-sidebar-test.exe"));
+            vm.QuickApps.Add(new QuickAppItem("Программа без значка", file.Path + ".exe"));
             vm.QuickAppsSidebarVisible = false;
             vm.QuickAppsTopVisible = true;
             vm.QuickAppsTopShowLabels = placement == "top_labeled";

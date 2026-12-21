@@ -23,6 +23,7 @@ public sealed class ControllerConfigurationWindow : Window
 
     public ControllerConfigurationWindow(ControllerConfiguration? configuration, IEnumerable<InstructionDraft.Signal> signals)
     {
+        SetResourceReference(StyleProperty, typeof(Window));
         Title = "Конструктор ПЛК и модулей"; Width = 1040; Height = 680; MinWidth = 640; MinHeight = 440;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var root = new DockPanel { Margin = new Thickness(12) };
@@ -39,11 +40,24 @@ public sealed class ControllerConfigurationWindow : Window
         Button(controls, "Сохранить шаблон", SaveTemplate);
         DockPanel.SetDock(controls, Dock.Top); root.Children.Add(controls);
         var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
-        Button(footer, "Применить", Apply);
-        var cancel = new Button { Content = "Отмена", IsCancel = true, Padding = new Thickness(12, 5, 12, 5) }; footer.Children.Add(cancel);
+        Button(footer, "Применить", Apply, primary: true);
+        var cancel = new Button { Content = "Отмена", IsCancel = true, Padding = new Thickness(12, 5, 12, 5) };
+        cancel.SetResourceReference(StyleProperty, "SecondaryButton");
+        footer.Children.Add(cancel);
         DockPanel.SetDock(footer, Dock.Bottom); root.Children.Add(footer);
         var tabs = new TabControl();
-        _deviceGrid.Columns.Add(new DataGridCheckBoxColumn { Header = "ПЛК", Binding = Bind(nameof(ControllerConfiguration.Device.IsController)), Width = 65 });
+        tabs.SetResourceReference(BackgroundProperty, "BgCardBrush");
+        tabs.SetResourceReference(BorderBrushProperty, "BorderBrush2");
+        var checkStyle = TryFindResource("InstructionCheckBox") as Style;
+        var displayCheck = new Style(typeof(CheckBox), checkStyle);
+        displayCheck.Setters.Add(new Setter(IsHitTestVisibleProperty, false));
+        displayCheck.Setters.Add(new Setter(FocusableProperty, false));
+        displayCheck.Setters.Add(new Setter(HorizontalAlignmentProperty, HorizontalAlignment.Center));
+        _deviceGrid.Columns.Add(new DataGridCheckBoxColumn
+        {
+            Header = "ПЛК", Binding = Bind(nameof(ControllerConfiguration.Device.IsController)), Width = 65,
+            ElementStyle = displayCheck, EditingElementStyle = checkStyle
+        });
         _deviceGrid.Columns.Add(new DataGridTextColumn { Header = "Название ПЛК / модуля", Binding = Bind(nameof(ControllerConfiguration.Device.Name)), Width = 210 });
         foreach (var (title, path) in new[] { ("AI", nameof(ControllerConfiguration.Device.AnalogInputs)), ("AO", nameof(ControllerConfiguration.Device.AnalogOutputs)), ("DI", nameof(ControllerConfiguration.Device.DigitalInputs)), ("DO", nameof(ControllerConfiguration.Device.DigitalOutputs)), ("COM", nameof(ControllerConfiguration.Device.ComPorts)) })
             _deviceGrid.Columns.Add(new DataGridTextColumn { Header = title, Binding = Bind(path), Width = title == "COM" ? 70 : 55 });
@@ -56,6 +70,9 @@ public sealed class ControllerConfigurationWindow : Window
         var typeTemplate = new DataTemplate { VisualTree = typeEditor };
         _signalGrid.Columns.Add(new DataGridTemplateColumn { Header = "Тип сигнала", CellTemplate = typeTemplate, CellEditingTemplate = typeTemplate, Width = 160 });
         _signalGrid.Columns.Add(new DataGridTextColumn { Header = "Источник / приёмник", Binding = Bind(nameof(InstructionDraft.Signal.Name)), Width = 220 });
+        // Стандартный редактор столбца переопределяет неявный стиль TextBox.
+        foreach (var column in _deviceGrid.Columns.Concat(_signalGrid.Columns).OfType<DataGridTextColumn>())
+            column.EditingElementStyle = TryFindResource(typeof(TextBox)) as Style;
         tabs.Items.Add(Tab("ПЛК и модули", _deviceGrid));
         tabs.Items.Add(Tab("Каналы и сигналы", _signalGrid));
         root.Children.Add(tabs); Content = root;
@@ -67,25 +84,14 @@ public sealed class ControllerConfigurationWindow : Window
     private static Binding Bind(string property) => new(property) { UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged, ValidatesOnExceptions = true, NotifyOnValidationError = true };
     private static TabItem Tab(string title, object content)
     {
-        var border = new FrameworkElementFactory(typeof(Border));
-        border.SetValue(Border.PaddingProperty, new Thickness(10, 5, 10, 5));
-        border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
-        var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
-        presenter.SetValue(ContentPresenter.ContentSourceProperty, "Header");
-        border.AppendChild(presenter);
-        var style = new Style(typeof(TabItem));
-        style.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension("BgInputBrush")));
-        style.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension("TextBrush")));
-        style.Setters.Add(new Setter(Control.TemplateProperty, new ControlTemplate(typeof(TabItem)) { VisualTree = border }));
-        var selected = new Trigger { Property = TabItem.IsSelectedProperty, Value = true };
-        selected.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension("AccentBrush")));
-        selected.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension("TextOnAccentBrush")));
-        style.Triggers.Add(selected);
-        return new TabItem { Header = title, Content = content, Style = style };
+        var tab = new TabItem { Header = title, Content = content };
+        tab.SetResourceReference(StyleProperty, "ControllerTab");
+        return tab;
     }
-    private static void Button(Panel parent, string caption, Action action)
+    private static void Button(Panel parent, string caption, Action action, bool primary = false)
     {
         var button = new Button { Content = caption, Padding = new Thickness(9, 4, 9, 4), Margin = new Thickness(0, 0, 6, 6) };
+        button.SetResourceReference(StyleProperty, primary ? "PrimaryButton" : "SecondaryButton");
         button.Click += (_, _) => action(); parent.Children.Add(button);
     }
     private static ControllerConfiguration.Device CloneDevice(ControllerConfiguration.Device d) => new() { Name = d.Name, IsController = d.IsController, AnalogInputs = d.AnalogInputs, AnalogOutputs = d.AnalogOutputs, DigitalInputs = d.DigitalInputs, DigitalOutputs = d.DigitalOutputs, ComPorts = d.ComPorts };
