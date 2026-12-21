@@ -150,7 +150,7 @@ public static class SegneticsLoaderResolver
 }
 
 /// <summary>Клиент UTF-8 JSONL-протокола <c>SegneticsLoader.Automation.exe --stdio</c>.</summary>
-public sealed class SegneticsLoaderBackend : IFirmwareLoaderBackend
+public sealed partial class SegneticsLoaderBackend : IFirmwareLoaderBackend
 {
     private const int ProtocolVersion = 1;
     private readonly string _exePath;
@@ -165,6 +165,7 @@ public sealed class SegneticsLoaderBackend : IFirmwareLoaderBackend
     {
         _exePath = exePath;
         _prefixArguments = prefixArguments;
+        _capabilities = new(ProbeCapabilitiesAsync);
         DisplayVersion = ReadDisplayVersion(exePath);
     }
 
@@ -259,23 +260,51 @@ public sealed class SegneticsLoaderBackend : IFirmwareLoaderBackend
             startRequest["overwriteOutput"] = request.OverwriteOutput;
         }
 
-        var startInfo = new ProcessStartInfo
+        // СВЕРКА НАСТРОЕК ПЕРЕД ЗАПИСЬЮ — только если Loader это умеет (2.10.5 и новее). На 2.8.9,
+        // которая лежит в нашей поставке, возможностей нет, и заливка идёт ровно как раньше.
+        //
+        // Проверяем по ответу --capabilities, а не по номеру версии и не по тому, спрашивал ли
+        // кто-то возможности раньше: поведение заливки не имеет права зависеть от того, открывал
+        // ли человек до этого окно проверки связи.
+        var expected = request.ExpectedSettingsRevision;
+        if (!isBuild)
         {
-            FileName = _exePath,
-            WorkingDirectory = Path.GetDirectoryName(_exePath) ?? Environment.CurrentDirectory,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardInputEncoding = new UTF8Encoding(false),
-            StandardOutputEncoding = new UTF8Encoding(false),
-            StandardErrorEncoding = new UTF8Encoding(false),
-        };
-        foreach (var argument in _prefixArguments) startInfo.ArgumentList.Add(argument);
-        startInfo.ArgumentList.Add("--stdio");
+            var capabilities = await GetCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
+            if (capabilities.SupportsConnectionCheck)
+            {
+                if (!capabilities.Actions.Contains("deploy"))
+                    return LoaderResult.Fail("Этот Loader не поддерживает загрузку в ПЛК.");
 
-        using var process = new Process { StartInfo = startInfo };
+                // Ревизии нет — значит связь через Loader ещё не проверяли (окно загрузки этого
+                // пока не умеет, см. docs/loader-automation-2.10.5.md, этап 2). Проверяем сами, а
+                // не отказываем: памятка требует проверки перед записью, и выполнить её — ровно то
+                // же самое, что потребовать от человека нажать кнопку, которой у него ещё нет.
+                if (string.IsNullOrWhiteSpace(expected))
+                {
+                    var check = await CheckConnectionAsync(cancellationToken).ConfigureAwait(false);
+                    if (!check.Ok) return LoaderResult.Fail(check.Message);
+                    progress.Report(new LoaderProgress(-1, "Связь",
+                        $"Loader подключается к {check.Host}"
+                        + (string.IsNullOrWhiteSpace(check.Adapter) ? "" : $" через «{check.Adapter}»") + "."));
+                    expected = check.Revision;
+                }
+
+                // Повторное чтение ПЕРЕД самой отправкой: между проверкой связи и этой секундой
+                // настройки Loader мог поменять кто угодно, в том числе сам человек в соседнем окне.
+                var actual = await ReadSettingsRevisionAsync(cancellationToken).ConfigureAwait(false);
+                if (actual is null) return LoaderResult.Fail(SettingsReadError);
+                if (actual != expected)
+                    return LoaderResult.Fail(
+                        "Настройки Loader изменились после проверки связи. "
+                        + "Проверьте связь заново и повторите загрузку.");
+                startRequest["expectedSettingsRevision"] = actual;
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+            else if (!string.IsNullOrWhiteSpace(expected))
+                return LoaderResult.Fail(CheckUnavailable);
+        }
+
+        using var process = CreateProcess("--stdio");
         try
         {
             if (!process.Start())
@@ -298,6 +327,7 @@ public sealed class SegneticsLoaderBackend : IFirmwareLoaderBackend
         LoaderResult? terminalResult = null;
         string? cancelledMessage = null;
         var terminalSeen = false;
+        var protocolError = false;
 
         while (await process.StandardOutput.ReadLineAsync().ConfigureAwait(false) is { } line)
         {
@@ -307,10 +337,13 @@ public sealed class SegneticsLoaderBackend : IFirmwareLoaderBackend
             {
                 using var document = JsonDocument.Parse(line.TrimStart('\uFEFF'));
                 var root = document.RootElement;
-                if (!root.TryGetProperty("protocolVersion", out var protocolElement) ||
+                if (root.ValueKind != JsonValueKind.Object ||
+                    !root.TryGetProperty("protocolVersion", out var protocolElement) ||
+                    protocolElement.ValueKind != JsonValueKind.Number ||
                     !protocolElement.TryGetInt32(out var eventProtocolVersion) ||
                     eventProtocolVersion != ProtocolVersion)
                 {
+                    protocolError = true;
                     progress.Report(new LoaderProgress(-1, "Протокол",
                         "Версия события Segnetics Loader Automation не поддерживается.",
                         LoaderLogLevel.Warning));
@@ -320,6 +353,7 @@ public sealed class SegneticsLoaderBackend : IFirmwareLoaderBackend
                 if (!TryReadString(root, "operationId", out var eventOperationId) ||
                     !string.Equals(eventOperationId, operationId, StringComparison.Ordinal))
                 {
+                    protocolError = true;
                     progress.Report(new LoaderProgress(-1, "Протокол",
                         "Получено событие Automation с другим идентификатором операции.",
                         LoaderLogLevel.Warning));
@@ -328,11 +362,14 @@ public sealed class SegneticsLoaderBackend : IFirmwareLoaderBackend
 
                 if (!TryReadString(root, "event", out var eventType))
                 {
+                    protocolError = true;
                     progress.Report(new LoaderProgress(-1, "Протокол",
                         "Получена строка Automation без типа события.", LoaderLogLevel.Warning));
                     continue;
                 }
 
+                // Loader может продублировать данные подключения даже в свободном тексте.
+                // Для загрузки с проверкой оставляем только числовой прогресс и свои подписи.
                 switch (eventType)
                 {
                     case "started":
@@ -346,6 +383,7 @@ public sealed class SegneticsLoaderBackend : IFirmwareLoaderBackend
 
                     case "progress":
                         var percent = root.TryGetProperty("percent", out var percentElement) &&
+                                      percentElement.ValueKind == JsonValueKind.Number &&
                                       percentElement.TryGetDouble(out var numericPercent)
                             ? Math.Clamp((int)Math.Round(numericPercent), 0, 100)
                             : -1;
@@ -353,13 +391,16 @@ public sealed class SegneticsLoaderBackend : IFirmwareLoaderBackend
                         progress.Report(new LoaderProgress(
                             percent,
                             "Выполнение",
-                            hasProgressMessage ? message : string.Empty,
+                            hasProgressMessage ? LoaderLogSanitizer.Clean(message) : string.Empty,
                             UpdatesStage: hasProgressMessage));
                         break;
 
                     case "log":
+                        // Журнал Loader может повторить настройки подключения, включая пароль:
+                        // чистим значения, но сам текст показываем — по нему наладчик и понимает,
+                        // что произошло у шкафа (см. LoaderLogSanitizer).
                         var logMessage = TryReadString(root, "message", out var logged)
-                            ? logged
+                            ? LoaderLogSanitizer.Clean(logged)
                             : "Segnetics Loader передал пустую строку журнала.";
                         var level = TryReadString(root, "level", out var levelName)
                             ? ParseLogLevel(levelName)
@@ -372,13 +413,20 @@ public sealed class SegneticsLoaderBackend : IFirmwareLoaderBackend
                         if (terminalSeen) break;
                         terminalSeen = true;
                         var completedMessage = TryReadString(root, "message", out var completed)
-                            ? completed
+                            ? LoaderLogSanitizer.Clean(completed)
                             : isBuild ? "LFS собран." : "Проект загружен в ПЛК.";
                         ReportWarnings(root, progress);
                         var artifacts = TryReadString(root, "outputPath", out var outputPath)
                             ? new[] { outputPath }
                             : Array.Empty<string>();
-                        terminalResult = LoaderResult.Ok(completedMessage, artifacts);
+                        // Чужой путь результата в карточку не принимаем: памятка 2.10.5 требует
+                        // проверять, что собран именно тот файл, который заказывали.
+                        terminalResult = artifacts.Length > 0 &&
+                            startRequest.GetValueOrDefault("outputPath") is string wanted &&
+                            !string.Equals(Path.GetFullPath(artifacts[0]), Path.GetFullPath(wanted),
+                                StringComparison.OrdinalIgnoreCase)
+                            ? LoaderResult.Fail($"Loader сообщил другой путь к выходному файлу: {artifacts[0]}")
+                            : LoaderResult.Ok(completedMessage, artifacts);
                         CloseRequestStream(process);
                         break;
 
@@ -393,12 +441,13 @@ public sealed class SegneticsLoaderBackend : IFirmwareLoaderBackend
                         if (terminalSeen) break;
                         terminalSeen = true;
                         cancelledMessage = TryReadString(root, "message", out var cancelled)
-                            ? cancelled
+                            ? LoaderLogSanitizer.Clean(cancelled)
                             : "Операция отменена.";
                         CloseRequestStream(process);
                         break;
 
                     default:
+                        protocolError = true;
                         progress.Report(new LoaderProgress(-1, "Протокол",
                             $"Получено неизвестное событие Automation: {eventType}",
                             LoaderLogLevel.Warning));
@@ -407,6 +456,7 @@ public sealed class SegneticsLoaderBackend : IFirmwareLoaderBackend
             }
             catch (JsonException ex)
             {
+                protocolError = true;
                 progress.Report(new LoaderProgress(-1, "Протокол",
                     $"Не удалось разобрать строку Automation: {ex.Message}", LoaderLogLevel.Warning));
             }
@@ -427,16 +477,43 @@ public sealed class SegneticsLoaderBackend : IFirmwareLoaderBackend
                     "Не удалось запустить Segnetics Loader Automation: установите Microsoft .NET 8 Runtime x64.");
             }
 
-            var details = string.IsNullOrEmpty(stderr) ? "" : $"\n{stderr}";
+            var details = string.IsNullOrEmpty(stderr) ? "" : "\n" + LoaderLogSanitizer.Clean(stderr);
             return LoaderResult.Fail(
                 $"Segnetics Loader Automation завершился без итогового события. Код завершения: {process.ExitCode}.{details}");
         }
+
+        // Успех, рядом с которым ехали непонятные строки, успехом не считается: памятка 2.10.5
+        // прямо требует, чтобы некорректное событие исключало статус «загружено».
+        if (protocolError && terminalResult.Success)
+            return LoaderResult.Fail(
+                "Loader передал событие, которого мы не понимаем. Результат загрузки не подтверждён — "
+                + "проверьте контроллер вручную.");
 
         if (terminalResult.Success && process.ExitCode != 0)
             return LoaderResult.Fail(
                 $"Segnetics Loader сообщил об успешной загрузке, но завершился с кодом {process.ExitCode}.");
 
         return terminalResult;
+    }
+
+    private Process CreateProcess(string command)
+    {
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = _exePath,
+            WorkingDirectory = Path.GetDirectoryName(_exePath) ?? Environment.CurrentDirectory,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardInputEncoding = new UTF8Encoding(false),
+            StandardOutputEncoding = new UTF8Encoding(false),
+            StandardErrorEncoding = new UTF8Encoding(false),
+        };
+        foreach (var argument in _prefixArguments) startInfo.ArgumentList.Add(argument);
+        startInfo.ArgumentList.Add(command);
+        return new Process { StartInfo = startInfo };
     }
 
     private static void CloseRequestStream(Process process)
@@ -476,7 +553,7 @@ public sealed class SegneticsLoaderBackend : IFirmwareLoaderBackend
             return LoaderResult.Fail("Segnetics Loader завершил операцию с ошибкой без описания.");
 
         var message = TryReadString(error, "message", out var userMessage)
-            ? userMessage
+            ? LoaderLogSanitizer.Clean(userMessage)
             : "Segnetics Loader завершил операцию с ошибкой.";
         if (TryReadString(error, "logDirectory", out var logDirectory))
             progress.Report(new LoaderProgress(-1, "Диагностика",

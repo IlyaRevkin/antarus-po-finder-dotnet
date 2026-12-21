@@ -9,7 +9,7 @@ using AntarusPoFinder.Tests.TestHelpers;
 
 namespace AntarusPoFinder.Tests;
 
-public class LoaderBackendTests
+public partial class LoaderBackendTests
 {
     private sealed class CollectingProgress : IProgress<LoaderProgress>
     {

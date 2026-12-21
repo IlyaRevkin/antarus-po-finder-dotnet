@@ -29,6 +29,9 @@ public sealed record LoaderOptions
 /// предварительно копируется в <see cref="LoaderWorkspace"/>.</summary>
 public sealed record LoaderRequest
 {
+    /// <summary>Ревизия из успешной проверки связи. С ней переход на старый протокол запрещён.</summary>
+    public string? ExpectedSettingsRevision { get; init; }
+
     public LoaderOperation Operation { get; init; } = LoaderOperation.Deploy;
 
     public string SourcePath { get; init; } = "";
