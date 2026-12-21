@@ -54,8 +54,19 @@ try
     foreach (var line in lines.Where(l => l.Mismatches.Count > 0))
     {
         Console.WriteLine($"{line.Name} → sw={line.TargetSw}, расхождений {line.Mismatches.Count} из {line.Total}");
-        foreach (var row in line.Mismatches.Take(3))
-            Console.WriteLine($"  #{row.Id}  {row.OldRaw} → {row.NewRaw ?? row.SkipReason}");
+        foreach (var row in line.Mismatches.Where(r => r.SkipReason == null).Take(3))
+            Console.WriteLine($"  #{row.Id}  {row.OldRaw} → {row.NewRaw}  {line.CabinetDetails[row.Id]}");
+        foreach (var row in line.Mismatches.Where(r => r.SkipReason != null))
+            Console.WriteLine($"  #{row.Id}  {row.OldRaw}  {line.CabinetDetails[row.Id]} — пропуск: {row.SkipReason}");
+    }
+    foreach (var line in lines.Where(l => l.Collisions.Count > 0 || l.RemainingDuplicates.Count > 0))
+    {
+        Console.WriteLine($"Совпадения ОПЦ — {line.Name}");
+        foreach (var c in line.Collisions)
+            Console.WriteLine($"  {c.Raw} остаётся у #{c.OccupiedBy} {line.CabinetDetails[c.OccupiedBy]}, " +
+                $"#{c.Id} {line.CabinetDetails[c.Id]} → {c.AssignedRaw}");
+        foreach (var duplicate in line.RemainingDuplicates)
+            Console.WriteLine($"  Остался дубль среди пропущенных записей: {duplicate}");
     }
     var total = lines.Sum(l => l.Total);
     var rows = lines.SelectMany(l => l.Mismatches).ToList();

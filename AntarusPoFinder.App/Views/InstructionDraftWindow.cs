@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using AntarusPoFinder.Core.Services;
+using AntarusPoFinder.Core.Domain;
 using Microsoft.Win32;
 
 namespace AntarusPoFinder.App.Views;
@@ -36,7 +37,7 @@ public sealed class InstructionDraftWindow : Window
         _attach = attach;
         _publish = publish;
         _draft = InstructionDraft.Create(equipment, version, record);
-        Title = "Черновик инструкции — " + version;
+        Title = "Черновик инструкции — " + (record?.IsOpc == true ? FirmwareNaming.CopyableVersionName(version, true, record.RequestNum, record.CabinetSn) : version);
         Width = 900; Height = 650; MinWidth = 600; MinHeight = 430;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var root = new DockPanel { Margin = new Thickness(14) };

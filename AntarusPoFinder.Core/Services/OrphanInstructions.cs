@@ -160,7 +160,7 @@ public static class OrphanInstructions
 
     private static string CandidateLabel(FwVersionRecord v, bool sameNumber)
     {
-        var label = v.VersionRaw;
+        var label = v.DisplayVersion;
         if (!string.IsNullOrWhiteSpace(v.Execution)) label += $" ({v.Execution})";
         if (sameNumber) label += " — тот же номер, другая дата";
         return label;

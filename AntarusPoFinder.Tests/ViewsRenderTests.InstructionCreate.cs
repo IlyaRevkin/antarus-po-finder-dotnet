@@ -45,7 +45,8 @@ public partial class ViewsRenderTests
             var listType = typeof(System.Collections.Generic.List<>).MakeGenericType(rowType);
             var rows = (IList)Activator.CreateInstance(listType)!;
             rows.Add(Activator.CreateInstance(rowType, new object[] { new FwVersionRecord { VersionRaw = "обычная", IsOpc = false }, "Нужно написать" })!);
-            rows.Add(Activator.CreateInstance(rowType, new object[] { new FwVersionRecord { VersionRaw = "опция", IsOpc = true }, "Нужно написать" })!);
+            rows.Add(Activator.CreateInstance(rowType, new object[] { new FwVersionRecord { VersionRaw = "опция", IsOpc = true, RequestNum = "12345", CabinetSn = "67890" }, "Нужно написать" })!);
+            Assert.Equal("опция_(12345)_SN67890", rowType.GetProperty("Number")!.GetValue(rows[1]));
             typeof(InstructionQueueView).GetField("_rows", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(view, rows);
             var grid = (DataGrid)typeof(InstructionQueueView).GetField("_grid", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(view)!;
             filter.SelectedIndex = 1;

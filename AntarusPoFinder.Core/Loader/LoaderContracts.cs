@@ -50,6 +50,10 @@ public sealed record LoaderRequest
 /// само окно никуда не ходит за этими путями и ничего не «доищет» само.</summary>
 public sealed record LoaderJob
 {
+    // Только для окна и уведомлений. Рабочие пути загрузчика строятся по прежнему VersionName.
+    public string? VersionCaption { get; init; }
+    public string DisplayVersion => VersionCaption ?? VersionName;
+
     public LoaderOperation Operation { get; init; } = LoaderOperation.Deploy;
 
     /// <summary>Имя версии для заголовка и имени рабочей области.</summary>

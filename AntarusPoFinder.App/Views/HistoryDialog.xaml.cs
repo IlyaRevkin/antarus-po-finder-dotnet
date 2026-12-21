@@ -202,7 +202,7 @@ public partial class HistoryDialog : Window
         if (BusySubjectGuard.Blocked(_services, r.DiskPath, "Удалить версию")) return;
 
         var reply = AppMessageBox.Show(
-            $"Удалить версию {r.VersionRaw} из каталога?\n\n" +
+            $"Удалить версию {r.DisplayVersion} из каталога?\n\n" +
             "Запись исчезнет из истории и поиска на этом компьютере, а при синхронизации — и на других.\n" +
             "Файлы прошивки на диске останутся на месте — при необходимости удалите папку версии вручную.\n\n" +
             "Отменить удаление нельзя.",
@@ -217,7 +217,7 @@ public partial class HistoryDialog : Window
         _host.InvalidateSearchResults();
         // Версия удалена — показываем ту же историю без неё, выбор сбросится на первую оставшуюся.
         Reload(selectVersionId: null);
-        _host.ShowStatus($"Версия {r.VersionRaw} удалена из каталога",
+        _host.ShowStatus($"Версия {r.DisplayVersion} удалена из каталога",
             category: NotificationCategory.FirmwareCatalogChanged);
     }
 
@@ -230,7 +230,7 @@ public partial class HistoryDialog : Window
         if (options.Count == 0) return;
 
         var picked = PickOptionDialog.Pick(this, "Сменить контроллер",
-            $"Контроллер для версии {r.VersionRaw}:", options, r.ControllerId);
+            $"Контроллер для версии {r.DisplayVersion}:", options, r.ControllerId);
         if (picked is not int newCtrl || newCtrl == r.ControllerId) return;
 
         // Папка версии на диске ПЕРЕЕЗЖАЕТ вместе с записью (см.
@@ -238,7 +238,7 @@ public partial class HistoryDialog : Window
         // одной лишь записи оставляла бы осиротевшую папку, которую ближайший досмотр диска заводил
         // отдельной записью-фантомом — она тут же попадала в очередь модерации.
         var confirm = AppMessageBox.Show(
-            $"Перенести версию {r.VersionRaw} на другой контроллер?\n\n" +
+            $"Перенести версию {r.DisplayVersion} на другой контроллер?\n\n" +
             "Вместе с записью переедет и папка версии на диске (а также приложенная к этой версии " +
             "папка HMI, если она есть). Общие документы контроллера — Карта ВВ, Инструкция, Карта " +
             "modbus — останутся на месте: на них могут ссылаться другие версии.",
@@ -288,7 +288,7 @@ public partial class HistoryDialog : Window
         _host.InvalidateSearchResults();
         // Версия уехала на другой контроллер — в истории этой пары её больше нет.
         Reload(selectVersionId: null);
-        _host.PushCatalogChange($"Версия {r.VersionRaw} перенесена на контроллер {newCtrlName}",
+        _host.PushCatalogChange($"Версия {r.DisplayVersion} перенесена на контроллер {newCtrlName}",
             category: NotificationCategory.FirmwareCatalogChanged);
         if (res.Errors.Count > 0)
             AppMessageBox.Show("Версия перенесена, но не всё удалось перенести на диске:\n" + string.Join("\n", res.Errors),
@@ -301,7 +301,7 @@ public partial class HistoryDialog : Window
 
         var current = _services.Db.GetLocalFwUsageTotal(id);
         var input = TextPromptDialog.Prompt(this, "Кол-во обращений",
-            $"Сколько раз выбирали версию {r.VersionRaw} (вклад этого компьютера):", current.ToString());
+            $"Сколько раз выбирали версию {r.DisplayVersion} (вклад этого компьютера):", current.ToString());
         if (input is null) return;
 
         if (!int.TryParse(input.Trim(), out var n) || n < 0)
@@ -332,12 +332,12 @@ public partial class HistoryDialog : Window
             Changed = true;
             _host.InvalidateSearchResults();
             Reload(selectVersionId: id);
-            _host.ShowStatus($"Версия {r.VersionRaw} включена", category: NotificationCategory.FirmwareCatalogChanged);
+            _host.ShowStatus($"Версия {r.DisplayVersion} включена", category: NotificationCategory.FirmwareCatalogChanged);
             return;
         }
 
         var reply = AppMessageBox.Show(
-            $"Выключить версию {r.VersionRaw}?\n\n" +
+            $"Выключить версию {r.DisplayVersion}?\n\n" +
             "Она перестанет показываться в поиске и выдаче, но останется в истории.\n" +
             "Номер версии остаётся занятым, файлы на диске не трогаются — в отличие от отката.\n" +
             "Включить обратно можно этой же кнопкой.",
@@ -349,7 +349,7 @@ public partial class HistoryDialog : Window
         Changed = true;
         _host.InvalidateSearchResults();
         Reload(selectVersionId: id);
-        _host.ShowStatus($"Версия {r.VersionRaw} выключена", category: NotificationCategory.FirmwareCatalogChanged);
+        _host.ShowStatus($"Версия {r.DisplayVersion} выключена", category: NotificationCategory.FirmwareCatalogChanged);
     }
 
     private void RollbackToggle_Click(object sender, RoutedEventArgs e)
@@ -359,7 +359,7 @@ public partial class HistoryDialog : Window
         if (r.Status == "rolled_back")
         {
             var back = AppMessageBox.Show(
-                $"Вернуть версию {r.VersionRaw} в активные?\n\n" +
+                $"Вернуть версию {r.DisplayVersion} в активные?\n\n" +
                 "Статус в базе снова станет обычным. Папку на диске, переименованную при откате " +
                 "(«_ОТКАТАНО»), при необходимости переименуйте обратно вручную.",
                 "Вернуть в активные", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
@@ -370,7 +370,7 @@ public partial class HistoryDialog : Window
                 Changed = true;
                 _host.InvalidateSearchResults();
                 Reload(selectVersionId: id);
-                _host.ShowStatus($"Версия {r.VersionRaw} возвращена в активные",
+                _host.ShowStatus($"Версия {r.DisplayVersion} возвращена в активные",
                     category: NotificationCategory.FirmwareCatalogChanged);
             }
             return;
@@ -381,7 +381,7 @@ public partial class HistoryDialog : Window
         if (BusySubjectGuard.Blocked(_services, r.DiskPath, "Откат версии")) return;
 
         var reply = AppMessageBox.Show(
-            $"Откатить версию {r.VersionRaw}?\n\n" +
+            $"Откатить версию {r.DisplayVersion}?\n\n" +
             "Запись в базе будет помечена как откатанная.\nСледующая загрузка получит тот же SW-номер заново.\n" +
             "Файлы на диске останутся нетронутыми (папка получит пометку «_ОТКАТАНО»).",
             "Откат версии", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
@@ -397,7 +397,7 @@ public partial class HistoryDialog : Window
             Changed = true;
             _host.InvalidateSearchResults();
             Reload(selectVersionId: id);
-            _host.ShowStatus($"Версия {r.VersionRaw} откатана",
+            _host.ShowStatus($"Версия {r.DisplayVersion} откатана",
                 category: NotificationCategory.FirmwareCatalogChanged);
         }
     }
@@ -499,7 +499,7 @@ public partial class HistoryDialog : Window
                 var result = SearchService.ToHierarchyResult(r, localRoot: _services.Cfg.RootPath());
                 // Ход — вниз главного окна: окно истории можно отодвинуть, а сотни мегабайт с шары
                 // не должны выглядеть как «программа ничего не делает».
-                using (_host.BeginBusy($"Скачивание версии: {r.VersionRaw}"))
+                using (_host.BeginBusy($"Скачивание версии: {r.DisplayVersion}"))
                     await Task.Run(() => FirmwareSync.CopyToLocal(result));
             }
             if (pin) LocalFirmwareCache.SetKept(name, r.VersionRaw, true);
@@ -507,7 +507,7 @@ public partial class HistoryDialog : Window
         catch (Exception ex)
         {
             // И сообщением, и уведомлением: окно немодальное, за ним могли уже не следить.
-            _host.ShowStatus($"\u26a0 Не удалось скачать версию {r.VersionRaw}: {ex.Message}",
+            _host.ShowStatus($"\u26a0 Не удалось скачать версию {r.DisplayVersion}: {ex.Message}",
                 12000, NotificationCategory.FirmwareCatalogChanged);
             AppMessageBox.Show($"Не удалось скачать версию на этот компьютер:{Environment.NewLine}{ex.Message}",
                 "История", MessageBoxButton.OK, MessageBoxImage.Warning);

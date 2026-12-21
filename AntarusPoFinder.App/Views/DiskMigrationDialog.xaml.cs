@@ -426,7 +426,7 @@ public partial class DiskMigrationDialog : Window
         }
 
         var picked = PickFileDialog.Pick(this, "Какой файл здесь прошивка",
-            $"В папке версии {op.VersionRaw} несколько файлов. Укажите файл прошивки — он будет " +
+            $"В папке версии {FirmwareNaming.CopyableVersionName(op.VersionRaw, true, op.RequestNum, op.CabinetSn)} несколько файлов. Укажите файл прошивки — он будет " +
             "переименован по норме, остальные останутся как есть:",
             op.VersionDir);
         if (string.IsNullOrEmpty(picked)) return;

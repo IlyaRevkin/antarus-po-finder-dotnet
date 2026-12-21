@@ -226,7 +226,7 @@ public static class DiskLayoutMigrator
                 Target = folder,
                 VersionDir = dir,
                 VersionRaw = first.VersionRaw,
-                Note = $"{first.VersionRaw}: имя файла → «{InstructionNaming.Prefix}{first.VersionRaw}»",
+                Note = $"{first.DisplayVersion}: имя файла → «{InstructionNaming.Prefix}{first.VersionRaw}»",
             });
             ops.Add(new Op
             {
@@ -235,7 +235,7 @@ public static class DiskLayoutMigrator
                 Target = InstructionStub.PathFor(folder, first.VersionRaw),
                 VersionDir = dir,
                 VersionRaw = first.VersionRaw,
-                Note = $"{first.VersionRaw}: {InstructionStub.Text}, если документа нет",
+                Note = $"{first.DisplayVersion}: {InstructionStub.Text}, если документа нет",
             });
         }
 
@@ -293,8 +293,8 @@ public static class DiskLayoutMigrator
                 VersionDir = dir,
                 RecordPaths = dbPaths,
                 Note = moving.Count > 0
-                    ? $"{first.VersionRaw}: {string.Join(", ", moving)} → «{VersionLayout.FirmwareFolderName}», папки версии"
-                    : $"{first.VersionRaw}: завести недостающие папки версии",
+                    ? $"{first.DisplayVersion}: {string.Join(", ", moving)} → «{VersionLayout.FirmwareFolderName}», папки версии"
+                    : $"{first.DisplayVersion}: завести недостающие папки версии",
             });
         }
     }
@@ -328,7 +328,7 @@ public static class DiskLayoutMigrator
                 HierarchyService.GroupSubFolder(input.Root, v.GroupName, v.SubtypeName), v.CtrlName);
             if (!SafeDirExists(ctrlFolder))
             {
-                skipped.Add($"{v.VersionRaw}: папки контроллера {v.CtrlName} на диске нет — перенос ОПЦ пропущен");
+                skipped.Add($"{v.DisplayVersion}: папки контроллера {v.CtrlName} на диске нет — перенос ОПЦ пропущен");
                 continue;
             }
 
@@ -342,7 +342,7 @@ public static class DiskLayoutMigrator
 
             if (SafeDirExists(target) || !claimed.Add(target))
             {
-                skipped.Add($"{v.VersionRaw}: «{Path.GetFileName(target)}» в ОПЦ контроллера уже занято " +
+                skipped.Add($"{v.DisplayVersion}: «{Path.GetFileName(target)}» в ОПЦ контроллера уже занято " +
                             "(две сборки под один шкаф) — перенесите вручную");
                 continue;
             }
@@ -355,7 +355,7 @@ public static class DiskLayoutMigrator
                 VersionDir = dir,
                 FwVersionId = v.Id ?? 0,
                 RecordPaths = new List<string> { v.DiskPath },
-                Note = $"{v.VersionRaw} → {v.CtrlName}\\ОПЦ\\{Path.GetFileName(target)}",
+                Note = $"{v.DisplayVersion} → {v.CtrlName}\\ОПЦ\\{Path.GetFileName(target)}",
             });
         }
     }
@@ -415,7 +415,7 @@ public static class DiskLayoutMigrator
                 // (Op.NeedsChoice); не указал — операция просто не выполняется.
                 if (number0 is null)
                 {
-                    skipped.Add($"{v.VersionRaw}: номер версии не разбирается — каноническое имя не построить");
+                    skipped.Add($"{v.DisplayVersion}: номер версии не разбирается — каноническое имя не построить");
                     continue;
                 }
                 // Та же защита и здесь: в многофайловой папке имя укажет человек, но если папка —
@@ -423,7 +423,7 @@ public static class DiskLayoutMigrator
                 var whyMany = ProjectTree.WhyRenameWouldBreak(files[0]);
                 if (whyMany is not null)
                 {
-                    skipped.Add($"{v.VersionRaw}: {whyMany}");
+                    skipped.Add($"{v.DisplayVersion}: {whyMany}");
                     continue;
                 }
                 ops.Add(new Op
@@ -438,7 +438,7 @@ public static class DiskLayoutMigrator
                     RecordPaths = dbPaths.Count > 0 ? dbPaths : new List<string> { dir },
                     Candidates = files.Select(f => Path.GetRelativePath(dir, f)).ToList(),
                     Selected = false,
-                    Note = $"{v.VersionRaw}: в папке файлов {files.Count} — укажите, какой из них прошивка",
+                    Note = $"{v.DisplayVersion}: в папке файлов {files.Count} — укажите, какой из них прошивка",
                 });
                 continue;
             }
@@ -446,7 +446,7 @@ public static class DiskLayoutMigrator
             var number = number0;
             if (number is null)
             {
-                skipped.Add($"{v.VersionRaw}: номер версии не разбирается — каноническое имя не построить");
+                skipped.Add($"{v.DisplayVersion}: номер версии не разбирается — каноническое имя не построить");
                 continue;
             }
 
@@ -463,7 +463,7 @@ public static class DiskLayoutMigrator
             var why = ProjectTree.WhyRenameWouldBreak(current);
             if (why is not null)
             {
-                skipped.Add($"{v.VersionRaw}: {why}");
+                skipped.Add($"{v.DisplayVersion}: {why}");
                 continue;
             }
 

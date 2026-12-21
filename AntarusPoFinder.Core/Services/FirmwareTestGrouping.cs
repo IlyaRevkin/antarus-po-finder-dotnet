@@ -27,14 +27,20 @@ public static class FirmwareTestGrouping
     /// <summary>Без полного совпадения маркеров разные шкафы нельзя объединять.</summary>
     public static string OpcIdentity(string folder, string filename)
     {
+        var (request, serial) = OpcDetails(folder, filename);
+        return string.IsNullOrEmpty(request) || string.IsNullOrEmpty(serial)
+            ? "PATH:" + folder : $"REQUEST:{request}|SERIAL:{serial}";
+    }
+
+    public static (string Request, string Serial) OpcDetails(string folder, string filename)
+    {
         var (folderRequest, folderSerial) = OpcLayout.ParseFolderName(Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)));
         var (fileRequest, fileSerial) = FirmwareNaming.ParseOpcMarkers(filename);
         if ((!string.IsNullOrEmpty(folderRequest) && !string.IsNullOrEmpty(fileRequest) && !folderRequest.Equals(fileRequest, StringComparison.OrdinalIgnoreCase)) ||
             (!string.IsNullOrEmpty(folderSerial) && !string.IsNullOrEmpty(fileSerial) && !folderSerial.Equals(fileSerial, StringComparison.OrdinalIgnoreCase)))
-            return "PATH:" + folder;
+            return ("", "");
         var request = string.IsNullOrEmpty(folderRequest) ? fileRequest : folderRequest;
         var serial = string.IsNullOrEmpty(folderSerial) ? fileSerial : folderSerial;
-        return string.IsNullOrEmpty(request) || string.IsNullOrEmpty(serial)
-            ? "PATH:" + folder : $"REQUEST:{request}|SERIAL:{serial}";
+        return (request, serial);
     }
 }

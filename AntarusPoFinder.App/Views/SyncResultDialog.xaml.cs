@@ -13,7 +13,7 @@ public partial class SyncResultDialog : Window
     {
         InitializeComponent();
         _localDir = localDir;
-        InfoText.Text = $"Оборудование: {result.Name}\nВерсия: {result.VersionRaw}\nКонтроллер: {result.Controller}\nПуть: {localDir}";
+        InfoText.Text = $"Оборудование: {result.Name}\nВерсия: {result.DisplayVersion}\nКонтроллер: {result.Controller}\nПуть: {localDir}";
     }
 
     private void OpenFirmware_Click(object sender, RoutedEventArgs e)

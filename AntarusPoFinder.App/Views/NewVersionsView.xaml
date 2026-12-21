@@ -36,7 +36,7 @@
                     </DataGridTextColumn.ElementStyle>
                 </DataGridTextColumn>
                 <DataGridTextColumn Header="Контроллер" Binding="{Binding CtrlName}" Width="120" ElementStyle="{StaticResource DataGridCellText}"/>
-                <DataGridTemplateColumn Header="Версия" Width="160">
+                <DataGridTemplateColumn Header="Версия" Width="Auto" MinWidth="160">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <views:CopyableVersionText Text="{Binding VersionRaw}" Margin="6,0"/>

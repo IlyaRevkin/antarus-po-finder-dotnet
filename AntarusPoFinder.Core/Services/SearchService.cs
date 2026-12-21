@@ -34,6 +34,8 @@ public class HierarchyResult
     public bool IsRolledBack { get; init; }
     public VersionLookup? NumberMatch { get; init; }
     public string VersionRaw { get; init; } = "";
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string DisplayVersion => FirmwareNaming.CopyableVersionName(VersionRaw, IsOpc, RequestNum, CabinetSn);
     public bool IsOnModeration { get; init; }
     public IReadOnlyList<string> ModerationVersions { get; init; } = Array.Empty<string>();
 
@@ -264,7 +266,7 @@ public static class SearchService
             NumberMatch = numberMatch,
             IsRolledBack = FwStatus.IsRolledBack(row.Status),
             IsOnModeration = row.IsOnModeration,
-            ModerationVersions = moderationVersions?.Select(r => r.VersionRaw).ToArray() ?? Array.Empty<string>(),
+            ModerationVersions = moderationVersions?.Select(r => r.DisplayVersion).ToArray() ?? Array.Empty<string>(),
             SourceName = row.SourceName,
             AuthorName = row.AuthorName,
             Description = row.Description,

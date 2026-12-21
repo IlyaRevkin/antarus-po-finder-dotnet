@@ -14,6 +14,8 @@ public class FwVersionRecord
     public int SwVersion { get; set; }
     public string DtStr { get; set; } = "";
     public string VersionRaw { get; set; } = "";
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string DisplayVersion => FirmwareNaming.CopyableVersionName(VersionRaw, IsOpc, RequestNum, CabinetSn);
     public string Filename { get; set; } = "";
 
     /// <summary>Имя файла, каким его принесли на загрузку (столбец fw_versions.source_name). На диск

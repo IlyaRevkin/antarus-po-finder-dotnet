@@ -46,6 +46,7 @@ public sealed record HostingItem(
     /// Нужен, чтобы по адресу отсутствующего документа положить страницу обращения в сервис.</summary>
     public string ExpectedPath { get; init; } = "";
 
+    public string DisplayVersion { get; init; } = VersionRaw;
     public HostingState State { get; init; } = HostingState.Unknown;
     public string? Error { get; init; }
     public long? Size { get; init; }
@@ -181,6 +182,7 @@ public sealed class HostingSyncService
                 ObjectKey: key,
                 Url: url)
             {
+                DisplayVersion = version.DisplayVersion,
                 ExpectedPath = pathOnDisk,
                 State = file is null ? HostingState.NoSource : HostingState.Unknown,
                 Size = SizeOf(file),
@@ -195,7 +197,7 @@ public sealed class HostingSyncService
                 rows.Add((new HostingItem(id, version.VersionRaw,
                     $"{version.GroupName} / {version.SubtypeName} / {version.CtrlName}",
                     "интерактивная инструкция", html, htmlKey, S3Client.PublicUrl(settings, htmlKey))
-                { ExpectedPath = html, Size = SizeOf(html) }, html));
+                { DisplayVersion = version.DisplayVersion, ExpectedPath = html, Size = SizeOf(html) }, html));
             }
         }
 
@@ -260,7 +262,7 @@ public sealed class HostingSyncService
         foreach (var item in items)
         {
             ct.ThrowIfCancellationRequested();
-            progress?.Report(new HostingProgress(done, items.Count, item.VersionRaw));
+            progress?.Report(new HostingProgress(done, items.Count, item.DisplayVersion));
             done++;
 
             if (item.State == HostingState.NoSource) { result.Add(item); continue; }
@@ -311,7 +313,7 @@ public sealed class HostingSyncService
         foreach (var item in list)
         {
             ct.ThrowIfCancellationRequested();
-            progress?.Report(new HostingProgress(done, list.Count, item.VersionRaw));
+            progress?.Report(new HostingProgress(done, list.Count, item.DisplayVersion));
             done++;
 
             if (item.State == HostingState.NoSource || string.IsNullOrEmpty(item.SourcePath))
@@ -329,7 +331,7 @@ public sealed class HostingSyncService
                 if (stubs is null || string.IsNullOrEmpty(item.ExpectedPath))
                 {
                     skipped++;
-                    messages.Add($"{item.VersionRaw}: файла инструкции на диске нет — выкладывать нечего");
+                    messages.Add($"{item.DisplayVersion}: файла инструкции на диске нет — выкладывать нечего");
                     continue;
                 }
 
@@ -345,8 +347,8 @@ public sealed class HostingSyncService
             // а заглушки прежние» и осталось незамеченным.
             var redraw = new List<string>();
             var refreshed = stubs is not null && InstructionStub.Refresh(item.SourcePath, stubs, redraw) == StubAction.Refreshed;
-            foreach (var m in redraw) messages.Add($"{item.VersionRaw}: {m}");
-            if (refreshed) messages.Add($"{item.VersionRaw}: заглушка перерисована по новому макету");
+            foreach (var m in redraw) messages.Add($"{item.DisplayVersion}: {m}");
+            if (refreshed) messages.Add($"{item.DisplayVersion}: заглушка перерисована по новому макету");
 
             // ⚠️ «Лежит в бакете» НЕ значит «лежит то же самое».
             //
@@ -363,11 +365,11 @@ public sealed class HostingSyncService
             var staleCopy = IsStale(item, fingerprint);
             if (onlyMissing && item.State == HostingState.Published && !refreshed && !staleCopy) { skipped++; continue; }
             if (staleCopy && item.State == HostingState.Published)
-                messages.Add($"{item.VersionRaw}: документ изменился — отправляем заново");
+                messages.Add($"{item.DisplayVersion}: документ изменился — отправляем заново");
 
             var warnings = new List<string>();
             var url = publisher.Publish(item.SourcePath, item.SourcePath, diskRoot, warnings);
-            foreach (var w in warnings) messages.Add($"{item.VersionRaw}: {w}");
+            foreach (var w in warnings) messages.Add($"{item.DisplayVersion}: {w}");
 
             if (url is null)
             {
@@ -402,19 +404,19 @@ public sealed class HostingSyncService
             stubs.Write(temp, StubKind.ServiceNote, item.VersionRaw);
             var warnings = new List<string>();
             var url = publisher.Publish(temp, item.ExpectedPath, diskRoot, warnings);
-            foreach (var w in warnings) messages.Add($"{item.VersionRaw}: {w}");
+            foreach (var w in warnings) messages.Add($"{item.DisplayVersion}: {w}");
             if (url is null)
             {
-                messages.Add($"{item.VersionRaw}: документа на диске нет, и страницу сервиса выложить не удалось");
+                messages.Add($"{item.DisplayVersion}: документа на диске нет, и страницу сервиса выложить не удалось");
                 return false;
             }
 
-            messages.Add($"{item.VersionRaw}: документа на диске нет — по ссылке выложена страница обращения в сервис");
+            messages.Add($"{item.DisplayVersion}: документа на диске нет — по ссылке выложена страница обращения в сервис");
             return true;
         }
         catch (Exception e)
         {
-            messages.Add($"{item.VersionRaw}: документа на диске нет, и страницу сервиса нарисовать не удалось: {e.Message}");
+            messages.Add($"{item.DisplayVersion}: документа на диске нет, и страницу сервиса нарисовать не удалось: {e.Message}");
             return false;
         }
         finally

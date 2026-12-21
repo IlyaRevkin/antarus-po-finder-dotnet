@@ -58,7 +58,7 @@ public partial class HostingLinkDialog : Window
         _diskRoot = diskRoot;
         InitializeComponent();
 
-        HeaderText.Text = $"{item.Where} · версия {item.VersionRaw}\n" +
+        HeaderText.Text = $"{item.Where} · версия {item.DisplayVersion}\n" +
                           (string.IsNullOrEmpty(item.SourcePath)
                               ? "Документа на диске сейчас нет."
                               : $"Сейчас: {item.SourcePath}");

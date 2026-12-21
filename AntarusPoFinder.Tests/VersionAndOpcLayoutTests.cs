@@ -28,6 +28,20 @@ public class VersionAndOpcLayoutTests
     /// папка версии и недоступный путь считаются старой раскладкой: не подтвердили — работаем
     /// по-прежнему, это всегда безопасное направление.</summary>
     [Fact]
+    public void DisplayVersion_UsesEachCabinetsOwnMarkersInSearchAndModeration()
+    {
+        const string raw = "3.0.0004.0039.20260501_1010";
+        var first = new FwVersionRecord { VersionRaw = raw, IsOpc = true, RequestNum = "11111", CabinetSn = "22222" };
+        var second = new FwVersionRecord { VersionRaw = raw, IsOpc = true, RequestNum = "33333", CabinetSn = "44444" };
+        var result = SearchService.ToHierarchyResult(first, moderationVersions: [second]);
+        Assert.Equal(raw + "_(11111)_SN22222", result.DisplayVersion);
+        Assert.Equal(raw + "_(33333)_SN44444", Assert.Single(result.ModerationVersions));
+        Assert.Equal(raw, result.VersionRaw);
+        first.IsOpc = false;
+        Assert.Equal(raw, SearchService.ToHierarchyResult(first).DisplayVersion);
+    }
+
+    [Fact]
     public void IsNewLayout_TrueOnlyWhenFirmwareFolderExists()
     {
         using var root = new TempRoot();

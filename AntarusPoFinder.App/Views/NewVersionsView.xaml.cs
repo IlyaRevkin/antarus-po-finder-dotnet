@@ -28,7 +28,7 @@ public partial class NewVersionsView : UserControl
               + $"\nЗаписей в базе — {Item.RecordCount}; «В релиз» выпустит их все сразу."
             : Item.SubtypesFull;
         public string CtrlName => Record.CtrlName;
-        public string VersionRaw => Record.VersionRaw;
+        public string VersionRaw => Record.DisplayVersion;
         /// <summary>Кто залил версию. Прочерк вместо пустоты: у прошивок, заведённых до появления
         /// поля, автора нет, и пустая ячейка читалась бы как «данные не загрузились».</summary>
         public string AuthorName => string.IsNullOrWhiteSpace(Record.AuthorName) ? "—" : Record.AuthorName;
@@ -134,7 +134,7 @@ public partial class NewVersionsView : UserControl
             foreach (var record in group)
                 if (BusySubjectGuard.Blocked(_services, record.DiskPath, "Отказ в релизе")) return;
             var title = TitleOf(row.Item);
-            var versions = string.Join(", ", group.Select(r => r.VersionRaw).Distinct());
+            var versions = string.Join(", ", group.Select(r => r.DisplayVersion).Distinct());
             if (AppMessageBox.Show($"Отказать в релизе?\n\n{title}\n\n"
                     + $"Будут удалены все родственные записи ({group.Count}) и файлы этой сборки. "
                     + "Выпуска не будет. Номера станут доступны для повторной выдачи.\n\n"
@@ -162,7 +162,7 @@ public partial class NewVersionsView : UserControl
     private static string TitleOf(ModerationQueueItem item)
     {
         var v = item.Primary;
-        return $"{v.GroupName} {v.SubtypeName} {v.CtrlName} {v.VersionRaw}";
+        return $"{v.GroupName} {v.SubtypeName} {v.CtrlName} {v.DisplayVersion}";
     }
 
     private void EditTags(RecentRow row)

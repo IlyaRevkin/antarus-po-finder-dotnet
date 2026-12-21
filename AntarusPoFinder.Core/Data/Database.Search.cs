@@ -899,7 +899,7 @@ public partial class Database
             {
                 var inline = released.Count == 0 ? Array.Empty<FwVersionRecord>()
                     : pending.Select(e => e.Row).Where(r => r.IsOnModeration)
-                        .DistinctBy(r => r.VersionRaw).ToArray();
+                        .DistinctBy(r => r.DisplayVersion).ToArray();
                 if (showAllVersions)
                     picked.AddRange(released.Select(e => ReferenceEquals(e, best)
                         ? e with { ModerationVersions = inline } : e));

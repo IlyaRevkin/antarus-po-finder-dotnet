@@ -131,7 +131,7 @@ public static class ModerationOnDisk
 
             if (liftRelease) released++;
             if (liftArchive) archived++;
-            items.Add($"{row.GroupName}/{row.SubtypeName}/{row.CtrlName} {row.VersionRaw}"
+            items.Add($"{row.GroupName}/{row.SubtypeName}/{row.CtrlName} {row.DisplayVersion}"
                       + (liftRelease ? " — выпущена" : "") + (liftArchive ? " — в архив" : "")
                       + (string.IsNullOrEmpty(mark.By) ? "" : $" ({mark.By})"));
 

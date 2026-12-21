@@ -55,7 +55,7 @@ public partial class FirmwareUpdatesWindow : Window
 
         var title = new TextBlock
         {
-            Text = $"{u.Name}: {u.CurrentLocalVersion} → {u.Latest.VersionRaw}",
+            Text = $"{u.Name}: {u.CurrentLocalVersion} → {u.Latest.DisplayVersion}",
             TextWrapping = TextWrapping.Wrap,
             Style = (Style)FindResource("SubtitleText"),
             VerticalAlignment = VerticalAlignment.Center,
@@ -95,7 +95,7 @@ public partial class FirmwareUpdatesWindow : Window
     private void ShowChangelog(FirmwareUpdateInfo u)
     {
         var text = string.IsNullOrWhiteSpace(u.Latest.Changelog) ? "Список изменений не указан." : u.Latest.Changelog;
-        AppMessageBox.Show(text, $"Что нового — {u.Name} {u.Latest.VersionRaw}", MessageBoxButton.OK, MessageBoxImage.Information);
+        AppMessageBox.Show(text, $"Что нового — {u.Name} {u.Latest.DisplayVersion}", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     /// <summary>Копирование — в фоновом потоке: прошивка тянется с сетевой шары, и раньше на всё это

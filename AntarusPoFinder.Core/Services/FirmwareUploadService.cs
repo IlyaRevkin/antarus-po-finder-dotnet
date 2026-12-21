@@ -614,7 +614,7 @@ public static class FirmwareUploadService
         if (Directory.Exists(dstFolder) && !request.ConfirmOverwriteExisting)
         {
             return (null, FirmwareUploadResult.Confirmation(FirmwareConfirmationKind.OverwriteExisting,
-                $"Папка {fwv.Raw} уже существует.\nПерезаписать?"));
+                $"Папка {FirmwareNaming.CopyableVersionName(fwv.Raw, isOpc, reqNum, cabinetSn)} уже существует.\nПерезаписать?"));
         }
 
         // Папка есть, а записи о такой версии нет — номер пошёл по второму кругу (см.
@@ -683,9 +683,9 @@ public static class FirmwareUploadService
             AuthorName = user.Name,
             InheritedHmiPath = inheritedHmi?.HmiPath ?? "",
             InheritedHmiExecutableHint = inheritedHmi?.HmiExecutableHint ?? "",
-            InheritedHmiFromVersion = inheritedHmi?.VersionRaw ?? "",
+            InheritedHmiFromVersion = inheritedHmi?.DisplayVersion ?? "",
             InheritedTags = inheritedTags,
-            InheritedTagsFromVersion = inheritedTags.Count > 0 ? previousTags!.Value.VersionRaw : "",
+            InheritedTagsFromVersion = inheritedTags.Count > 0 ? previousTags!.Value.DisplayVersion : "",
         };
         return (plan, null);
     }
@@ -700,7 +700,7 @@ public static class FirmwareUploadService
     /// предыдущей версии ТОГО ЖЕ исполнения. Теги — это названия шкафов, а у разных исполнений шкафы
     /// как раз и разные; наследование через границу исполнения привело бы к тому, что прошивка «3
     /// насоса» находилась бы по названиям двухнасосных шкафов. null — как раньше, любое исполнение.</param>
-    public static (string Tags, string VersionRaw)? PreviousVersionTags(Database db, int subtypeId, int controllerId,
+    public static (string Tags, string VersionRaw, string DisplayVersion)? PreviousVersionTags(Database db, int subtypeId, int controllerId,
         string? execution = null) =>
         db.GetLatestTagsForFirmware(subtypeId, controllerId, execution);
 

@@ -22,7 +22,10 @@ public record SharedFwUsageRow(string Origin, string QueryKey, string SubtypeSyn
 /// только свой вклад, поэтому редактору нужно знать, сколько из показанного числа своё, а сколько
 /// чужой снимок (его правкой не сдвинуть — синхронизация вернёт назад).</summary>
 public record FwUsageStatRow(string QueryKey, string SubtypeName, string ControllerName, string VersionRaw,
-    int Uses, string LastUsedAt, int? LocalVersionId = null, int Weight = 0, int LocalUses = 0, int LocalWeight = 0);
+    int Uses, string LastUsedAt, int? LocalVersionId = null, int Weight = 0, int LocalUses = 0, int LocalWeight = 0)
+{
+    public string DisplayVersion { get; init; } = VersionRaw;
+}
 
 /// <summary>«По такому запросу обычно ставят вот эту версию» — счётчик выбора версии из выдачи
 /// поиска.
@@ -276,7 +279,7 @@ public partial class Database
         var byKey = new Dictionary<(string Query, int SubtypeId, int ControllerId, string VersionRaw), FwUsageStatRow>();
 
         void Add(string query, int subtypeId, int controllerId, string subtypeName, string controllerName,
-            string versionRaw, int uses, int weight, string lastUsedAt, int localVersionId, bool isLocal)
+            string versionRaw, int uses, int weight, string lastUsedAt, int localVersionId, string displayVersion, bool isLocal)
         {
             var key = (query, subtypeId, controllerId, versionRaw);
             if (byKey.TryGetValue(key, out var existing))
@@ -295,12 +298,13 @@ public partial class Database
                 };
             else
                 byKey[key] = new FwUsageStatRow(query, subtypeName, controllerName, versionRaw, uses, lastUsedAt,
-                    localVersionId > 0 ? localVersionId : null, weight, isLocal ? uses : 0, isLocal ? weight : 0);
+                    localVersionId > 0 ? localVersionId : null, weight, isLocal ? uses : 0, isLocal ? weight : 0)
+                    { DisplayVersion = displayVersion };
         }
 
         using (var reader = ExecuteReader("""
             SELECT u.query_key, fv.id AS fw_id, fv.subtype_id, fv.controller_id, es.name AS subtype_name, cm.name AS ctrl_name,
-                   fv.version_raw, u.uses, u.weight, u.last_used_at
+                   fv.version_raw, fv.is_opc, fv.request_num, fv.cabinet_sn, u.uses, u.weight, u.last_used_at
             FROM fw_search_usage u
             JOIN fw_versions        fv ON fv.id = u.fw_version_id
             JOIN equipment_subtypes es ON es.id = fv.subtype_id
@@ -311,11 +315,11 @@ public partial class Database
                 Add(GetString(reader, "query_key"), GetInt(reader, "subtype_id"), GetInt(reader, "controller_id"),
                     GetString(reader, "subtype_name"), GetString(reader, "ctrl_name"),
                     GetString(reader, "version_raw"), GetInt(reader, "uses"), GetInt(reader, "weight"),
-                    GetString(reader, "last_used_at"), GetInt(reader, "fw_id"), isLocal: true);
+                    GetString(reader, "last_used_at"), GetInt(reader, "fw_id"), ReadDisplayVersion(reader), isLocal: true);
 
         using (var reader = ExecuteReader($"""
             SELECT u.query_key, fv.id AS fw_id, fv.subtype_id, fv.controller_id, es.name AS subtype_name, cm.name AS ctrl_name,
-                   fv.version_raw, u.uses, u.weight, u.last_used_at
+                   fv.version_raw, fv.is_opc, fv.request_num, fv.cabinet_sn, u.uses, u.weight, u.last_used_at
             FROM fw_usage_shared u
             {SharedUsageJoin}
             """))
@@ -323,7 +327,7 @@ public partial class Database
                 Add(GetString(reader, "query_key"), GetInt(reader, "subtype_id"), GetInt(reader, "controller_id"),
                     GetString(reader, "subtype_name"), GetString(reader, "ctrl_name"),
                     GetString(reader, "version_raw"), GetInt(reader, "uses"), GetInt(reader, "weight"),
-                    GetString(reader, "last_used_at"), GetInt(reader, "fw_id"), isLocal: false);
+                    GetString(reader, "last_used_at"), GetInt(reader, "fw_id"), ReadDisplayVersion(reader), isLocal: false);
 
         // Строки с нулевым и счётчиком, и весом сюда попасть не должны (пустая строка не хранится), но
         // на всякий случай отбрасываем их — «накопилось 0 выборов, 0 веса» показывать незачем.

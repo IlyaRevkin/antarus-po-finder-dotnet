@@ -492,7 +492,7 @@ public partial class LegacyImportDialog : Window
             return false;
         }
 
-        row.Result = $"перенесено: {result.Record!.VersionRaw}" +
+        row.Result = $"перенесено: {result.Record!.DisplayVersion}" +
                      (result.Warnings.Count > 0 ? $" · {string.Join("; ", result.Warnings)}" : "");
         row.Take = false;
         return true;

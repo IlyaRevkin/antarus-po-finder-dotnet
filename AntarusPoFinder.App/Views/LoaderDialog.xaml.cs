@@ -97,7 +97,7 @@ public partial class LoaderDialog : Window
     /// <summary>Как операция называется человеку — в индикаторе, в уведомлении, в чужом отказе
     /// («Segnetics Loader уже занят: …»).</summary>
     private string OperationTitle =>
-        (_isBuild ? "Сборка LFS: " : "Загрузка в ПЛК: ") + _job.VersionName;
+        (_isBuild ? "Сборка LFS: " : "Загрузка в ПЛК: ") + _job.DisplayVersion;
 
     /// <summary>Папка версии, в которую операция пишет. Пока она занята, версию нельзя откатить,
     /// удалить или перезалить (см. LongOperationRules.SubjectBusyReason).</summary>
@@ -154,8 +154,8 @@ public partial class LoaderDialog : Window
         var version = string.IsNullOrEmpty(_backend.DisplayVersion) ? "" : $" v{_backend.DisplayVersion}";
         Title = _isBuild ? $"Сборка LFS через Segnetics Loader{version}" : $"Загрузка через Segnetics Loader{version}";
         HeaderLabel.Text = _isBuild
-            ? $"Сборка LFS из PSL: {job.VersionName}"
-            : $"Загрузка в ПЛК: {job.VersionName}";
+            ? $"Сборка LFS из PSL: {job.DisplayVersion}"
+            : $"Загрузка в ПЛК: {job.DisplayVersion}";
 
         // Галочка теперь ПОКАЗЫВАЕТ уже принятое решение (и позволяет передумать перед повтором), а
         // не принимает его молча за наладчика: вопрос задан отдельным окном до открытия этого.
@@ -277,7 +277,7 @@ public partial class LoaderDialog : Window
         var kind = job.Operation == LoaderOperation.Build
             ? LongOperationKind.LfsBuild
             : LongOperationKind.PlcDeploy;
-        var title = (job.Operation == LoaderOperation.Build ? "Сборка LFS: " : "Загрузка в ПЛК: ") + job.VersionName;
+        var title = (job.Operation == LoaderOperation.Build ? "Сборка LFS: " : "Загрузка в ПЛК: ") + job.DisplayVersion;
         ILongOperationLease? lease = null;
         if (registry is not null &&
             !registry.TryBegin(kind, SubjectKeyFor(job), title, out lease, out var refusal))
@@ -318,7 +318,7 @@ public partial class LoaderDialog : Window
         PlcPreparationAnswer? preparation = null;
         if (PlcPreparation.ShouldAsk(job.Operation))
         {
-            var answer = PlcPreparationDialog.Ask(owner, job.VersionName, cfg.LoaderFormatAndUpdateDefault(),
+            var answer = PlcPreparationDialog.Ask(owner, job.DisplayVersion, cfg.LoaderFormatAndUpdateDefault(),
                 job.ControllerName, connection);
             if (PlcPreparation.IsCancelled(answer))
             {
@@ -426,7 +426,7 @@ public partial class LoaderDialog : Window
         // «программа чем-то занята и чем именно» должно оставаться на виду.
         _busy = _host?.BeginBusy(OperationTitle);
         _host?.ShowStatus(
-            (_isBuild ? "Запущена сборка LFS: " : "Запущена загрузка в ПЛК: ") + _job.VersionName +
+            (_isBuild ? "Запущена сборка LFS: " : "Запущена загрузка в ПЛК: ") + _job.DisplayVersion +
             ". Программой можно пользоваться — ход виден внизу.",
             6000, _isBuild ? NotificationCategory.LoaderBuild : NotificationCategory.PlcTransferStarted, Reveal);
 
@@ -520,18 +520,18 @@ public partial class LoaderDialog : Window
         switch (outcome)
         {
             case LoaderOutcome.Succeeded:
-                _host?.ShowStatus($"✓ {what} завершена: {_job.VersionName}",
+                _host?.ShowStatus($"✓ {what} завершена: {_job.DisplayVersion}",
                     8000, _isBuild ? NotificationCategory.LoaderBuild : NotificationCategory.PlcTransferCompleted, Reveal);
                 break;
 
             case LoaderOutcome.Cancelled:
-                _host?.ShowStatus($"{what} остановлена: {_job.VersionName}",
+                _host?.ShowStatus($"{what} остановлена: {_job.DisplayVersion}",
                     8000, _isBuild ? NotificationCategory.LoaderBuild : NotificationCategory.PlcTransferFailed, Reveal);
                 break;
 
             default:
                 var tail = string.IsNullOrWhiteSpace(message) ? "" : " — " + message;
-                _host?.ShowStatus($"⚠ {what} не удалась: {_job.VersionName}{tail}",
+                _host?.ShowStatus($"⚠ {what} не удалась: {_job.DisplayVersion}{tail}",
                     12000, _isBuild ? NotificationCategory.LoaderBuild : NotificationCategory.PlcTransferFailed, Reveal);
                 Reveal();
                 break;

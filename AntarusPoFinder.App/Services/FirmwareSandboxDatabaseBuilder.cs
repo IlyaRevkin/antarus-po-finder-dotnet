@@ -43,12 +43,12 @@ public static class FirmwareSandboxDatabaseBuilder
             plan = FirmwareSandboxMatchPlan.Create(snapshot, po, cancellationToken, progress);
             foreach (var row in snapshot.GetAllFwVersionsWithNames(includeArchived: true))
             {
-                if (!string.IsNullOrWhiteSpace(row.HmiPath)) omissions.Add($"{row.VersionRaw}: HMI не перенесён: {row.HmiPath}");
+                if (!string.IsNullOrWhiteSpace(row.HmiPath)) omissions.Add($"{row.DisplayVersion}: HMI не перенесён: {row.HmiPath}");
                 if (!string.IsNullOrWhiteSpace(row.Execution) || !string.IsNullOrWhiteSpace(row.ConfigName))
-                    omissions.Add($"{row.VersionRaw}: исполнение {row.Execution}, конфигурация {row.ConfigName} проверяются по содержимому; при неоднозначности не привязаны.");
+                    omissions.Add($"{row.DisplayVersion}: исполнение {row.Execution}, конфигурация {row.ConfigName} проверяются по содержимому; при неоднозначности не привязаны.");
                 if (row.Id is int id)
                     foreach (var attachment in snapshot.GetFwAttachments(id))
-                        omissions.Add($"{row.VersionRaw}: вложение не перенесено: {attachment.DiskPath}");
+                        omissions.Add($"{row.DisplayVersion}: вложение не перенесено: {attachment.DiskPath}");
             }
         }
         cancellationToken.ThrowIfCancellationRequested();

@@ -124,7 +124,7 @@ public static partial class MobileSite
             body.Append($"""
                 <li><a href="{Esc(linkBase)}/v/{hit.FwVersionId}">
                 <span class="name">{Esc(hit.Name)}</span>
-                <span class="ver">{Esc(hit.VersionRaw)}</span>{marks}
+                <span class="ver">{Esc(hit.DisplayVersion)}</span>{marks}
                 </a></li>
                 """);
         }
@@ -177,7 +177,7 @@ public static partial class MobileSite
 
         var names = db.GetFwVersionNames(id);
         var title = names is null
-            ? row.VersionRaw
+            ? row.DisplayVersion
             : $"{names.Value.SubtypeName} {names.Value.ControllerName}".Trim();
 
         // «Актуальная версия» — главное, ради чего карточку и открывают с телефона. Считается НЕ по
@@ -196,13 +196,13 @@ public static partial class MobileSite
             if (history[i].Id == id) status = labels[i];
             if (currentRaw is null && FwHistoryStatus.IsCurrent(labels[i]))
             {
-                currentRaw = history[i].VersionRaw;
+                currentRaw = history[i].DisplayVersion;
                 currentId = history[i].Id ?? 0;
             }
         }
 
         var body = new StringBuilder();
-        body.Append($"""<h1>{Esc(title)}</h1><p class="big">{Esc(row.VersionRaw)}</p>""");
+        body.Append($"""<h1>{Esc(title)}</h1><p class="big">{Esc(row.DisplayVersion)}</p>""");
 
         if (status.Length > 0)
             body.Append($"""

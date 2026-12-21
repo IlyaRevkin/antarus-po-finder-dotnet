@@ -406,7 +406,7 @@ public partial class FirmwareCard : UserControl
     {
         if (_allTags.Count == 0) return;
         var list = string.Join("\n", _allTags.Select(t => "•  " + t));
-        AppMessageBox.Show(list, $"Теги — {Result.Name} {Result.VersionRaw}".Trim(),
+        AppMessageBox.Show(list, $"Теги — {Result.Name} {Result.DisplayVersion}".Trim(),
             MessageBoxButton.OK, MessageBoxImage.None);
     }
 
@@ -434,7 +434,8 @@ public partial class FirmwareCard : UserControl
         var match = result.NumberMatch;
         var status = match?.Status ?? (result.IsRolledBack ? FwHistoryStatus.RolledBack : null);
         NameLabel.Text = status is null || result.IsOnModeration ? result.Name : $"{status} · {result.Name}";
-        CurrentVersionNumber.Text = match?.CurrentVersion ?? "";
+        CurrentVersionNumber.Text = match?.CurrentVersion is { } current && current == result.VersionRaw
+            ? result.DisplayVersion : match?.CurrentVersion ?? "";
         CurrentVersionLine.Visibility = match?.CurrentVersion is not null && !FwHistoryStatus.IsCurrent(match.Status)
             ? Visibility.Visible : Visibility.Collapsed;
         NoCurrentVersion.Visibility = match is { CurrentVersion: null } ? Visibility.Visible : Visibility.Collapsed;
@@ -446,16 +447,23 @@ public partial class FirmwareCard : UserControl
         //
         // Голый номер у разовой сборки не опознаёт ничего: он одинаков у всей линейки, и файла с таким
         // именем на диске нет — там имя с метками (FirmwareNaming.BuildFirmwareFilename).
-        var versionText = FirmwareNaming.CopyableVersionName(
-            result.VersionRaw, result.IsOpc, result.RequestNum, result.CabinetSn);
+        var versionText = result.DisplayVersion;
 
         VersionLabel.Text = versionText;
+        // Длинный номер с датой и метками в Auto-колонке вытесняет название шкафа.
+        var separateLine = result.IsOpc && versionText.Length > 30;
+        Grid.SetRow(VersionLabel, separateLine ? 1 : 0);
+        Grid.SetColumn(VersionLabel, separateLine ? 0 : 3);
+        Grid.SetColumnSpan(VersionLabel, separateLine ? 6 : 1);
+        VersionLabel.Margin = separateLine ? new Thickness(0, 3, 0, 0) : new Thickness(8, 0, 0, 0);
+        VersionLabel.TextWrapping = separateLine ? TextWrapping.Wrap : TextWrapping.NoWrap;
         ModerationPanel.Visibility = result.IsOnModeration || result.ModerationVersions.Count > 0
             ? Visibility.Visible : Visibility.Collapsed;
         ModerationVersionsLabel.Text = string.Join("\n", result.ModerationVersions.Select(v => $"на модерации: v{v}"));
         ModerationVersionsLabel.Visibility = result.ModerationVersions.Count > 0
             ? Visibility.Visible : Visibility.Collapsed;
         VersionLabel.ToolTip =
+            (result.IsOpc ? versionText + "\n" : "") +
             (result.IsOpc
                 ? "Номер версии с метками шкафа: _(номер заявки) и _SN(заводской номер) — ровно так назван файл этой прошивки на диске.\n\n"
                 : "") +
@@ -493,7 +501,7 @@ public partial class FirmwareCard : UserControl
         if (!string.IsNullOrEmpty(result.Execution))
             tips.Add($"Исполнение «{result.Execution}» — отдельная линейка прошивок этого шкафа: она не заменяет соседние и считается текущей сама по себе.");
         if (!string.IsNullOrEmpty(result.ConfigName))
-            tips.Add($"Вариант прошивки {result.VersionRaw} под эту комплектацию шкафа: файлы и номер версии те же, отличается набор тегов.");
+            tips.Add($"Вариант прошивки {result.DisplayVersion} под эту комплектацию шкафа: файлы и номер версии те же, отличается набор тегов.");
         MetaLabel.ToolTip = tips.Count == 0 ? null : string.Join("\n\n", tips);
 
         // Read-only display here — editing tags (and description/launch types together) happens

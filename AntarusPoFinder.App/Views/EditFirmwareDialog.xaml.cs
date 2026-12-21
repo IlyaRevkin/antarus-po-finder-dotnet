@@ -421,6 +421,7 @@ public partial class EditFirmwareDialog : Window
         var started = LoaderDialog.StartBuild(this, _services.Cfg, new LoaderJob
         {
             VersionName = _record.VersionRaw,
+            VersionCaption = _record.DisplayVersion,
             SourcePath = decision.Plan.PslPath,
             NetworkFolder = folder,
         }, _host, _services.Operations, built =>
@@ -568,7 +569,7 @@ public partial class EditFirmwareDialog : Window
 
             var label = candidate.Name == "—" ? candidate.FolderName : $"{candidate.FolderName} ({candidate.Name})";
             var suffix = isPrimary ? "  —  основной"
-                : ownVersion ? $"  —  своя версия {covered!.VersionRaw}"
+                : ownVersion ? $"  —  своя версия {covered!.DisplayVersion}"
                 : "";
             var cb = new CheckBox
             {
@@ -581,7 +582,7 @@ public partial class EditFirmwareDialog : Window
                 ToolTip = isPrimary
                     ? "Файлы прошивки лежат в папке этого подтипа — отвязать его нельзя"
                     : ownVersion
-                        ? $"У этого подтипа уже есть своя копия прошивки — версия {covered!.VersionRaw}. " +
+                        ? $"У этого подтипа уже есть своя копия прошивки — версия {covered!.DisplayVersion}. " +
                           "Это самостоятельная версия: убирают её откатом или удалением, а не отсюда."
                         : "Отметить — скопировать прошивку в этот подтип: своя папка, свои файлы, свой номер версии.",
             };

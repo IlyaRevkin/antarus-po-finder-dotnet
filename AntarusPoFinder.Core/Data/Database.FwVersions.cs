@@ -8,6 +8,10 @@ namespace AntarusPoFinder.Core.Data;
 
 public partial class Database
 {
+    private static string ReadDisplayVersion(SqliteDataReader reader) =>
+        FirmwareNaming.CopyableVersionName(GetString(reader, "version_raw"), GetBool(reader, "is_opc"),
+            GetString(reader, "request_num"), GetString(reader, "cabinet_sn"));
+
     public int AddFwVersion(FwVersionRecord v)
     {
         ExecuteNonQuery("""
@@ -895,12 +899,12 @@ public partial class Database
     /// <param name="execution">ИСПОЛНЕНИЕ (см. FwExecution): null — любое, как до его появления;
     /// иначе теги берутся только у версий ТОГО ЖЕ исполнения. Теги — это названия шкафов, а у разных
     /// исполнений они разные.</param>
-    public (string Tags, string VersionRaw)? GetLatestTagsForFirmware(int subtypeId, int controllerId,
+    public (string Tags, string VersionRaw, string DisplayVersion)? GetLatestTagsForFirmware(int subtypeId, int controllerId,
         string? execution = null)
     {
         var executionFilter = execution is null ? "" : " AND IFNULL(execution,'') = @e";
         using var reader = ExecuteReader($"""
-            SELECT tags, version_raw FROM fw_versions
+            SELECT tags, version_raw, is_opc, request_num, cabinet_sn FROM fw_versions
             WHERE subtype_id=@s AND controller_id=@c
               AND tags IS NOT NULL AND TRIM(tags) != ''
               AND (status IS NULL OR status='active') AND archived=0 AND {NotDeleted()} AND {NotConfig()}{executionFilter}
@@ -911,7 +915,7 @@ public partial class Database
             cmd.Parameters.AddWithValue("@c", controllerId);
             if (execution is not null) cmd.Parameters.AddWithValue("@e", FwExecution.Normalize(execution));
         });
-        return reader.Read() ? (GetString(reader, "tags"), GetString(reader, "version_raw")) : null;
+        return reader.Read() ? (GetString(reader, "tags"), GetString(reader, "version_raw"), ReadDisplayVersion(reader)) : null;
     }
 
     /// <summary>Все уже загруженные прошивки одного контроллера с заданным hw_version — любого статуса
@@ -1348,10 +1352,10 @@ public partial class Database
     /// Ищется по паре подтип/контроллер без привязки к hw_version: панель принадлежит шкафу, а не
     /// конкретному номеру версии программы. Откатанные и удалённые версии не в счёт — их файлы на
     /// диске переименованы (см. RollbackFwVersion) либо удалены.</summary>
-    public (string HmiPath, string HmiExecutableHint, string VersionRaw)? GetLatestHmiForFirmware(int subtypeId, int controllerId)
+    public (string HmiPath, string HmiExecutableHint, string VersionRaw, string DisplayVersion)? GetLatestHmiForFirmware(int subtypeId, int controllerId)
     {
         using var reader = ExecuteReader($"""
-            SELECT hmi_path, hmi_executable_hint, version_raw FROM fw_versions
+            SELECT hmi_path, hmi_executable_hint, version_raw, is_opc, request_num, cabinet_sn FROM fw_versions
             WHERE subtype_id=@s AND controller_id=@c
               AND hmi_path IS NOT NULL AND hmi_path != ''
               AND (status IS NULL OR status='active') AND archived=0 AND {NotDeleted()}
@@ -1362,7 +1366,7 @@ public partial class Database
             cmd.Parameters.AddWithValue("@c", controllerId);
         });
         return reader.Read()
-            ? (GetString(reader, "hmi_path"), GetString(reader, "hmi_executable_hint"), GetString(reader, "version_raw"))
+            ? (GetString(reader, "hmi_path"), GetString(reader, "hmi_executable_hint"), GetString(reader, "version_raw"), ReadDisplayVersion(reader))
             : null;
     }
 

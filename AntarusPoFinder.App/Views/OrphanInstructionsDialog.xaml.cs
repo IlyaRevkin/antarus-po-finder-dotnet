@@ -128,9 +128,9 @@ public partial class OrphanInstructionsDialog : Window
         var replaced = result.ReplacedExisting
             ? " Прежняя инструкция этой версии убрана в «Прежние редакции»."
             : "";
-        _host?.ShowStatus($"Инструкция привязана к версии {candidate.Version.VersionRaw}.{replaced}",
+        _host?.ShowStatus($"Инструкция привязана к версии {candidate.Version.DisplayVersion}.{replaced}",
             category: NotificationCategory.FirmwareCatalogChanged);
-        StatusLabel.Text = $"Привязано: {candidate.Version.VersionRaw}.{replaced}";
+        StatusLabel.Text = $"Привязано: {candidate.Version.DisplayVersion}.{replaced}";
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();

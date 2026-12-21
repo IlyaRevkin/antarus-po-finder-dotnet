@@ -16,6 +16,35 @@ namespace AntarusPoFinder.Tests;
 public partial class ViewsRenderTests
 {
     [Theory]
+    [InlineData("Light")]
+    [InlineData("Dark")]
+    public void FirmwareCard_OpcShowsDatedVersionAndModerationMarkers(string theme)
+    {
+        Ui.Run(() =>
+        {
+            const string raw = "3.0.0004.0039.20260818_1020";
+            var row = new FwVersionRecord { VersionRaw = raw, SubtypeName = "ТГР", CtrlName = "SMH4",
+                IsOpc = true, RequestNum = "47137", CabinetSn = "77889" };
+            var pending = new FwVersionRecord { VersionRaw = raw, IsOpc = true, RequestNum = "12345", CabinetSn = "54321" };
+            var card = ThemedFirmwareCard(null, theme);
+            card.Configure(SearchService.ToHierarchyResult(row, moderationVersions: [pending]), new FirmwareCardFlags());
+            var bitmap = RenderFirmwareCard(card, 420);
+            Assert.True(card.NameLabel.ActualWidth > 100);
+            Assert.Equal(raw + "_(47137)_SN77889", card.VersionLabel.Text);
+            Assert.Contains(card.VersionLabel.Text, card.VersionLabel.ToolTip.ToString());
+            Assert.Contains(raw + "_(12345)_SN54321", card.ModerationVersionsLabel.Text);
+            if (Environment.GetEnvironmentVariable("ANTARUS_FIRMWARE_RENDER_DIR") is { Length: > 0 } directory)
+            {
+                Directory.CreateDirectory(directory);
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                using var output = File.Create(Path.Combine(directory, $"{theme}-opc.png"));
+                encoder.Save(output);
+            }
+        });
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void FirmwareCard_FirstPixelNeverShowsLoaderActions(bool compact)

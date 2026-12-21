@@ -104,6 +104,63 @@ public class DiskScanColleagueUploadsTests : IDisposable
     }
 
     [Fact]
+    public void OpcRenumber_ReservesDatesBeforeShiftingAndReportsMissingFiles()
+    {
+        var (_, subtype, mod) = Cabinet();
+        int Add(int sw, string upload, string dt = "")
+        {
+            var id = _db.AddFwVersion(new FwVersionRecord
+            {
+                SubtypeId = subtype.Id!.Value, ControllerId = mod.ControllerId,
+                EqPrefix = 3, SubPrefix = 0, HwVersion = 5, SwVersion = sw,
+                VersionRaw = $"3.0.0005.{sw:D4}", DtStr = dt, IsOpc = true,
+                DiskPath = Root, Filename = $"{sw}.psl"
+            });
+            using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_dbFile.Path}");
+            connection.Open();
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = "UPDATE fw_versions SET upload_date=@upload WHERE id=@id";
+            cmd.Parameters.AddWithValue("@upload", upload);
+            cmd.Parameters.AddWithValue("@id", id);
+            cmd.ExecuteNonQuery();
+            return id;
+        }
+
+        var dated = Add(1, "2024-01-01 10:11:12", "20260101_2359");
+        var upload = Add(2, "2026-01-01 23:59:40");
+        var disk = Add(3, "");
+        var missing = Add(4, "");
+        var folder = VersionLayout.FirmwareFolder(Root);
+        Directory.CreateDirectory(folder);
+        var file = Path.Combine(folder, "3.psl");
+        File.WriteAllText(file, "test");
+        File.SetLastWriteTime(file, new DateTime(2026, 1, 2, 0, 0, 23));
+
+        var preview = Assert.Single(_db.RenumberOpc());
+        var line = Assert.Single(_db.RenumberOpc(apply: true));
+        Assert.Equal(preview.Mismatches, line.Mismatches);
+        var collision = Assert.Single(line.Collisions);
+        Assert.Equal(dated, collision.OccupiedBy);
+        Assert.Equal(upload, collision.Id);
+        Assert.Equal("20260101_2359", _db.GetFwVersionById(dated)!.DtStr);
+        Assert.Equal("20260102_0000", _db.GetFwVersionById(disk)!.DtStr);
+        Assert.Equal("3.0.0005.0001.20260102_0001", _db.GetFwVersionById(upload)!.VersionRaw);
+        Assert.Equal("2026-01-01 23:59:40", _db.GetFwVersionById(upload)!.UploadDate);
+        Assert.Equal("3.0.0005.0004", _db.GetFwVersionById(missing)!.VersionRaw);
+        Assert.Contains("файла", line.Mismatches.Single(r => r.Id == missing).SkipReason);
+        Assert.Equal(4, _db.GetFwVersions().Where(v => v.IsOpc).Select(v => v.VersionRaw).Distinct().Count());
+        Assert.Empty(line.RemainingDuplicates);
+        Assert.Equal(missing, Assert.Single(Assert.Single(_db.RenumberOpc()).Mismatches).Id);
+
+        var otherMissing = Add(4, "");
+        var unresolved = Assert.Single(_db.RenumberOpc());
+        Assert.All(unresolved.Mismatches, r => Assert.NotNull(r.SkipReason));
+        var duplicate = Assert.Single(unresolved.RemainingDuplicates);
+        Assert.Contains($"#{missing}", duplicate);
+        Assert.Contains($"#{otherMissing}", duplicate);
+    }
+
+    [Fact]
     public void OpcRenumber_PreviewsThenRepairsOnlyMismatches_KeepingDateAndPaths()
     {
         var (_, subtype, mod) = Cabinet();
@@ -123,19 +180,19 @@ public class DiskScanColleagueUploadsTests : IDisposable
         using var snapshot = Database.OpenMemorySnapshot(_dbFile.Path);
         var preview = snapshot.RenumberOpc();
         Assert.Equal(2, preview.Count);
-        Assert.Equal(3, preview.Sum(l => l.Mismatches.Count));
+        Assert.Equal(4, preview.Sum(l => l.Mismatches.Count));
         Assert.Equal(50, snapshot.GetFwVersionById(dated)!.SwVersion);
         Assert.Equal(50, _db.GetFwVersionById(dated)!.SwVersion);
 
         var report = _db.RenumberOpc(apply: true);
-        Assert.Equal(2, report.SelectMany(l => l.Mismatches).Count(r => r.NewRaw != null));
+        Assert.Equal(3, report.SelectMany(l => l.Mismatches).Count(r => r.NewRaw != null));
         var repaired = _db.GetFwVersionById(dated)!;
         Assert.Equal(4, repaired.SwVersion);
         Assert.Equal("3.0.0005.0004.20260818_1020", repaired.VersionRaw);
         Assert.Equal("20260818_1020", repaired.DtStr);
         Assert.Equal(Path.Combine(Root, "3.0.0005.0050.20260818_1020"), repaired.DiskPath);
         Assert.Equal("original.psl", repaired.Filename);
-        Assert.Equal("3.0.0006.0001", _db.GetFwVersionById(noBase)!.VersionRaw);
+        Assert.Matches(@"^3\.0\.0006\.0001\.\d{8}_\d{4}$", _db.GetFwVersionById(noBase)!.VersionRaw);
         Assert.Equal(4, _db.GetFwVersionById(ordinary)!.SwVersion);
         var skipped = Assert.Single(_db.RenumberOpc().SelectMany(l => l.Mismatches));
         Assert.Equal(bad, skipped.Id);

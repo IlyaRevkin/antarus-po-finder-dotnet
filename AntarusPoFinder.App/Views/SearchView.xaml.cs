@@ -711,7 +711,7 @@ public partial class SearchView : UserControl
         var key = (_lastUsageKey, result.FwVersionId);
         if (_usageAnswers.TryGetValue(key, out var earlier)) return earlier;
 
-        var name = string.IsNullOrEmpty(result.VersionRaw) ? result.Name : $"{result.Name} — {result.VersionRaw}";
+        var name = string.IsNullOrEmpty(result.VersionRaw) ? result.Name : $"{result.Name} — {result.DisplayVersion}";
         var reply = AppMessageBox.Show(
             $"{name}\n\nЭто та прошивка, которую вы искали?\n\n" +
             "Ответ идёт в подсказку «по такому запросу обычно ставят эту версию» — она поднимает нужную " +
@@ -770,6 +770,13 @@ public partial class SearchView : UserControl
         }
     }
 
+    private static string TestVersion(string raw, bool isOpc, string folder, string filename)
+    {
+        if (!isOpc) return raw;
+        var (request, serial) = FirmwareTestGrouping.OpcDetails(folder, filename);
+        return FirmwareNaming.CopyableVersionName(raw, true, request, serial);
+    }
+
     private void AddSandboxUnverifiedCards(IReadOnlyList<FirmwareSandboxUnverified> items)
     {
         if (items.Count == 0) return;
@@ -786,7 +793,7 @@ public partial class SearchView : UserControl
             panel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             panel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var summary = new StackPanel { Margin = new Thickness(0, 0, 8, 0) };
-            summary.Children.Add(new TextBlock { Text = item.Version, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+            summary.Children.Add(new TextBlock { Text = TestVersion(item.Version, item.IsOpc, item.Folder, item.Filename), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
             if (!string.IsNullOrWhiteSpace(item.Filename))
                 summary.Children.Add(new TextBlock { Text = item.Filename, TextWrapping = TextWrapping.Wrap });
             summary.Children.Add(new TextBlock { Text = item.DisabledCurrent ? "Другая выключенная версия — текущая" : item.DisplayOnly ? "Текущая версия не определена" : "Статус не подтверждён", ToolTip = item.Reason,
@@ -818,7 +825,7 @@ public partial class SearchView : UserControl
             {
                 var name = string.Join(" / ", new[] { group.Equipment, group.Subtype, group.Controller }.Where(x => !string.IsNullOrWhiteSpace(x)));
                 if (group.IsOpc) name += " · ОПЦ";
-                try { SandboxTicketBridge.Launch(FwBugLabel.Build(name, item.Version, "")); }
+                try { SandboxTicketBridge.Launch(FwBugLabel.Build(name, TestVersion(item.Version, item.IsOpc, item.Folder, item.Filename), "")); }
                 catch (Exception ex) { AppMessageBox.Show(ex.Message, "Настоящий тикет", MessageBoxButton.OK, MessageBoxImage.Warning); }
             };
             actions.Children.Add(report);
@@ -835,18 +842,7 @@ public partial class SearchView : UserControl
     private FirmwareCard CreateTestGroupCard(string equipment, string subtype, string controller, bool isOpc, int count, StackPanel versions, string folder, string filename)
     {
         var title = string.Join(" / ", new[] { equipment, subtype, controller }.Where(x => !string.IsNullOrWhiteSpace(x)));
-        var request = "";
-        var serial = "";
-        if (isOpc)
-        {
-            var identity = FirmwareTestGrouping.OpcIdentity(folder, filename);
-            if (!identity.StartsWith("PATH:", StringComparison.Ordinal))
-            {
-                var parts = identity.Split('|');
-                request = parts[0]["REQUEST:".Length..];
-                serial = parts[1]["SERIAL:".Length..];
-            }
-        }
+        var (request, serial) = isOpc ? FirmwareTestGrouping.OpcDetails(folder, filename) : ("", "");
         var card = new FirmwareCard(_services.Cfg);
         card.ConfigureTestPreview(new HierarchyResult { Name = title, EquipmentType = equipment,
             SubtypeName = subtype, Controller = controller, IsOpc = isOpc, RequestNum = request, CabinetSn = serial }, $"Версии ({count})", () =>
@@ -1151,7 +1147,7 @@ public partial class SearchView : UserControl
             panel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             panel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var summary = new StackPanel { Margin = new Thickness(0, 0, 8, 0) };
-            summary.Children.Add(new TextBlock { Text = row.Version, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+            summary.Children.Add(new TextBlock { Text = TestVersion(row.Version, row.IsOpc, row.Folder, row.Filename), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
             if (!string.IsNullOrWhiteSpace(row.Filename))
                 summary.Children.Add(new TextBlock { Text = row.Filename, TextWrapping = TextWrapping.Wrap });
             if (!string.IsNullOrWhiteSpace(row.Description))
@@ -1574,7 +1570,7 @@ public partial class SearchView : UserControl
             var (card, result) = pending[i];
             if (generation != _searchGeneration) return;
 
-            busy.Text = $"Синхронизация: {result.Name} {result.VersionRaw}".Trim();
+            busy.Text = $"Синхронизация: {result.Name} {result.DisplayVersion}".Trim();
             busy.Report(i, pending.Count);
 
             if (string.IsNullOrEmpty(result.FirmwareDir))
@@ -2493,7 +2489,7 @@ public partial class SearchView : UserControl
             AppMessageBox.Show("Версия не найдена в базе.", "Теги", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        var dlg = new EditFwTagsDialog(_services.Db, v, $"{result.Name} {result.VersionRaw}".Trim())
+        var dlg = new EditFwTagsDialog(_services.Db, v, $"{result.Name} {result.DisplayVersion}".Trim())
         { Owner = Window.GetWindow(this) };
         if (dlg.ShowDialog() != true) return;
 
@@ -2509,7 +2505,7 @@ public partial class SearchView : UserControl
             AppMessageBox.Show("Версия не найдена в базе.", "Теги", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        var dlg = new EditFirmwareDialog(_services, v, $"{result.Name} {result.VersionRaw}", _host) { Owner = Window.GetWindow(this) };
+        var dlg = new EditFirmwareDialog(_services, v, $"{result.Name} {result.DisplayVersion}", _host) { Owner = Window.GetWindow(this) };
         if (dlg.ShowDialog() != true) return;
 
         // Что именно изменилось (какие теги добавились/убрались и у какой прошивки по-человечески)
@@ -2895,7 +2891,7 @@ public partial class SearchView : UserControl
             return;
         }
 
-        _host.ShowStatus($"Конфигурация «{execution}» положена в {result.VersionRaw}: файлов {outcome.Copied.Count}",
+        _host.ShowStatus($"Конфигурация «{execution}» положена в {result.DisplayVersion}: файлов {outcome.Copied.Count}",
             category: NotificationCategory.FirmwareCatalogChanged);
         // Перестроить выдачу: пока карточка не узнала, что конфигурация появилась, она продолжает
         // честно писать, что её нет, — а это уже неправда.
@@ -2945,7 +2941,7 @@ public partial class SearchView : UserControl
 
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
-            Title = $"Пересобранный файл прошивки для {result.Name} {result.VersionRaw}".Trim(),
+            Title = $"Пересобранный файл прошивки для {result.Name} {result.DisplayVersion}".Trim(),
             Filter = "Прошивка LFS (*.lfs)|*.lfs|Все файлы (*.*)|*.*",
         };
         if (dlg.ShowDialog() != true) return;
@@ -2960,7 +2956,7 @@ public partial class SearchView : UserControl
 
         var who = $"{_services.CurrentUserName} ({ViewModels.RolesConfig.RoleLabel(role)})";
         var question =
-            $"Версия: {result.Name} {result.VersionRaw}\n\n"
+            $"Версия: {result.Name} {result.DisplayVersion}\n\n"
             + $"Будет заменён файл:\n{plan.TargetFile}\n\n"
             + $"Новый файл:\n{dlg.FileName}\n\n"
             + $"Прежний сохранится рядом:\n{plan.BackupFile}\n\n"
@@ -2971,7 +2967,7 @@ public partial class SearchView : UserControl
                 MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
 
         if (!_services.Operations.TryBegin(LongOperationKind.FirmwareReplace,
-                LongOperationSubject.Folder(versionDir), $"{ReplaceDialogTitle}: {result.Name} {result.VersionRaw}".Trim(),
+                LongOperationSubject.Folder(versionDir), $"{ReplaceDialogTitle}: {result.Name} {result.DisplayVersion}".Trim(),
                 out var lease, out var refusal))
         {
             AppMessageBox.Show(refusal, ReplaceDialogTitle, MessageBoxButton.OK, MessageBoxImage.Information);
@@ -2981,7 +2977,7 @@ public partial class SearchView : UserControl
         FirmwareFileReplace.Result outcome;
         try
         {
-            _host.ShowStatus($"Заменяю файл прошивки в {result.VersionRaw}…",
+            _host.ShowStatus($"Заменяю файл прошивки в {result.DisplayVersion}…",
                 category: NotificationCategory.FirmwareCatalogChanged, record: false);
             var source = dlg.FileName;
             outcome = await Task.Run(() => FirmwareFileReplace.Replace(versionDir, source, who, now));
@@ -3007,7 +3003,7 @@ public partial class SearchView : UserControl
                 + "Скажите об этом администратору: без записи замена выглядит как правка файлов руками.",
                 ReplaceDialogTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
 
-        _host.ShowStatus($"Файл прошивки {result.VersionRaw} заменён; прежний — в «{VersionLayout.ReplacedFolderName}»",
+        _host.ShowStatus($"Файл прошивки {result.DisplayVersion} заменён; прежний — в «{VersionLayout.ReplacedFolderName}»",
             category: NotificationCategory.FirmwareCatalogChanged);
 
         // ⚠️ ЛОКАЛЬНЫЕ КОПИИ КОЛЛЕГ ЭТИМ НЕ ОБНОВЛЯЮТСЯ, и сделать это отсюда нечем: проверка
@@ -3104,9 +3100,9 @@ public partial class SearchView : UserControl
         // блокирует: устаревшая прошивка опаснее несконфигурированной). Имя задания говорит то же
         // самое, чтобы в журнале заливки (LoaderDiagnostics) осталось, что именно уехало.
         var exec = ExecutionTargetFor(card);
-        var versionName = $"{result.Name} {result.VersionRaw}".Trim();
+        var suffix = "";
         if (exec.Execution.Length > 0)
-            versionName += exec.Configured
+            suffix = exec.Configured
                 ? $" — исполнение «{exec.Execution}»"
                 : $" — исполнение «{exec.Execution}»: конфигурации нет, исходная сборка";
 
@@ -3154,7 +3150,8 @@ public partial class SearchView : UserControl
         // реестр долгих операций (_services.Operations), а не запертое окно, как раньше.
         LoaderDialog.StartDeploy(Window.GetWindow(this), _services.Cfg, new LoaderJob
         {
-            VersionName = versionName,
+            VersionName = $"{result.Name} {result.VersionRaw}".Trim() + suffix,
+            VersionCaption = $"{result.Name} {result.DisplayVersion}".Trim() + suffix,
             // Модель контроллера едет вместе с заданием: по ней решается, можно ли вообще предлагать
             // заливку без подготовки ПЛК (SMH5 после такой заливки уходит в вечную перезагрузку).
             ControllerName = result.Controller ?? "",
@@ -3210,7 +3207,7 @@ public partial class SearchView : UserControl
         string dst;
         try
         {
-            using (_host.BeginBusy($"Скачивание: {result.Name} {result.VersionRaw}".Trim()))
+            using (_host.BeginBusy($"Скачивание: {result.Name} {result.DisplayVersion}".Trim()))
                 dst = await Task.Run(() => FirmwareSync.CopyToLocal(result));
         }
         catch (Exception ex)
@@ -3267,7 +3264,7 @@ public partial class SearchView : UserControl
         }
 
         var root = _services.Cfg.RootPath();
-        var header = $"{result.Name} {result.VersionRaw}".Trim()
+        var header = $"{result.Name} {result.DisplayVersion}".Trim()
                      + " — приложенные файлы. Открыть, показать в папке или перетащить в нужную программу.";
         ExtraFilesDialog.Show(Window.GetWindow(this), header,
             files.Select(f => (f, FirmwarePathLocalizer.Localize(f.DiskPath, root))));
@@ -3408,7 +3405,7 @@ public partial class SearchView : UserControl
     /// отказывать в жалобе: останется одна подпись, и этого хватит, чтобы понять, о чём речь.</summary>
     private async Task ReportFwBugAsync(HierarchyResult result, bool remoteHelp)
     {
-        var label = FwBugLabel.Build(result.Name, result.VersionRaw, result.Execution);
+        var label = FwBugLabel.Build(result.Name, result.DisplayVersion, result.Execution);
         if (FirmwareSandboxGuard.Active)
         {
             try { SandboxTicketBridge.Launch(label, _services.Db.GetFwVersionSyncId(result.FwVersionId)); }

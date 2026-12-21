@@ -56,7 +56,10 @@ public static class FirmwareSubtypeLinkService
     /// <param name="IsOwnVersion">У подтипа СВОЯ версия — своя папка, свои файлы, свой номер (так
     /// заводятся копии с тех пор, как отказались от ярлыков). Отвязать её нельзя: это самостоятельная
     /// прошивка, а не ссылка, и убирают её как обычную версию — откатом или удалением.</param>
-    public record SubtypeCoverage(int SubtypeId, bool IsPrimary, bool IsOwnVersion, string VersionRaw, int FwVersionId);
+    public record SubtypeCoverage(int SubtypeId, bool IsPrimary, bool IsOwnVersion, string VersionRaw, int FwVersionId)
+    {
+        public string DisplayVersion { get; init; } = VersionRaw;
+    }
 
     /// <summary>Все подтипы, под которыми прошивка сейчас видна, — и старые записи-ссылки (общие
     /// файлы, ярлык в папке подтипа), и новые самостоятельные копии.
@@ -70,7 +73,7 @@ public static class FirmwareSubtypeLinkService
     {
         var result = CurrentLinks(db, primary)
             .Select(l => new SubtypeCoverage(l.SubtypeId, l.IsPrimary, IsOwnVersion: false,
-                primary.VersionRaw, l.FwVersionId))
+                primary.VersionRaw, l.FwVersionId) { DisplayVersion = primary.DisplayVersion })
             .ToList();
 
         var seen = new HashSet<int>(result.Select(c => c.SubtypeId));
@@ -78,7 +81,7 @@ public static class FirmwareSubtypeLinkService
         {
             if (!seen.Add(sibling.SubtypeId)) continue;
             result.Add(new SubtypeCoverage(sibling.SubtypeId, IsPrimary: false, IsOwnVersion: true,
-                sibling.VersionRaw, sibling.Id ?? 0));
+                sibling.VersionRaw, sibling.Id ?? 0) { DisplayVersion = sibling.DisplayVersion });
         }
         return result;
     }

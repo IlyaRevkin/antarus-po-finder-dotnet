@@ -172,7 +172,7 @@ public static partial class MobileSite
             ? ""
             : string.Join(" ", new[] { names.Value.GroupName, names.Value.SubtypeName, names.Value.ControllerName }
                 .Where(p => !string.IsNullOrWhiteSpace(p)));
-        return FwBugLabel.Build(name, row.VersionRaw, row.Execution);
+        return FwBugLabel.Build(name, row.DisplayVersion, row.Execution);
     }
 
     private static int Int(string? s) =>

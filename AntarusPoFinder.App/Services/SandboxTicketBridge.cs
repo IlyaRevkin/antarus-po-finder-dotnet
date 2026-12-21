@@ -25,7 +25,7 @@ public static class SandboxTicketBridge
         var matches = string.IsNullOrWhiteSpace(request.SyncId) ? Array.Empty<FwVersionRecord>() :
             realVersions.Where(v => string.Equals(v.SyncId, request.SyncId, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
         return matches.Length == 1
-            ? (matches[0].SyncId, FwBugLabel.Build($"{matches[0].SubtypeName} {matches[0].CtrlName}".Trim(), matches[0].VersionRaw, matches[0].Execution))
+            ? (matches[0].SyncId, FwBugLabel.Build($"{matches[0].SubtypeName} {matches[0].CtrlName}".Trim(), matches[0].DisplayVersion, matches[0].Execution))
             : ("", "[Тестовая копия, версия не подтверждена] " + (request.Label ?? ""));
     }
 

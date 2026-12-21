@@ -34,7 +34,7 @@ public sealed class InstructionQueueView : UserControl
     private sealed record Row(FwVersionRecord Version, string State)
     {
         public string Equipment => $"{Version.GroupName} / {Version.SubtypeName} / {Version.CtrlName}";
-        public string Number => Version.VersionRaw;
+        public string Number => Version.DisplayVersion;
         public string Kind => Version.IsOpc ? "ОПЦ" : "Обычная";
         public string Execution => Version.Execution;
     }
@@ -67,7 +67,7 @@ public sealed class InstructionQueueView : UserControl
         actions.Children.Add(_exportMissing);
         DockPanel.SetDock(actions, Dock.Bottom); root.Children.Add(actions);
         AddColumn("Оборудование", nameof(Row.Equipment), 3);
-        AddColumn("Версия", nameof(Row.Number), 1.5);
+        AddColumn("Версия", nameof(Row.Number), null);
         AddColumn("Вид", nameof(Row.Kind), 1);
         AddColumn("Исполнение", nameof(Row.Execution), 1.2);
         AddColumn("Инструкция", nameof(Row.State), 1.5);
@@ -96,7 +96,7 @@ public sealed class InstructionQueueView : UserControl
                     catch (Exception ex) { return S3Client.Result.Fail("PDF опубликован по адресу " + result.Url + ", но ссылка не записана в историю: " + ex.Message); }
                     return result;
                 };
-            new InstructionDraftWindow(row.Equipment, row.Number, attach, publish, record: row.Version) { Owner = Window.GetWindow(this) }.ShowDialog();
+            new InstructionDraftWindow(row.Equipment, row.Version.VersionRaw, attach, publish, record: row.Version) { Owner = Window.GetWindow(this) }.ShowDialog();
             await RefreshAsync();
         };
         skip.Click += async (_, _) => await ToggleSkipAsync();
@@ -107,8 +107,12 @@ public sealed class InstructionQueueView : UserControl
         Loaded += async (_, _) => await RefreshAsync();
     }
 
-    private void AddColumn(string label, string property, double width) =>
-        _grid.Columns.Add(new DataGridTextColumn { Header = label, Binding = new Binding(property), Width = new DataGridLength(width, DataGridLengthUnitType.Star) });
+    private void AddColumn(string label, string property, double? width) =>
+        _grid.Columns.Add(new DataGridTextColumn
+        {
+            Header = label, Binding = new Binding(property),
+            Width = width.HasValue ? new DataGridLength(width.Value, DataGridLengthUnitType.Star) : DataGridLength.Auto
+        });
 
     private void Filter()
     {

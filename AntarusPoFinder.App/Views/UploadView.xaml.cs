@@ -592,7 +592,7 @@ public partial class UploadView : UserControl
         }
 
         var options = candidates
-            .Select((v, i) => new OpcBaseOption(i == 0 ? $"{v.VersionRaw}  —  текущая" : v.VersionRaw,
+            .Select((v, i) => new OpcBaseOption(i == 0 ? $"{v.DisplayVersion}  —  текущая" : v.DisplayVersion,
                 v.SwVersion, string.Join(".", v.VersionRaw.Split('.').Take(4))))
             .ToList();
         OpcBasePanel.Visibility = Visibility.Visible;
@@ -739,7 +739,7 @@ public partial class UploadView : UserControl
         if (string.IsNullOrEmpty(prev.IoMapPath) && string.IsNullOrEmpty(prev.InstructionsPath) && string.IsNullOrEmpty(prev.ModbusMapPath)) return;
 
         var result = AppMessageBox.Show(
-            $"Предыдущая версия: {prev.VersionRaw}\nПеренести Карту in/out, Карту modbus и Инструкцию из неё?",
+            $"Предыдущая версия: {prev.DisplayVersion}\nПеренести Карту in/out, Карту modbus и Инструкцию из неё?",
             "Перенести файлы", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.Yes);
         if (result == MessageBoxResult.Yes)
         {
@@ -852,7 +852,7 @@ public partial class UploadView : UserControl
             InheritedTagsHint.Visibility = Visibility.Collapsed;
             return;
         }
-        InheritedTagsHint.Text = $"Перенесутся теги версии {previous!.Value.VersionRaw}: {string.Join(", ", inherited)}";
+        InheritedTagsHint.Text = $"Перенесутся теги версии {previous!.Value.DisplayVersion}: {string.Join(", ", inherited)}";
         InheritedTagsHint.Visibility = Visibility.Visible;
     }
 
@@ -1173,7 +1173,7 @@ public partial class UploadView : UserControl
             : new List<FwVersionRecord>();
         var keepVersionId = (ExecutionVersionCombo.SelectedItem as ExecutionTargetOption)?.Version.Id;
         var options = versions
-            .Select((v, i) => new ExecutionTargetOption(i == 0 ? $"{v.VersionRaw}  —  самая свежая" : v.VersionRaw, v))
+            .Select((v, i) => new ExecutionTargetOption(i == 0 ? $"{v.DisplayVersion}  —  самая свежая" : v.DisplayVersion, v))
             .ToList();
         ExecutionVersionCombo.ItemsSource = options;
         ExecutionVersionCombo.SelectedItem = options.FirstOrDefault(o => o.Version.Id == keepVersionId)
@@ -1293,7 +1293,7 @@ public partial class UploadView : UserControl
         // уже неправда (тот же порядок, что и в SearchView.PlaceExecutionBuild).
         _host.InvalidateSearchResults();
         AppMessageBox.Show(
-            $"Конфигурация «{execution}» положена в версию {version.VersionRaw}:\n{outcome.Folder}\n\n"
+            $"Конфигурация «{execution}» положена в версию {version.DisplayVersion}:\n{outcome.Folder}\n\n"
             + $"Файлов: {outcome.Copied.Count}. Номер ПО не изменился, новой версии не заведено.",
             "Готово", MessageBoxButton.OK, MessageBoxImage.Information);
         ResetForm();
@@ -1382,7 +1382,7 @@ public partial class UploadView : UserControl
             try
             {
                 FirmwareUploadCopyResult copy;
-                using (_host.BeginBusy($"Загрузка на диск: {plan.Version.Raw}"))
+                using (_host.BeginBusy($"Загрузка на диск: {FirmwareNaming.CopyableVersionName(plan.Version.Raw, plan.IsOpc, plan.RequestNum, plan.CabinetSn)}"))
                     copy = await Task.Run(() => FirmwareUploadService.CopyFiles(plan, shortcuts,
                         _services.StubWriter()));
 
@@ -1519,12 +1519,13 @@ public partial class UploadView : UserControl
         LoaderDialog.StartBuild(Window.GetWindow(this), _services.Cfg, new LoaderJob
         {
             VersionName = record.VersionRaw,
+            VersionCaption = record.DisplayVersion,
             SourcePath = decision.Plan.PslPath,
             NetworkFolder = decision.Plan.Publish.NetworkFolder ?? "",
         }, _host, _services.Operations, built =>
         {
             if (!built) return;
-            _host.ShowStatus($"LFS собран и выложен рядом с исходником: {record.VersionRaw}",
+            _host.ShowStatus($"LFS собран и выложен рядом с исходником: {record.DisplayVersion}",
                 category: NotificationCategory.LoaderBuild);
             _host.InvalidateSearchResults();
         });
@@ -1648,7 +1649,7 @@ public partial class UploadView : UserControl
         if (BusySubjectGuard.Blocked(_services, last.DiskPath, "Откат версии")) return;
 
         var reply = AppMessageBox.Show(
-            $"Откатить версию {last.VersionRaw}?\n\nЗапись в базе будет помечена как откатанная.\nСледующая загрузка получит тот же SW-номер заново.\nФайлы на диске останутся нетронутыми.",
+            $"Откатить версию {last.DisplayVersion}?\n\nЗапись в базе будет помечена как откатанная.\nСледующая загрузка получит тот же SW-номер заново.\nФайлы на диске останутся нетронутыми.",
             "Откат версии", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
         if (reply != MessageBoxResult.Yes) return;
 
@@ -1657,7 +1658,7 @@ public partial class UploadView : UserControl
         _host.InvalidateSearchResults();
         // Откат меняет то, что коллеги видят в выдаче, — значит это тоже неотправленная правка, а не
         // просто сообщение в статус-строке (см. случай Success выше).
-        _host.PushCatalogChange($"Откатана версия {last.VersionRaw}",
+        _host.PushCatalogChange($"Откатана версия {last.DisplayVersion}",
             last.Id?.ToString() ?? "", NotificationCategory.FirmwareCatalogChanged);
     }
 }

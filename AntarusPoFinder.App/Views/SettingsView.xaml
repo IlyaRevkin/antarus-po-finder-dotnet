@@ -699,7 +699,7 @@
                                     <DataGridTextColumn Header="Запрос" Binding="{Binding QueryKey}" Width="*" MinWidth="120" IsReadOnly="True" ElementStyle="{StaticResource DataGridCellText}"/>
                                     <DataGridTextColumn Header="Подтип" Binding="{Binding SubtypeName}" Width="Auto" MinWidth="90" IsReadOnly="True" ElementStyle="{StaticResource DataGridCellTextCentered}"/>
                                     <DataGridTextColumn Header="Контроллер" Binding="{Binding ControllerName}" Width="Auto" MinWidth="100" IsReadOnly="True" ElementStyle="{StaticResource DataGridCellTextCentered}"/>
-                                    <DataGridTemplateColumn Header="Версия" Width="140" IsReadOnly="True">
+                                    <DataGridTemplateColumn Header="Версия" Width="Auto" MinWidth="140" IsReadOnly="True">
                                         <DataGridTemplateColumn.CellTemplate>
                                             <DataTemplate>
                                                 <views:CopyableVersionText Text="{Binding VersionRaw}" Margin="6,0"/>
@@ -1107,7 +1107,7 @@
                                 </DataGridTextColumn.ElementStyle>
                             </DataGridTextColumn>
                             <DataGridTextColumn Header="Контроллер" Binding="{Binding CtrlName}" Width="Auto" MinWidth="110" ElementStyle="{StaticResource DataGridCellTextCentered}"/>
-                            <DataGridTemplateColumn Header="Версия" Width="160">
+                            <DataGridTemplateColumn Header="Версия" Width="Auto" MinWidth="160">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <views:CopyableVersionText Text="{Binding VersionRaw}" Margin="6,0"/>
@@ -1907,7 +1907,7 @@
                     <DataGridTextColumn Header="Группа" Binding="{Binding GroupName}" Width="Auto" MinWidth="80" ElementStyle="{StaticResource DataGridCellTextCentered}"/>
                     <DataGridTextColumn Header="Подтип" Binding="{Binding SubtypeName}" Width="Auto" MinWidth="80" ElementStyle="{StaticResource DataGridCellTextCentered}"/>
                     <DataGridTextColumn Header="Контроллер" Binding="{Binding CtrlName}" Width="Auto" MinWidth="110" ElementStyle="{StaticResource DataGridCellTextCentered}"/>
-                    <DataGridTemplateColumn Header="Версия" Width="160">
+                    <DataGridTemplateColumn Header="Версия" Width="Auto" MinWidth="160">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <views:CopyableVersionText Text="{Binding VersionRaw}" Margin="6,0"/>

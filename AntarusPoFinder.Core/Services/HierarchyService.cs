@@ -286,7 +286,7 @@ public class HierarchyService
             var parsed = FwVersionNumber.Parse(v.VersionRaw);
             if (parsed is null)
             {
-                errors.Add($"{v.VersionRaw}: не разобрать строку версии — пропущено.");
+                errors.Add($"{v.DisplayVersion}: не разобрать строку версии — пропущено.");
                 continue;
             }
             // Пересобираем строку версии с новым hw, сохраняя точный суффикс даты/времени (может быть пуст).
@@ -307,7 +307,7 @@ public class HierarchyService
                 if (IsStaleAfterRewrite(v, root))
                 {
                     _db.DeleteFwVersion(v.Id!.Value);
-                    renamed.Add($"{v.VersionRaw} → {newRaw} (убран дубль)");
+                    renamed.Add($"{v.DisplayVersion} → {newRaw} (убран дубль)");
                     updated++;
                 }
                 continue;
@@ -335,7 +335,7 @@ public class HierarchyService
                 // переименовал автор на общей шаре) — это норма, продолжаем.
                 if (!replay && !Directory.Exists(localDisk))
                 {
-                    errors.Add($"{v.VersionRaw}: папка на диске недоступна — пропущено.");
+                    errors.Add($"{v.DisplayVersion}: папка на диске недоступна — пропущено.");
                     continue;
                 }
 
@@ -348,7 +348,7 @@ public class HierarchyService
                         // перецеливаем запись БД на неё.
                         if (!replay)
                         {
-                            errors.Add($"«{newRaw}» уже существует на диске — версия {v.VersionRaw} пропущена.");
+                            errors.Add($"«{newRaw}» уже существует на диске — версия {v.DisplayVersion} пропущена.");
                             continue;
                         }
                     }
@@ -357,11 +357,11 @@ public class HierarchyService
                         try
                         {
                             Directory.Move(localDisk, candidate);
-                            renamed.Add($"{v.VersionRaw} → {newRaw}");
+                            renamed.Add($"{v.DisplayVersion} → {newRaw}");
                         }
                         catch (Exception e)
                         {
-                            errors.Add($"{v.VersionRaw}: {e.Message}");
+                            errors.Add($"{v.DisplayVersion}: {e.Message}");
                             continue;
                         }
                     }
@@ -496,7 +496,7 @@ public class HierarchyService
                 }
                 catch (Exception e)
                 {
-                    errors.Add($"{v.VersionRaw}: {e.Message}");
+                    errors.Add($"{v.DisplayVersion}: {e.Message}");
                     return new ReassignResult(false, false, "", errors);
                 }
             }
@@ -570,13 +570,13 @@ public class HierarchyService
             if (found is null)
             {
                 unresolved++;
-                details.Add($"{v.GroupName}/{v.SubtypeName}/{v.CtrlName}/{v.VersionRaw}: новое место не найдено");
+                details.Add($"{v.GroupName}/{v.SubtypeName}/{v.CtrlName}/{v.DisplayVersion}: новое место не найдено");
                 continue;
             }
 
             _db.RepointFwVersionDiskPath(v.Id!.Value, found);
             repaired++;
-            details.Add($"{v.VersionRaw}: {local} → {found}");
+            details.Add($"{v.DisplayVersion}: {local} → {found}");
         }
         return new OpcRepairResult(repaired, unresolved, details);
     }

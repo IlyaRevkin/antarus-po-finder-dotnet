@@ -551,7 +551,7 @@ public partial class HostingView : UserControl
         {
             if (wanted is { } state && item.State != state) continue;
             if (onlyShared && !item.Shared) continue;
-            if (!Matches(words, item.VersionRaw, item.Where, item.Kind, item.Url, item.Error,
+            if (!Matches(words, item.DisplayVersion, item.Where, item.Kind, item.Url, item.Error,
                     item.SourcePath, string.Join(" ", item.SharedWith))) continue;
             _rows.Add(new Row(item));
         }
@@ -611,7 +611,7 @@ public partial class HostingView : UserControl
             RememberChecks();
 
             foreach (var item in _items.Where(i => i.State == HostingState.Failed))
-                AppendLog($"{item.VersionRaw}: не удалось проверить — {item.Error}");
+                AppendLog($"{item.DisplayVersion}: не удалось проверить — {item.Error}");
 
             return $"Проверено {_items.Count}: на хостинге {_items.Count(i => i.State == HostingState.Published)}, " +
                    $"нет {_items.Count(i => i.State == HostingState.Missing)}.";
@@ -835,7 +835,7 @@ public partial class HostingView : UserControl
     {
         var names = _services.Db.GetFwVersionNames(id);
         var where = names is { } n ? $"{n.GroupName} / {n.SubtypeName} / {n.ControllerName}" : $"версия №{id}";
-        return $"{where} · {versionRaw}";
+        return $"{where} · {_services.Db.GetFwVersionById(id)?.DisplayVersion ?? versionRaw}";
     }
 
     private void CopyToClipboard(string? text)
@@ -1470,7 +1470,7 @@ public partial class HostingView : UserControl
 
         public HostingItem Item { get; }
         public string StateLabel => Item.StateLabel;
-        public string VersionRaw => Item.VersionRaw;
+        public string VersionRaw => Item.DisplayVersion;
         public string Where => Item.Where;
         public string Kind => Item.Kind;
         public string Url => Item.Url;

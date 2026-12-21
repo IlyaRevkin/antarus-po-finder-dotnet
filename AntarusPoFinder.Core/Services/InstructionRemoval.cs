@@ -274,7 +274,7 @@ public static class InstructionRemoval
                                       || (otherOwn is not null && PathsEqual(otherOwn, controllerFolder!)));
 
             if (pointsHere || underController)
-                readers.Add($"{other.CtrlName} {other.VersionRaw}".Trim());
+                readers.Add($"{other.CtrlName} {other.DisplayVersion}".Trim());
         }
 
         return readers.Distinct(StringComparer.OrdinalIgnoreCase).ToList();

@@ -244,7 +244,7 @@ public static class DiskCleanupScanner
         if (candidates.Count == 0) return null;
         if (candidates.Count > 1)
         {
-            skipped.Add($"{record.VersionRaw}: файлов прошивки {candidates.Count} — имя не трогаем " +
+            skipped.Add($"{record.DisplayVersion}: файлов прошивки {candidates.Count} — имя не трогаем " +
                         "(в многофайловой папке оно привязано к подсказке «чем открывать»)");
             return null;
         }
@@ -268,14 +268,14 @@ public static class DiskCleanupScanner
         var why = ProjectTree.WhyRenameWouldBreak(candidates[0]);
         if (why is not null)
         {
-            skipped.Add($"{record.VersionRaw}: {why}");
+            skipped.Add($"{record.DisplayVersion}: {why}");
             return null;
         }
 
         var number = FwVersionNumber.Parse(record.VersionRaw);
         if (number is null)
         {
-            skipped.Add($"{record.VersionRaw}: номер версии не разбирается — каноническое имя не построить");
+            skipped.Add($"{record.DisplayVersion}: номер версии не разбирается — каноническое имя не построить");
             return null;
         }
 

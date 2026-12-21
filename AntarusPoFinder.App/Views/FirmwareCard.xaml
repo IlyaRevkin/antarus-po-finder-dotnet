@@ -28,6 +28,10 @@
                  номер версии остаётся справа отдельной Auto-колонкой и не обрезается. -->
             <Grid Cursor="Hand" MouseLeftButtonUp="Header_Click"
                   ToolTip="Нажмите, чтобы скопировать номер версии (имя файла на диске)">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <!-- Первая колонка — под значок «ОПЦ»: Auto, поэтому у обычной прошивки (значок
                          свёрнут) она схлопывается в ноль и имя начинается от края, как и раньше. -->

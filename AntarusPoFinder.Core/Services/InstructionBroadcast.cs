@@ -82,7 +82,7 @@ public static class InstructionBroadcast
 
     private static string Label(FwVersionRecord v)
     {
-        var label = v.VersionRaw;
+        var label = v.DisplayVersion;
         if (!string.IsNullOrWhiteSpace(v.Execution)) label += $" ({v.Execution})";
         if (v.Archived) label += " — в архиве";
         return label;

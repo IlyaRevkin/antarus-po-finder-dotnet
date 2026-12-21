@@ -86,7 +86,7 @@ public partial class SettingsView : UserControl
                   + $"\nЗаписей в базе — {Group.RecordCount}; вывод из модерации коснётся их всех."
                 : Group.SubtypesFull;
         public string CtrlName => Record.CtrlName;
-        public string VersionRaw => Record.VersionRaw;
+        public string VersionRaw => Record.DisplayVersion;
         public string Tags => Record.Tags;
         public string DateOnly => Record.UploadDate.Length >= 10 ? Record.UploadDate[..10] : Record.UploadDate;
         public bool IsRolledBack => FwStatus.IsRolledBack(Record.Status);
@@ -2024,7 +2024,7 @@ public partial class SettingsView : UserControl
                 QueryKey = r.QueryKey,
                 SubtypeName = r.SubtypeName,
                 ControllerName = r.ControllerName,
-                VersionRaw = r.VersionRaw,
+                VersionRaw = r.DisplayVersion,
                 Uses = r.Uses,
                 Weight = r.Weight,
                 SharedUses = r.Uses - r.LocalUses,
@@ -4859,7 +4859,7 @@ public partial class SettingsView : UserControl
             return;
         }
         var v = row.Record;
-        var title = $"{v.GroupName} {v.SubtypeName} {v.CtrlName} {v.VersionRaw}";
+        var title = $"{v.GroupName} {v.SubtypeName} {v.CtrlName} {v.DisplayVersion}";
         var dlg = new EditFirmwareDialog(_services, v, title, _host) { Owner = Window.GetWindow(this) };
         if (dlg.ShowDialog() != true) return;
 
@@ -4938,7 +4938,7 @@ public partial class SettingsView : UserControl
         var filter = FwFilterInput.Text.Trim().ToUpperInvariant();
         if (!string.IsNullOrEmpty(filter))
             rows = rows.Where(v =>
-                (v.GroupName + v.SubtypeName + v.CtrlName + v.VersionRaw + v.Tags + v.Status).ToUpperInvariant().Contains(filter));
+                (v.GroupName + v.SubtypeName + v.CtrlName + v.DisplayVersion + v.Tags + v.Status).ToUpperInvariant().Contains(filter));
 
         PopulateFirmwareTable(rows.ToList());
     }
@@ -5413,7 +5413,7 @@ public partial class SettingsView : UserControl
     {
         var v = GetSelectedFwVersion();
         if (v is null) return;
-        var title = $"{v.GroupName} {v.SubtypeName} {v.CtrlName} {v.VersionRaw}";
+        var title = $"{v.GroupName} {v.SubtypeName} {v.CtrlName} {v.DisplayVersion}";
         var dlg = new EditFirmwareDialog(_services, v, title, _host) { Owner = Window.GetWindow(this) };
         if (dlg.ShowDialog() != true) return;
 
@@ -5434,7 +5434,7 @@ public partial class SettingsView : UserControl
     {
         var v = GetSelectedFwVersion();
         if (v is null) return;
-        var title = $"{v.GroupName} {v.SubtypeName} {v.CtrlName} {v.VersionRaw}";
+        var title = $"{v.GroupName} {v.SubtypeName} {v.CtrlName} {v.DisplayVersion}";
         var reply = AppMessageBox.Show($"Создать копию записи:\n{title}?", "Дублировать",
             MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
         if (reply != MessageBoxResult.Yes) return;
@@ -5442,7 +5442,7 @@ public partial class SettingsView : UserControl
         var newId = _services.Db.DuplicateFwVersion(v.Id!.Value);
         if (newId > 0)
         {
-            _host.ShowStatus($"Дублировано: {v.VersionRaw}", category: NotificationCategory.FirmwareCatalogChanged);
+            _host.ShowStatus($"Дублировано: {v.DisplayVersion}", category: NotificationCategory.FirmwareCatalogChanged);
             LoadFirmwareTab();
         }
     }
@@ -5462,7 +5462,7 @@ public partial class SettingsView : UserControl
         if (BusySubjectGuard.Blocked(_services, v.DiskPath, "Откат версии")) return;
 
         var reply = AppMessageBox.Show(
-            $"Откатить версию {v.VersionRaw}?\n\nЗапись в базе будет помечена как откатанная.\nСледующая загрузка получит тот же SW-номер заново.\nФайлы на диске останутся нетронутыми.",
+            $"Откатить версию {v.DisplayVersion}?\n\nЗапись в базе будет помечена как откатанная.\nСледующая загрузка получит тот же SW-номер заново.\nФайлы на диске останутся нетронутыми.",
             "Откат версии", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
         if (reply != MessageBoxResult.Yes) return;
 
@@ -5470,7 +5470,7 @@ public partial class SettingsView : UserControl
         // Правка состояния прошивки — такая же неотправленная правка, как правка справочника: без
         // регистрации в накопителе плашка «изменений не отправлено» молчит, и у коллег версия
         // остаётся прежней (см. UploadView, случай Success).
-        _host.PushCatalogChange($"Откатана версия {v.VersionRaw}",
+        _host.PushCatalogChange($"Откатана версия {v.DisplayVersion}",
             v.Id?.ToString() ?? "", NotificationCategory.FirmwareCatalogChanged);
         LoadFirmwareTab();
     }
@@ -5498,14 +5498,14 @@ public partial class SettingsView : UserControl
         }
 
         var reply = AppMessageBox.Show(
-            $"Сделать версию {v.VersionRaw} текущей для этого шкафа (HW {v.HwVersion})?\n\n" +
+            $"Сделать версию {v.DisplayVersion} текущей для этого шкафа (HW {v.HwVersion})?\n\n" +
             "Версия с бо́льшим SW-номером в той же группе перестанет считаться текущей и будет показана " +
             "как «Заменена», хотя формально останется активной — вычисление статуса учтёт эту ручную отметку.",
             "Сделать текущей", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
         if (reply != MessageBoxResult.Yes) return;
 
         _services.Db.SetFwVersionManualCurrent(v.Id!.Value);
-        _host.PushCatalogChange($"Отмечена текущей версия {v.VersionRaw}",
+        _host.PushCatalogChange($"Отмечена текущей версия {v.DisplayVersion}",
             v.Id?.ToString() ?? "", NotificationCategory.FirmwareCatalogChanged);
         LoadFirmwareTab();
     }
@@ -5528,16 +5528,16 @@ public partial class SettingsView : UserControl
         if (FwStatus.IsDisabled(v.Status))
         {
             if (!_services.Db.EnableFwVersion(v.Id!.Value)) return;
-            _host.PushCatalogChange($"Включена версия {v.VersionRaw}",
+            _host.PushCatalogChange($"Включена версия {v.DisplayVersion}",
                 v.Id?.ToString() ?? "", NotificationCategory.FirmwareCatalogChanged);
             _host.InvalidateSearchResults();
-            _host.ShowStatus($"Версия включена: {v.VersionRaw}", category: NotificationCategory.FirmwareCatalogChanged);
+            _host.ShowStatus($"Версия включена: {v.DisplayVersion}", category: NotificationCategory.FirmwareCatalogChanged);
             LoadFirmwareTab();
             return;
         }
 
         var reply = AppMessageBox.Show(
-            $"Выключить версию {v.VersionRaw}?\n\n" +
+            $"Выключить версию {v.DisplayVersion}?\n\n" +
             "Версия перестанет показываться в поиске и выдаче, но останется в истории.\n" +
             "SW-номер за ней сохраняется, файлы и папка на диске не трогаются.\n" +
             "Включить обратно можно этой же кнопкой.",
@@ -5545,10 +5545,10 @@ public partial class SettingsView : UserControl
         if (reply != MessageBoxResult.Yes) return;
 
         if (!_services.Db.DisableFwVersion(v.Id!.Value)) return;
-        _host.PushCatalogChange($"Выключена версия {v.VersionRaw}",
+        _host.PushCatalogChange($"Выключена версия {v.DisplayVersion}",
             v.Id?.ToString() ?? "", NotificationCategory.FirmwareCatalogChanged);
         _host.InvalidateSearchResults();
-        _host.ShowStatus($"Версия выключена: {v.VersionRaw}", category: NotificationCategory.FirmwareCatalogChanged);
+        _host.ShowStatus($"Версия выключена: {v.DisplayVersion}", category: NotificationCategory.FirmwareCatalogChanged);
         LoadFirmwareTab();
     }
 
@@ -5568,7 +5568,7 @@ public partial class SettingsView : UserControl
         }
 
         var reply = AppMessageBox.Show(
-            $"Оставить в работе только версию {v.VersionRaw}?\n\n" +
+            $"Оставить в работе только версию {v.DisplayVersion}?\n\n" +
             $"Все остальные версии шкафа «{v.SubtypeName} / {v.CtrlName}» будут выключены — включая копии " +
             "под другие исполнения и под другое железо.\nОткатанные версии не затрагиваются.\n" +
             "Любую из выключенных можно вернуть кнопкой «Включить».",
@@ -5577,12 +5577,12 @@ public partial class SettingsView : UserControl
 
         var disabled = _services.Db.KeepOnlyFwVersionActive(v.Id!.Value);
         if (disabled < 0) return;
-        _host.PushCatalogChange($"Оставлена в работе версия {v.VersionRaw}",
+        _host.PushCatalogChange($"Оставлена в работе версия {v.DisplayVersion}",
             v.Id?.ToString() ?? "", NotificationCategory.FirmwareCatalogChanged);
         _host.InvalidateSearchResults();
         _host.ShowStatus(disabled == 0
-                ? $"Версия {v.VersionRaw} и так была единственной выдаваемой"
-                : $"Оставлена только {v.VersionRaw}, выключено версий: {disabled}",
+                ? $"Версия {v.DisplayVersion} и так была единственной выдаваемой"
+                : $"Оставлена только {v.DisplayVersion}, выключено версий: {disabled}",
             category: NotificationCategory.FirmwareCatalogChanged);
         LoadFirmwareTab();
     }
@@ -5600,7 +5600,7 @@ public partial class SettingsView : UserControl
         }
 
         var reply = AppMessageBox.Show(
-            $"Вернуть версию {v.VersionRaw} в активные?\n\n" +
+            $"Вернуть версию {v.DisplayVersion} в активные?\n\n" +
             "Статус в базе снова станет обычным, версия будет учитываться при вычислении текущей/заменённой.\n" +
             "Папку на диске (переименованную при откате, с маркером «_ОТКАТАНО» в имени) это не переименует " +
             "обратно — имя придётся поправить вручную при необходимости.",
@@ -5608,7 +5608,7 @@ public partial class SettingsView : UserControl
         if (reply != MessageBoxResult.Yes) return;
 
         _services.Db.UnrollbackFwVersion(v.Id!.Value);
-        _host.PushCatalogChange($"Возвращена в активные версия {v.VersionRaw}",
+        _host.PushCatalogChange($"Возвращена в активные версия {v.DisplayVersion}",
             v.Id?.ToString() ?? "", NotificationCategory.FirmwareCatalogChanged);
         LoadFirmwareTab();
     }
@@ -5632,7 +5632,7 @@ public partial class SettingsView : UserControl
     {
         var v = GetSelectedFwVersion();
         if (v is null) return;
-        var title = $"{v.GroupName} {v.SubtypeName} {v.CtrlName} {v.VersionRaw}";
+        var title = $"{v.GroupName} {v.SubtypeName} {v.CtrlName} {v.DisplayVersion}";
 
         // Пока в папку версии пишет долгая операция (сборка LFS, заливка), менять каталог
         // нельзя: на диске остался бы файл, которому в базе больше ничего не отвечает.
@@ -5680,7 +5680,7 @@ public partial class SettingsView : UserControl
         // коллег с любой машины: узкий канал (ConfigSyncService.PushFirmwareAndModerationOnly) дописывает
         // tombstone в общий конфиг, не дожидаясь полного экспорта администратора.
         ConfigSyncService.RecordAndPushModeration(_services, v.Id!.Value, _services.CurrentUserName);
-        _host.ShowStatus($"Удалено: {v.VersionRaw}", category: NotificationCategory.FirmwareCatalogChanged);
+        _host.ShowStatus($"Удалено: {v.DisplayVersion}", category: NotificationCategory.FirmwareCatalogChanged);
         if (warnings.Count > 0)
             AppMessageBox.Show("Запись удалена из базы, но не все файлы удалось убрать с диска:\n" + string.Join("\n", warnings),
                 "Удаление прошивки", MessageBoxButton.OK, MessageBoxImage.Warning);
