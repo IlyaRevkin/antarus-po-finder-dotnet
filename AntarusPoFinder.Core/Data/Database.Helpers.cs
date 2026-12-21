@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using Microsoft.Data.Sqlite;
 
 namespace AntarusPoFinder.Core.Data;
@@ -45,6 +45,11 @@ public partial class Database
         bind?.Invoke(cmd);
         return cmd.ExecuteReader();
     }
+
+    /// <summary>Произвольная выборка для консольного досмотра (tools/DbPeek). Открыта наружу
+    /// намеренно и только для чтения: утилита работает по СНИМКУ базы в памяти, писать ей некуда.
+    /// Прикладной код этим не пользуется — у него есть именованные методы.</summary>
+    public SqliteDataReader ExecuteSelect(string sql) => ExecuteReader(sql);
 
     private List<int> QueryInts(string sql)
     {

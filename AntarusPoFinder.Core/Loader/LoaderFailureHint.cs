@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace AntarusPoFinder.Core.Loader;
 
-/// <summary>ЧТО ДЕЛАТЬ, КОГДА LOADER НЕ УВИДЕЛ ПЛК.
+/// <summary>Подсказки при отказе сборки проекта или подключения к ПЛК.
 ///
 /// <b>Откуда задача.</b> С 21.10.2026 журналы заливок приходят сами (LoaderDiagnostics), и первое,
 /// что в них видно, — не окирпичивание, а вот это: наладчик жмёт «Повторить попытку» по пятнадцать
@@ -20,6 +22,20 @@ namespace AntarusPoFinder.Core.Loader;
 /// приложение и проверяется тестами — формулировка здесь часть решения, а не оформление.</summary>
 public static class LoaderFailureHint
 {
+    /// <summary>Сборка PSL бывает и частью заливки. Причина может остаться только в журнале
+    /// текущей попытки, если итоговое сообщение Loader содержит лишь общий отказ.</summary>
+    public static string? ForProject(string? failure, IEnumerable<string> attemptLog)
+    {
+        static bool MissingSpeed(string? text) =>
+            text?.Contains("serial speed marker not found", StringComparison.OrdinalIgnoreCase) == true;
+
+        if (!MissingSpeed(failure) && !attemptLog.Any(MissingSpeed)) return null;
+
+        return "Loader не смог прочитать скорость портов из PSL и остановил сборку. " +
+               "В SMLogix проверьте настройки портов из журнала и попробуйте собрать копию проекта. " +
+               "Если ошибка повторится, передайте разработчику Loader журнал и версию SMLogix.";
+    }
+
     /// <summary>Что предложить сделать.</summary>
     public enum Remedy
     {

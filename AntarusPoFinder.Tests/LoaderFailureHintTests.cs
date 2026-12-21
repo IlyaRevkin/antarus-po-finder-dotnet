@@ -15,6 +15,24 @@ namespace AntarusPoFinder.Tests;
 /// есть решение задачи: подсказка, которая не называет действие, не работает.</summary>
 public class LoaderFailureHintTests
 {
+    [Theory]
+    [InlineData("if.json generation is unsafe: COM1: serial speed marker not found near offset 138", "")]
+    [InlineData("Сборка не удалась", "USB-host: serial speed marker not found near offset 510")]
+    public void ProjectHint_RecognizesSpeedFailureInResultOrLog(string failure, string log)
+    {
+        var hint = LoaderFailureHint.ForProject(failure, [log]);
+        Assert.Contains("скорость портов", hint);
+        Assert.Contains("SMLogix", hint);
+        Assert.Contains("журнал", hint);
+    }
+
+    [Fact]
+    public void ProjectHint_IgnoresOtherMarkersAndConnectionErrors()
+    {
+        Assert.Null(LoaderFailureHint.ForProject("USB недоступен", ["unsafe: UTF-16 marker not found"]));
+        Assert.Null(LoaderFailureHint.ForProject(null, []));
+    }
+
     [Fact]
     public void Нет_адаптера_USB_предлагает_Ethernet()
     {

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -65,6 +66,7 @@ public partial class LoaderDialog : Window
     private CancellationTokenSource? _cts;
     private LoaderWorkspace? _workspace;
     private readonly List<string> _logLines = new();
+    private int _attemptLogStart;
     private string? _lastLogMessage;
     private LoaderLogLevel _lastLogLevel;
     private DateTime _lastLogAtUtc;
@@ -836,7 +838,7 @@ public partial class LoaderDialog : Window
 
             default:
                 AppendLog(result.Message, LoaderLogLevel.Error);
-                ShowFailedState("Ошибка сборки");
+                ShowFailedState("Ошибка сборки", result.Message);
                 break;
         }
     }
@@ -887,6 +889,7 @@ public partial class LoaderDialog : Window
         if (running)
         {
             // Итог прошлой попытки больше не про текущую: и кнопку повтора, и подсказку убираем.
+            _attemptLogStart = _logLines.Count;
             HideRetry();
             StartOperationElapsedTimer();
             Progress.IsIndeterminate = false;
@@ -949,11 +952,17 @@ public partial class LoaderDialog : Window
     /// подключения наладчик жмёт «Повторить» по пятнадцать раз подряд, получая одну и ту же ошибку:
     /// прежняя подсказка была одна на все случаи и не отвечала на вопрос «что именно сейчас не
     /// так». Теперь причина разбирается (LoaderFailureHint) и предлагается действие — вплоть до
-    /// переключения подключения прямо отсюда. Для сборки LFS подсказку не показываем: контроллер
-    /// там не участвует вовсе.</summary>
+    /// переключения подключения прямо отсюда. При ошибке разбора PSL менять подключение незачем.</summary>
     private void ShowRetry()
     {
         RetryBtn.Visibility = _backend.IsAvailable ? Visibility.Visible : Visibility.Collapsed;
+        if (LoaderFailureHint.ForProject(_lastFailure, _logLines.Skip(_attemptLogStart)) is { } hint)
+        {
+            FailureHintLabel.Text = hint;
+            SwitchConnectionBtn.Visibility = Visibility.Collapsed;
+            FailureHintBox.Visibility = Visibility.Visible;
+            return;
+        }
         if (_isBuild) return;
 
         // Состояние берём ТО, С КОТОРЫМ ШЛИ НА ЗАЛИВКУ (_connectionState посчитано в
