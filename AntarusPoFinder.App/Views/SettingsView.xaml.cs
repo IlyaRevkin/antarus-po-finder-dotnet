@@ -4937,11 +4937,22 @@ public partial class SettingsView : UserControl
 
         var filter = FwFilterInput.Text.Trim().ToUpperInvariant();
         if (!string.IsNullOrEmpty(filter))
-            rows = rows.Where(v =>
-                (v.GroupName + v.SubtypeName + v.CtrlName + v.DisplayVersion + v.Tags + v.Status).ToUpperInvariant().Contains(filter));
+            rows = rows.Where(v => FwRowMatches(v, filter));
 
         PopulateFirmwareTable(rows.ToList());
     }
+
+    /// <summary>Строка поиска по списку прошивок. Номер заявки и серийник шкафа ищутся наравне с
+    /// остальным: у ОПЦ человек помнит именно их («70102», «SNШ261235936»), а не номер версии —
+    /// его в этом случае назначает программа. Без этих двух полей поиск по заявке молча возвращал
+    /// пустую таблицу (жалоба Ильи 21.12.2026 «поч не ищет»). Имя файла тоже здесь: иногда
+    /// известно только оно.
+    ///
+    /// <paramref name="upperFilter"/> уже приведён к верхнему регистру — склейка полей делается на
+    /// каждую строку, и второй ToUpper на запрос в этом месте ни к чему.</summary>
+    internal static bool FwRowMatches(FwVersionRecord v, string upperFilter) =>
+        (v.GroupName + v.SubtypeName + v.CtrlName + v.DisplayVersion + v.Tags + v.Status +
+         v.RequestNum + v.CabinetSn + v.Filename).ToUpperInvariant().Contains(upperFilter);
 
     // ── Подключения ───────────────────────────────────────────────────────
 

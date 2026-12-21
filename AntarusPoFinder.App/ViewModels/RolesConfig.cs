@@ -80,12 +80,13 @@ public static class RolesConfig
         ["programmer"] = ["search", "upload", "instructions", "params", "settings", "network", "hosting", "tickets", "fwbugs"],
         ["administrator"] = ["search", "inspection", "newversions", "upload", "instructions", "params", "settings", "network", "hosting", "tickets", "fwbugs", "mobile", "itServer"],
         ["superadmin"] = ["search", "inspection", "newversions", "upload", "instructions", "params", "settings", "network", "hosting", "tickets", "fwbugs", "mobile", "it", "itServer"],
-        // РОЛЬ ИТ — тот, кто разворачивает программу на сервере и больше ничего здесь не делает.
-        // Ему нужны «ИТ» (сделать машину постоянным сервером мобильного доступа), «Мобильный
-        // доступ», сетевые пути и настройки. Прошивки, модерация и выкладка на хостинг — не его
-        // работа, и давать их «заодно с правами» нельзя: учётка айтишника живёт на сервере, куда
-        // заходит не только он. «Поиск» оставлен — им проверяют, что развёрнутое вообще работает.
-        ["itadmin"] = ["search", "itServer", "mobile", "settings", "network", "tickets"],
+        // РОЛЬ ИТ — тот, кто разворачивает программу на сервере. Решение Ильи от 21.12.2026:
+        // ПОКА ЧТО она такая же, как у супер-администратора. Прежний урезанный набор (сервер,
+        // мобильный доступ, сеть, настройки, поиск) оказался на практике недостаточным: разворот
+        // упирается то в прошивки, то в хостинг, и айтишник каждый раз шёл просить чужую учётку.
+        // Когда станет видно, чего ему реально не хватает, набор можно будет сузить обратно —
+        // см. AppSessions.ItAdminRole, там же приравнивание к супер-администратору по правам.
+        ["itadmin"] = ["search", "inspection", "newversions", "upload", "instructions", "params", "settings", "network", "hosting", "tickets", "fwbugs", "mobile", "it", "itServer"],
     };
 
     public static readonly (string RoleId, string Label)[] Roles =

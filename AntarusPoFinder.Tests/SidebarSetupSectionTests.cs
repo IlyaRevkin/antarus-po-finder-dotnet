@@ -102,19 +102,19 @@ public class SidebarSetupSectionTests
         Assert.Equal(NavSection.Dev, SectionOf("upload"));
     }
 
-    /// <summary>Роль ИТ заводится ради одного — развернуть программу на сервере и включить там
-    /// постоянный мобильный доступ. Учётка айтишника живёт на машине, к которой подходит не он
-    /// один, поэтому прошивки, модерация и выкладка на хостинг ей не положены: лишние права тут
-    /// опаснее неудобства.</summary>
+    /// <summary>Роль ИТ — решение Ильи от 21.12.2026: ПОКА ЧТО она ровно такая же, как у
+    /// супер-администратора. Прежний урезанный набор проверялся здесь же и отменён: разворот
+    /// упирался то в прошивки, то в хостинг. Проверяем именно равенство наборов, а не перечень
+    /// страниц: добавится новая страница супер-администратору — она же должна приехать и сюда,
+    /// иначе роли молча разойдутся.</summary>
     [Fact]
-    public void TheItRole_SeesTheServerPagesAndNothingAboutFirmware()
+    public void TheItRole_MatchesTheSuperAdmin()
     {
-        var pages = RolesConfig.RoleAccess["itadmin"];
-        Assert.Contains("itServer", pages);
-        Assert.Contains("mobile", pages);
-        Assert.Contains("network", pages);
-        foreach (var forbidden in new[] { "upload", "instructions", "newversions", "hosting", "inspection", "it" })
-            Assert.DoesNotContain(forbidden, pages);
+        Assert.Equal(
+            RolesConfig.RoleAccess["superadmin"].OrderBy(p => p, StringComparer.Ordinal),
+            RolesConfig.RoleAccess["itadmin"].OrderBy(p => p, StringComparer.Ordinal));
+        Assert.True(Core.Services.AppSessions.IsSuperAdmin("itadmin"));
+        Assert.True(RolesConfig.CanAccessIt("itadmin"));
         // Роль должна быть выбираемой в списке, иначе назначить её некому.
         Assert.Contains(RolesConfig.Roles, r => r.RoleId == "itadmin");
     }

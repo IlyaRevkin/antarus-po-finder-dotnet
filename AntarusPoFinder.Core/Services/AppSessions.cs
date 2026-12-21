@@ -74,9 +74,15 @@ public static class AppSessions
 
     public const string AdminRole = "administrator";
     public const string SuperAdminRole = "superadmin";
+    /// <summary>Роль «ИТ». Решение Ильи от 21.12.2026: пока она РАВНА супер-администратору —
+    /// айтишник разворачивает программу и должен мочь то же самое, иначе разворачивать нечем.
+    /// Урезать её обратно (сервер + сеть + поиск) можно будет, когда станет понятно, чего ему
+    /// действительно не хватает; до тех пор отдельного набора прав у неё нет.</summary>
+    public const string ItAdminRole = "itadmin";
 
     public static bool IsSuperAdmin(string? role) =>
-        string.Equals(role, SuperAdminRole, StringComparison.Ordinal);
+        string.Equals(role, SuperAdminRole, StringComparison.Ordinal) ||
+        string.Equals(role, ItAdminRole, StringComparison.Ordinal);
 
     public static bool IsAdmin(string? role) =>
         IsSuperAdmin(role) || string.Equals(role, AdminRole, StringComparison.Ordinal);

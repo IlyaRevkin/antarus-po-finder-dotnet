@@ -2255,24 +2255,25 @@
             <TextBox Grid.Row="1" x:Name="UsersFilterInput" Height="34" Margin="0,0,0,10"
                      ToolTip="Фильтр по AD-логину или роли…" TextChanged="UsersFilter_Changed"/>
             <DataGrid Grid.Row="2" x:Name="UsersGrid" AutoGenerateColumns="False" IsReadOnly="True" MinHeight="120" Margin="0,0,0,10"
+                      ScrollViewer.HorizontalScrollBarVisibility="Auto"
                       Style="{StaticResource RoomyDataGrid}" MouseDoubleClick="UsersGrid_MouseDoubleClick">
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="AD-логин" Binding="{Binding AdLogin}" Width="*" MinWidth="160" ElementStyle="{StaticResource DataGridCellText}"/>
-                    <DataGridTextColumn Header="Роль" Binding="{Binding RoleLabel}" Width="Auto" MinWidth="120" ElementStyle="{StaticResource DataGridCellTextCentered}"/>
+                    <DataGridTextColumn Header="AD-логин" Binding="{Binding AdLogin}" Width="*" MinWidth="140" ElementStyle="{StaticResource DataGridCellText}"/>
+                    <DataGridTextColumn Header="Роль" Binding="{Binding RoleLabel}" Width="Auto" MinWidth="90" ElementStyle="{StaticResource DataGridCellTextCentered}"/>
                     <!-- Главный ответ на жалобу «роль не та»: по одной роли понять, откуда она
                          взялась, было нельзя. «Из домена» — членство в настроенной AD-группе,
                          «Вручную» — решение администратора здесь же, «С первого входа» — умолчание
                          для того, под кого группу никто не завёл, «Неизвестно» — запись старше
                          этого столбца. -->
-                    <DataGridTextColumn Header="Откуда роль" Binding="{Binding RoleSourceLabel}" Width="Auto" MinWidth="170" ElementStyle="{StaticResource DataGridCellText}"/>
-                    <DataGridTextColumn Header="Сверка с доменом" Binding="{Binding DomainCheckLabel}" Width="Auto" MinWidth="150" ElementStyle="{StaticResource DataGridCellTextCentered}"/>
+                    <DataGridTextColumn Header="Откуда роль" Binding="{Binding RoleSourceLabel}" Width="Auto" MinWidth="110" ElementStyle="{StaticResource DataGridCellText}"/>
+                    <DataGridTextColumn Header="Сверка с доменом" Binding="{Binding DomainCheckLabel}" Width="Auto" MinWidth="110" ElementStyle="{StaticResource DataGridCellTextCentered}"/>
                     <!-- Вторая половина ответа на «к какому домену отношусь я и другие»: про этот
                          компьютер программа отвечает сама (строка над таблицей), а про коллег —
                          только зафиксированным фактом входа. Разные домены в столбце — не ошибка,
                          а нормальная жизнь компании с несколькими доменами. -->
-                    <DataGridTextColumn Header="Домен входа" Binding="{Binding LogonDomainLabel}" Width="Auto" MinWidth="150" ElementStyle="{StaticResource DataGridCellTextCentered}"/>
-                    <DataGridTextColumn Header="Первый вход" Binding="{Binding FirstLoginAt}" Width="Auto" MinWidth="150" ElementStyle="{StaticResource DataGridCellTextCentered}"/>
-                    <DataGridTextColumn Header="Последний вход" Binding="{Binding LastLoginAt}" Width="Auto" MinWidth="160" ElementStyle="{StaticResource DataGridCellTextCentered}"/>
+                    <DataGridTextColumn Header="Домен входа" Binding="{Binding LogonDomainLabel}" Width="Auto" MinWidth="110" ElementStyle="{StaticResource DataGridCellTextCentered}"/>
+                    <DataGridTextColumn Header="Первый вход" Binding="{Binding FirstLoginAt}" Width="Auto" MinWidth="105" ElementStyle="{StaticResource DataGridCellTextCentered}"/>
+                    <DataGridTextColumn Header="Последний вход" Binding="{Binding LastLoginAt}" Width="Auto" MinWidth="110" ElementStyle="{StaticResource DataGridCellTextCentered}"/>
                 </DataGrid.Columns>
             </DataGrid>
             <!-- Ограниченная высота и прокрутка не дают длинному списку раздвинуть таблицу. -->

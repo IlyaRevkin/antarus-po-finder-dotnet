@@ -159,7 +159,10 @@ public partial class ViewsRenderTests
                     view.SettingsSearchInput.Text = "ИТ";
                     Assert.Equal(role == "superadmin", SearchResults(view).Any(entry => entry.TabId == view.TabBtnIt.Name));
                     view.SettingsSearchInput.Text = "Лоадер";
-                    Assert.Equal(!(AppIdentity.IsBeta && grouped && role == "programmer"),
+                    // Лоадер и Печать прячутся у программиста ровно по включённому эксперименту
+                    // группировки, а не по сборке: с 3.0.2 оформление выбирает человек, и в
+                    // рабочей программе тоже (ConfigService.UseDesignExperiment, бета-замок снят).
+                    Assert.Equal(!(grouped && role == "programmer"),
                         SearchResults(view).Any(entry => entry.TabId == view.TabBtnLoader.Name));
                     view.SettingsSearchInput.Text = "Почтовый сервер";
                     Assert.Equal(AppSessions.IsAdmin(role), SearchResults(view).Any());
