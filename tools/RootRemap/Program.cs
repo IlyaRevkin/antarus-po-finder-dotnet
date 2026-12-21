@@ -15,11 +15,12 @@ static int Usage()
         "root-remap --from <старый корень> --to <новый корень> [--db <база>] [--set-root] [--apply] [--working-db]");
     Console.Error.WriteLine("  без --apply только показывает, что изменилось бы");
     Console.Error.WriteLine("  --set-root  ещё и прописать новый корень в настройки базы");
-    Console.Error.WriteLine("root-remap --audit [--db <база>]  — проверить, что все пути базы есть на диске");
+    Console.Error.WriteLine("root-remap --audit [--db <база>] [--alt <корень>]  — проверить, что все пути базы есть на диске");
+    Console.Error.WriteLine("  --alt  потерянные пути ещё и поискать под другим корнем (архив переезда)");
     return 2;
 }
 
-string? from = null, to = null, dbPath = null;
+string? from = null, to = null, dbPath = null, alt = null;
 var seen = new HashSet<string>();
 for (var i = 0; i < args.Length; i++)
 {
@@ -28,10 +29,11 @@ for (var i = 0; i < args.Length; i++)
     switch (key)
     {
         case "--apply": case "--set-root": case "--working-db": case "--audit": break;
-        case "--from": case "--to": case "--db":
+        case "--from": case "--to": case "--db": case "--alt":
             if (++i == args.Length || string.IsNullOrWhiteSpace(args[i]) || args[i].StartsWith("--")) return Usage();
             if (key == "--from") from = args[i];
             else if (key == "--to") to = args[i];
+            else if (key == "--alt") alt = args[i];
             else dbPath = args[i];
             break;
         default: return Usage();
@@ -71,19 +73,31 @@ if (audit)
     {
         using var auditDb = Database.OpenMemorySnapshot(path);
         Console.WriteLine($"База: {path}");
-        Console.WriteLine($"Корень в настройках: {new ConfigService(auditDb, createDirectories: false).RootPath()}");
 
+
+        var root = new ConfigService(auditDb, createDirectories: false).RootPath();
+        Console.WriteLine($"Корень в настройках: {root}");
         var total = 0;
         var missing = new List<(string Column, string Value)>();
+        var inAlt = 0;
         foreach (var (table, column, value) in auditDb.EnumerateStoredPaths())
         {
             total++;
             // Путь может быть как файлом (инструкция), так и папкой (версия) — проверяем оба.
-            if (!File.Exists(value) && !Directory.Exists(value)) missing.Add(($"{table}.{column}", value));
+            if (File.Exists(value) || Directory.Exists(value)) continue;
+            missing.Add(($"{table}.{column}", value));
+
+            // Переезд дерева: чего нет в действующем, могло остаться в архиве под прежним корнем.
+            if (alt is null) continue;
+            var tail = Relative(root, value);
+            if (tail is null) continue;
+            var candidate = Path.Combine(alt, tail);
+            if (File.Exists(candidate) || Directory.Exists(candidate)) inAlt++;
         }
 
         Console.WriteLine($"Путей в базе: {total}");
         Console.WriteLine($"Нет на диске: {missing.Count}");
+        if (alt is not null) Console.WriteLine($"Из них нашлось под «{alt}»: {inAlt}");
         foreach (var group in missing.GroupBy(m => m.Column).OrderByDescending(g => g.Count()))
         {
             Console.WriteLine($"  {group.Key}: {group.Count()}");
@@ -136,4 +150,13 @@ catch (Exception ex)
 {
     Console.Error.WriteLine("Ошибка: " + ex.Message);
     return 1;
+}
+
+// Хвост пути относительно корня: сравнение по строке, без обращения к диску — проверяемого
+// пути на диске заведомо нет, и Path.GetRelativePath на UNC-корне ведёт себя непредсказуемо.
+static string? Relative(string root, string value)
+{
+    var norm = Path.TrimEndingDirectorySeparator(root);
+    if (string.IsNullOrEmpty(norm) || !value.StartsWith(norm, StringComparison.OrdinalIgnoreCase)) return null;
+    return value.Substring(norm.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 }
