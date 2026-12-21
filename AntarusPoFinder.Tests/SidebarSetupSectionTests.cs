@@ -134,9 +134,12 @@ public class SidebarSetupSectionTests
         Assert.DoesNotContain(items, i => i.PageId == "newversions" && i.ShowInSetupList);
         Assert.DoesNotContain("newversions", RolesConfig.RoleAccess["programmer"]);
 
-        // Наладчику и администратору она положена — и видна.
-        foreach (var role in new[] { "naladchik", "administrator" })
+        // Модерация — только администраторам (решение Ильи 21.12.2026): наладчику её тоже не
+        // положено, он заливает и ставит, а решает, что пойдёт людям, не он.
+        foreach (var role in new[] { "administrator", "superadmin" })
             Assert.Contains("newversions", RolesConfig.RoleAccess[role]);
+        foreach (var role in new[] { "naladchik", "programmer" })
+            Assert.DoesNotContain("newversions", RolesConfig.RoleAccess[role]);
     }
 
     /// <summary>Пункт рисуется ровно в одном блоке: три ItemsControl'а сайдбара привязаны к одной

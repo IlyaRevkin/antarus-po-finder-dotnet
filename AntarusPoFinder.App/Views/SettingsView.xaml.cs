@@ -875,7 +875,10 @@ public partial class SettingsView : UserControl
         // есть чужую работу. Была единственной администраторской СТРАНИЦЕЙ (RolesConfig.RoleAccess) —
         // став вкладкой, осталась администраторской ровно так же.
         TabBtnCleanup.Visibility = isAdmin ? Visibility.Visible : Visibility.Collapsed;
-        TabBtnModeration.Visibility = isAdmin || role == "naladchik" ? Visibility.Visible : Visibility.Collapsed;
+        // Модерация — только администраторам (решение Ильи 21.12.2026: «у наладчика не должно быть
+        // доступа к модерации прошивок»). Вкладка и страница закрываются вместе: оставить одну из
+        // двух дверей открытой — то же самое, что не закрывать ничего.
+        TabBtnModeration.Visibility = isAdmin ? Visibility.Visible : Visibility.Collapsed;
         // «Тикеты» и «Хранилище» — ВКЛАДКИ НАСТРОЕК, а не пункты бокового меню: это сервисное, а
         // не работа (Илья 16.10.2026, см. RolesConfig). Роли те же, что и были у самих страниц
         // (RolesConfig.RoleAccess): место поменялось, права нет.

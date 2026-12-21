@@ -152,7 +152,14 @@ public partial class ViewsRenderTests
     {
         var groups = view.TabBar.Children.OfType<TextBlock>().Select(block => block.Text).ToArray();
         var expected = new[] { "Личное", "Прошивки и справочники", "Загрузка и печать", "Данные и доступ", "Сервис и обслуживание" };
-        Assert.Equal(expected.Where(group => role != "programmer" || group != "Загрузка и печать"), groups);
+        // Группа без единой доступной вкладки не рисуется вовсе — заголовок над пустотой хуже,
+        // чем его отсутствие. У программиста так уходит «Загрузка и печать», у наладчика с
+        // 21.12.2026 — «Прошивки и справочники»: модерация стала администраторской, а остальное в
+        // этой группе ему и раньше было не положено.
+        Assert.Equal(
+            expected.Where(group => (role != "programmer" || group != "Загрузка и печать")
+                                 && (role != "naladchik" || group != "Прошивки и справочники")),
+            groups);
         var section = "";
         var visibleInSection = 0;
         foreach (var child in view.TabBar.Children.Cast<UIElement>())

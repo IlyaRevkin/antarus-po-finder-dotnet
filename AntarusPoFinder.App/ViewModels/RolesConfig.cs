@@ -76,7 +76,12 @@ public static class RolesConfig
         // общей странице «Тикеты», отдельный пункт ему не нужен; правит их программист.
         // «mobile» в списках у наладчика и администратора, но пунктом меню существует только в
         // бета-раскладке выше — в рабочей программе эта строка ни на что не влияет.
-        ["naladchik"] = ["search", "inspection", "newversions", "params", "settings", "network", "tickets", "mobile"],
+        // МОДЕРАЦИИ У НАЛАДЧИКА НЕТ. Решение Ильи от 21.12.2026: «у наладчика не должно быть
+        // доступа к модерации прошивок, только у админов». Там решается, какая версия пойдёт
+        // людям, и решают это не те, кто её заливает и ставит, — а заодно оттуда теперь можно
+        // выключить, откатить и удалить прошивку (см. FirmwareLifecycleActions), то есть цена
+        // ошибки выросла. Баги прошивок наладчик по-прежнему заводит жучком на карточке.
+        ["naladchik"] = ["search", "inspection", "params", "settings", "network", "tickets", "mobile"],
         ["programmer"] = ["search", "upload", "instructions", "params", "settings", "network", "hosting", "tickets", "fwbugs"],
         ["administrator"] = ["search", "inspection", "newversions", "upload", "instructions", "params", "settings", "network", "hosting", "tickets", "fwbugs", "mobile", "itServer"],
         ["superadmin"] = ["search", "inspection", "newversions", "upload", "instructions", "params", "settings", "network", "hosting", "tickets", "fwbugs", "mobile", "it", "itServer"],
