@@ -67,7 +67,9 @@ try
 {
     // Просмотр идёт по снимку в памяти: он учитывает записи из WAL, которых в самом файле
     // ещё нет, и при этом ничего не держит открытым.
-    using var db = apply ? Database.OpenExisting(path) : Database.OpenMemorySnapshot(path);
+    // readOnly по умолчанию true — при --apply базу надо открыть на запись явно, иначе SQLite
+    // отвечает «attempt to write a readonly database» уже на самой правке.
+    using var db = apply ? Database.OpenExisting(path, readOnly: false) : Database.OpenMemorySnapshot(path);
 
     var before = db.CountFwPathsUnder(from);
     Console.WriteLine($"База: {path}");
