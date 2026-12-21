@@ -140,7 +140,13 @@
                     <TextBlock Grid.Column="1" Text="Показывать" Style="{StaticResource MutedText}" FontSize="11" TextAlignment="Center"/>
                     <TextBlock Grid.Column="2" Text="Считать непрочитанным" Style="{StaticResource MutedText}" FontSize="11" TextAlignment="Center" TextWrapping="Wrap"/>
                 </Grid>
-                <StackPanel x:Name="NotificationCategoriesPanel"/>
+                <!-- Категорий полтора десятка, а окно фиксированной высоты: без своего скролла
+                     нижние строки просто срезались краем окна, и до «Сканы, фотографии и новые
+                     файлы» было не добраться вовсе. Прокручивается только список категорий —
+                     заголовок и пояснение остаются на месте. -->
+                <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="NotificationCategoriesPanel"/>
+                </ScrollViewer>
             </StackPanel>
         </Border>
 

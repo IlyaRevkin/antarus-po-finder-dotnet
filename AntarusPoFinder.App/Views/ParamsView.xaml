@@ -183,7 +183,10 @@
                               Style="{StaticResource RoomyDataGrid}" CanUserResizeColumns="True"
                               MouseDoubleClick="TablesGrid_MouseDoubleClick">
                         <DataGrid.Columns>
-                            <DataGridTextColumn Header="Название" Binding="{Binding Name}" Width="*" MinWidth="200"
+                            <!-- Названия таблиц длинные («Chint NVF5 ...», «Hertz Antarus ...»), а
+                                 остальные столбцы со своими MinWidth съедали ширину первыми: под
+                                 название оставалось ровно 200 и оно резалось у каждой строки. -->
+                            <DataGridTextColumn Header="Название" Binding="{Binding Name}" Width="2*" MinWidth="280"
                                                 ElementStyle="{StaticResource DataGridCellText}"/>
                             <DataGridTextColumn Header="Производитель" Binding="{Binding Manufacturer}" Width="Auto" MinWidth="110"
                                                 ElementStyle="{StaticResource DataGridCellText}"/>
@@ -191,13 +194,13 @@
                                  собственная привязка, у таблицы при файле — выведенная из записей
                                  файла (ParamTableBinding.Of). Колонка нужна затем же, зачем и само
                                  поле: таблицу ищут по шкафу, а не по названию документа. -->
-                            <DataGridTextColumn Header="Шкафы" Binding="{Binding SubtypesDisplay}" Width="Auto" MinWidth="140"
+                            <DataGridTextColumn Header="Шкафы" Binding="{Binding SubtypesDisplay}" Width="Auto" MinWidth="110"
                                                 ElementStyle="{StaticResource DataGridCellText}"/>
-                            <DataGridTextColumn Header="Теги" Binding="{Binding TagsDisplay}" Width="Auto" MinWidth="130"
+                            <DataGridTextColumn Header="Теги" Binding="{Binding TagsDisplay}" Width="Auto" MinWidth="100"
                                                 ElementStyle="{StaticResource DataGridCellText}"/>
                             <!-- Откуда документ: «свободная» или имя .par, при котором он ещё живёт.
                                  Колонка нужна ровно затем, чтобы было видно, что осталось перенести. -->
-                            <DataGridTextColumn Header="Источник" Binding="{Binding Origin}" Width="Auto" MinWidth="150"
+                            <DataGridTextColumn Header="Источник" Binding="{Binding Origin}" Width="Auto" MinWidth="120"
                                                 ElementStyle="{StaticResource DataGridCellText}"/>
                             <DataGridTextColumn Header="Изменена" Binding="{Binding DateOnly}" Width="Auto" MinWidth="90"
                                                 ElementStyle="{StaticResource DataGridCellTextCentered}"/>
