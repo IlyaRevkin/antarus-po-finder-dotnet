@@ -122,7 +122,7 @@ public partial class ViewsRenderTests
             using var db = new Database(file.Path);
             var cfg = new ConfigService(db);
             cfg.SetDesignExperimentEnabled(DesignExperiments.FirmwareCard.CompactLayout, enabled);
-            var compact = enabled && AppIdentity.IsBeta;
+            var compact = enabled;
             var flags = new FirmwareCardFlags
             {
                 SupportsLoader = scenario is not ("Pixel" or "Kinco"),
@@ -278,7 +278,7 @@ public partial class ViewsRenderTests
                 Assert.Equal(original, FirmwarePixels(RenderFirmwareCard(card, 520)));
                 cfg.SetDesignExperimentEnabled(DesignExperiments.FirmwareCard.CompactLayout, true);
                 var changed = FirmwarePixels(RenderFirmwareCard(card, 520));
-                Assert.Equal(AppIdentity.IsBeta, !original.SequenceEqual(changed));
+                Assert.False(original.SequenceEqual(changed));
                 // Каждая группа целиком помещается в строке, вторичные кнопки переходят ниже.
                 RenderFirmwareCard(card, 420);
                 Assert.Equal(Orientation.Horizontal, card.ActionsPanel.Orientation);
@@ -329,8 +329,8 @@ public partial class ViewsRenderTests
             });
             RenderFirmwareCard(card, 520);
             Assert.Equal(canEdit, FirmwareMenuButtons(card).Any(b => Equals(b.Content, "Модерация прошивки")));
-            Assert.Equal(canEdit && AppIdentity.IsBeta, FirmwareMenuButtons(card).Any(b => Equals(b.Content, "Изменить теги…")));
-            Assert.Equal(canEdit && !AppIdentity.IsBeta, FirmwareActionButtons(card).Any(b => Equals(b.Content, "Теги")));
+            Assert.Equal(canEdit, FirmwareMenuButtons(card).Any(b => Equals(b.Content, "Изменить теги…")));
+            Assert.DoesNotContain(FirmwareActionButtons(card), b => Equals(b.Content, "Теги"));
             Assert.Equal(FirmwareFileReplace.CanReplace(cfg.CurrentRole()), FirmwareMenuButtons(card).Any(b => b.Content is string s && s.StartsWith("Заменить файл")));
         });
     }
@@ -366,39 +366,37 @@ public partial class ViewsRenderTests
                 Assert.Equal("Синхронизация с диском…", card.SyncStatusLabel.Text);
                 Assert.Equal(isBeta ? "Два насоса" : "", card.SelectedExecution);
                 if (isBeta)
-                {
                     Assert.Equal(Visibility.Visible, card.ExecutionWarningLabel.Visibility);
-                    var executions = 0;
-                    card.ExecutionChanged += (_, _) => executions++;
-                    OpenFirmwareConnectionMenu(card);
-                    Assert.Contains(card.ConnectionPanel.Children.OfType<Button>(), b => Equals(b.Content, "✓  USB"));
-                    var checks = 0;
-                    card.PlcLinkCheckRequested += (_, _) => checks++;
-                    var check = card.ConnectionPanel.Children.OfType<Button>().Single(b => Equals(b.Content, "Проверить связь с ПЛК"));
-                    Assert.Equal(!running, check.IsEnabled);
-                    // Даже программный Click не может повторить уже выполняющуюся диагностику.
-                    ClickFirmwareButton(check);
-                    Assert.Equal(running ? 0 : 1, checks);
-                    string? mode = null;
-                    card.ConnectionModeChangeRequested += (_, value) => mode = value;
-                    ClickFirmwareButton(card.ConnectionPanel.Children.OfType<Button>().Single(b => b.Content is string s && s.EndsWith("Ethernet")));
-                    Assert.Equal("ethernet", mode);
-                    // Досмотр файлов перестраивает кнопки, но не теряет состояние операций.
-                    card.Configure(result, flags with { HasLfs = true });
-                    Assert.Equal(message, card.PlcLinkResultText.Text);
-                    Assert.Equal("Два насоса", card.SelectedExecution);
-                    Assert.Equal(0, executions);
-                    RenderFirmwareCard(card, 520);
-                    OpenFirmwareConnectionMenu(card);
-                    var rebuilt = card.ConnectionPanel.Children.OfType<Button>().ToArray();
-                    Assert.Contains(rebuilt, b => Equals(b.Content, "✓  Ethernet"));
-                    Assert.Equal(!running, rebuilt.Single(b => Equals(b.Content, "Проверить связь с ПЛК")).IsEnabled);
-                    Assert.All(rebuilt.Where(b => !Equals(b.Content, "Проверить связь с ПЛК")), b => Assert.True(b.IsEnabled));
-                    var loads = 0;
-                    card.LoaderRequested += (_, _) => loads++;
-                    ClickFirmwareButton(FirmwareActionButtons(card).Single(b => Equals(b.Content, "Загрузить в ПЛК")));
-                    Assert.Equal(1, loads);
-                }
+                var executions = 0;
+                card.ExecutionChanged += (_, _) => executions++;
+                OpenFirmwareConnectionMenu(card);
+                Assert.Contains(card.ConnectionPanel.Children.OfType<Button>(), b => Equals(b.Content, "✓  USB"));
+                var checks = 0;
+                card.PlcLinkCheckRequested += (_, _) => checks++;
+                var check = card.ConnectionPanel.Children.OfType<Button>().Single(b => Equals(b.Content, "Проверить связь с ПЛК"));
+                Assert.Equal(!running, check.IsEnabled);
+                // Даже программный Click не может повторить уже выполняющуюся диагностику.
+                ClickFirmwareButton(check);
+                Assert.Equal(running ? 0 : 1, checks);
+                string? mode = null;
+                card.ConnectionModeChangeRequested += (_, value) => mode = value;
+                ClickFirmwareButton(card.ConnectionPanel.Children.OfType<Button>().Single(b => b.Content is string s && s.EndsWith("Ethernet")));
+                Assert.Equal("ethernet", mode);
+                // Досмотр файлов перестраивает кнопки, но не теряет состояние операций.
+                card.Configure(result, flags with { HasLfs = true });
+                Assert.Equal(message, card.PlcLinkResultText.Text);
+                Assert.Equal(isBeta ? "Два насоса" : "", card.SelectedExecution);
+                Assert.Equal(0, executions);
+                RenderFirmwareCard(card, 520);
+                OpenFirmwareConnectionMenu(card);
+                var rebuilt = card.ConnectionPanel.Children.OfType<Button>().ToArray();
+                Assert.Contains(rebuilt, b => Equals(b.Content, "✓  Ethernet"));
+                Assert.Equal(!running, rebuilt.Single(b => Equals(b.Content, "Проверить связь с ПЛК")).IsEnabled);
+                Assert.All(rebuilt.Where(b => !Equals(b.Content, "Проверить связь с ПЛК")), b => Assert.True(b.IsEnabled));
+                var loads = 0;
+                card.LoaderRequested += (_, _) => loads++;
+                ClickFirmwareButton(FirmwareActionButtons(card).Single(b => Equals(b.Content, "Загрузить в ПЛК")));
+                Assert.Equal(1, loads);
                 cfg.SetDesignExperimentEnabled(DesignExperiments.FirmwareCard.CompactLayout, false);
                 var legacyCheck = FirmwareActionButtons(card).Single(b => Equals(b.Content, "Проверить связь с ПЛК"));
                 Assert.Equal(!running, legacyCheck.IsEnabled);
@@ -409,7 +407,7 @@ public partial class ViewsRenderTests
                 cfg.SetDesignExperimentEnabled(DesignExperiments.FirmwareCard.CompactLayout, true);
                 Assert.Contains(FirmwareActionButtons(card), b => Equals(b.Content, "Проверить связь с ПЛК"));
                 card.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
-                Assert.Equal(!AppIdentity.IsBeta, FirmwareActionButtons(card).Any(b => Equals(b.Content, "Проверить связь с ПЛК")));
+                Assert.DoesNotContain(FirmwareActionButtons(card), b => Equals(b.Content, "Проверить связь с ПЛК"));
             }
             finally
             {

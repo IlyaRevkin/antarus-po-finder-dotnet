@@ -54,7 +54,6 @@ public partial class ViewsRenderTests
                 Source = new Uri($"pack://application:,,,/AntarusPoFinder.App;component/Themes/{theme}.xaml"),
             });
             view.FontSize = small ? 17 : 13;
-            var isBeta = AppIdentity.IsBeta;
             Assert.False(cfg.DesignExperimentEnabled(DesignExperiments.SettingsMenu.GroupedNavigation));
             // Сохраняем реальные кнопки XAML до их переподчинения боковому списку.
             var xamlButtons = view.TabBar.Children.OfType<Button>().Where(b => b != view.TabBtnMore).ToArray();
@@ -78,51 +77,44 @@ public partial class ViewsRenderTests
                 for (var cycle = 0; cycle < 2; cycle++)
                 {
                     cfg.SetDesignExperimentEnabled(DesignExperiments.SettingsMenu.GroupedNavigation, true);
-                    if (isBeta)
+                    Assert.Equal(256, view.TabBarScroll.Width);
+                    Assert.Equal(Visibility.Visible, view.TabBtnNetwork.Visibility);
+                    Assert.Equal(role == "programmer" ? Visibility.Collapsed : Visibility.Visible, view.TabBtnLoader.Visibility);
+                    Assert.Equal(view.TabBtnLoader.Visibility, view.TabBtnPrinting.Visibility);
+                    Assert.Equal(Visibility.Collapsed, view.TabBtnTags.Visibility);
+                    Assert.Equal(Visibility.Visible, view.QuickAppsTab.Visibility);
+                    Assert.Equal(Visibility.Collapsed, view.TabBtnMore.Visibility);
+                    Assert.Empty(view.TabsMissingFromSidebar());
+                    // Полнота именно по XAML, в том числе Connections, а не по AllTabButtons.
+                    foreach (var button in xamlButtons.Where(b => b.Visibility == Visibility.Visible))
                     {
-                        Assert.Equal(256, view.TabBarScroll.Width);
-                        Assert.Equal(Visibility.Visible, view.TabBtnNetwork.Visibility);
-                        Assert.Equal(role == "programmer" ? Visibility.Collapsed : Visibility.Visible, view.TabBtnLoader.Visibility);
-                        Assert.Equal(view.TabBtnLoader.Visibility, view.TabBtnPrinting.Visibility);
-                        Assert.Equal(Visibility.Collapsed, view.TabBtnTags.Visibility);
-                        Assert.Equal(Visibility.Visible, view.QuickAppsTab.Visibility);
-                        Assert.Equal(Visibility.Collapsed, view.TabBtnMore.Visibility);
-                        Assert.Empty(view.TabsMissingFromSidebar());
-                        // Полнота именно по XAML, в том числе Connections, а не по AllTabButtons.
-                        foreach (var button in xamlButtons.Where(b => b.Visibility == Visibility.Visible))
-                        {
-                            Assert.Contains(button, view.TabBar.Children.Cast<UIElement>());
-                            var content = Assert.IsType<Grid>(button.Content);
-                            var path = Assert.Single(content.Children.OfType<System.Windows.Shapes.Path>());
-                            Assert.NotNull(path.Data);
-                            Assert.False(path.Data.IsEmpty());
-                            Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(button)));
-                        }
-                        AssertSettingsMenuGroups(view, role);
-                        // У вертикального списка больше нет перехвата под горизонтальную ленту.
-                        var wheel = new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, -120)
-                            { RoutedEvent = Mouse.PreviewMouseWheelEvent };
-                        view.TabBarScroll.RaiseEvent(wheel);
-                        Assert.False(wheel.Handled);
+                        Assert.Contains(button, view.TabBar.Children.Cast<UIElement>());
+                        var content = Assert.IsType<Grid>(button.Content);
+                        var path = Assert.Single(content.Children.OfType<System.Windows.Shapes.Path>());
+                        Assert.NotNull(path.Data);
+                        Assert.False(path.Data.IsEmpty());
+                        Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(button)));
                     }
-                    else Assert.Equal(legacy, SettingsMenuAppearance(view));
+                    AssertSettingsMenuGroups(view, role);
+                    // У вертикального списка больше нет перехвата под горизонтальную ленту.
+                    var previewWheel = new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, -120)
+                        { RoutedEvent = Mouse.PreviewMouseWheelEvent };
+                    view.TabBarScroll.RaiseEvent(previewWheel);
+                    Assert.False(previewWheel.Handled);
 
                     if (cycle == 0)
                     {
                         RenderSettingsMenu(view, theme, role, small, "on");
-                        if (isBeta)
-                        {
-                            var content = Assert.IsType<Grid>(view.TabBtnQuickApps.Content);
-                            Assert.Same(view.TabBtnQuickApps.Foreground, Assert.Single(content.Children.OfType<TextBlock>()).Foreground);
-                            Assert.Same(view.TabBtnQuickApps.Foreground, Assert.Single(content.Children.OfType<System.Windows.Shapes.Path>()).Stroke);
-                            Assert.Equal(Visibility.Visible, Assert.IsType<Border>(view.TabBtnQuickApps.Template
-                                .FindName("ActiveMarker", view.TabBtnQuickApps)).Visibility);
-                        }
+                        var content = Assert.IsType<Grid>(view.TabBtnQuickApps.Content);
+                        Assert.Same(view.TabBtnQuickApps.Foreground, Assert.Single(content.Children.OfType<TextBlock>()).Foreground);
+                        Assert.Same(view.TabBtnQuickApps.Foreground, Assert.Single(content.Children.OfType<System.Windows.Shapes.Path>()).Stroke);
+                        Assert.Equal(Visibility.Visible, Assert.IsType<Border>(view.TabBtnQuickApps.Template
+                            .FindName("ActiveMarker", view.TabBtnQuickApps)).Visibility);
                         var pinned = view.MoveAppDownButton.TransformToAncestor(view)
                             .TransformBounds(new Rect(view.MoveAppDownButton.RenderSize));
                         Assert.True(pinned.Bottom <= view.ActualHeight && pinned.Right <= view.ActualWidth);
                         Assert.Same(view.SettingsBody, view.QuickAppsTab.Parent);
-                        if (isBeta && (role is "administrator" or "superadmin"))
+                        if (role is "administrator" or "superadmin")
                         {
                             Assert.True(view.TabBarScroll.ScrollableHeight > 0);
                             var wheel = new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, -120)
@@ -260,39 +252,34 @@ public partial class ViewsRenderTests
             Assert.Equal(Visibility.Visible, view.PrintingTab.Visibility);
             cfg.SetRole("programmer");
             view.ApplyRoleVisibility();
-            var isBeta = AppIdentity.IsBeta;
-            if (isBeta)
+            Assert.Equal(Visibility.Collapsed, view.PrintingTab.Visibility);
+            Assert.Equal(Visibility.Visible, view.GeneralTab.Visibility);
+            foreach (var forbidden in new[] { view.TabBtnLoader, view.TabBtnPrinting, view.TabBtnModeration })
             {
-                Assert.Equal(Visibility.Collapsed, view.PrintingTab.Visibility);
+                Assert.Equal(Visibility.Collapsed, forbidden.Visibility);
+                forbidden.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.Equal(Visibility.Visible, view.GeneralTab.Visibility);
-                foreach (var forbidden in new[] { view.TabBtnLoader, view.TabBtnPrinting, view.TabBtnModeration })
-                {
-                    Assert.Equal(Visibility.Collapsed, forbidden.Visibility);
-                    forbidden.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    Assert.Equal(Visibility.Visible, view.GeneralTab.Visibility);
-                }
-                // Внешний вход для самоснимков тоже не открывает скрытый Лоадер.
-                view.ShowTabForSnapshot("loader");
-                Assert.Equal(Visibility.Collapsed, view.LoaderTab.Visibility);
-                view.ShowTabForSnapshot("design");
-                foreach (var role in new[] { "administrator", "superadmin", "naladchik", "programmer" })
-                {
-                    cfg.SetRole(role);
-                    view.ApplyRoleVisibility();
-                    Assert.Equal(Visibility.Visible, view.DesignTab.Visibility);
-                    Assert.Equal("Active", view.TabBtnDesign.Tag);
-                    AssertSettingsMenuGroups(view, role);
-                }
-                cfg.SetRole("administrator");
-                view.ApplyRoleVisibility();
-                view.TabBtnConnections.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Assert.Equal(Visibility.Visible, view.ConnectionsTab.Visibility);
-                Assert.Equal(Visibility.Collapsed, view.DesignTab.Visibility);
-                view.TabBtnGeneral.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Assert.Null(view.TabBtnConnections.Tag);
-                Assert.Equal(Visibility.Collapsed, view.ConnectionsTab.Visibility);
             }
-            else Assert.Equal(Visibility.Visible, view.PrintingTab.Visibility);
+            // Внешний вход для самоснимков тоже не открывает скрытый Лоадер.
+            view.ShowTabForSnapshot("loader");
+            Assert.Equal(Visibility.Collapsed, view.LoaderTab.Visibility);
+            view.ShowTabForSnapshot("design");
+            foreach (var role in new[] { "administrator", "superadmin", "naladchik", "programmer" })
+            {
+                cfg.SetRole(role);
+                view.ApplyRoleVisibility();
+                Assert.Equal(Visibility.Visible, view.DesignTab.Visibility);
+                Assert.Equal("Active", view.TabBtnDesign.Tag);
+                AssertSettingsMenuGroups(view, role);
+            }
+            cfg.SetRole("administrator");
+            view.ApplyRoleVisibility();
+            view.TabBtnConnections.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(Visibility.Visible, view.ConnectionsTab.Visibility);
+            Assert.Equal(Visibility.Collapsed, view.DesignTab.Visibility);
+            view.TabBtnGeneral.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Null(view.TabBtnConnections.Tag);
+            Assert.Equal(Visibility.Collapsed, view.ConnectionsTab.Visibility);
             Render(view);
         });
     }
@@ -328,14 +315,10 @@ public partial class ViewsRenderTests
                 });
                 // Тот же обновляющийся счётчик, что при обновлении списка прошивок.
                 typeof(SettingsView).GetMethod("UpdateModerationCount", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(view, null);
-                var isBeta = AppIdentity.IsBeta;
-                if (isBeta)
-                {
-                    var content = Assert.IsType<Grid>(view.TabBtnModeration.Content);
-                    Assert.Single(content.Children.OfType<System.Windows.Shapes.Path>());
-                    Assert.Equal("Модерация (1)", Assert.Single(content.Children.OfType<TextBlock>()).Text);
-                    Assert.Equal(Visibility.Collapsed, view.GeneralTab.Visibility);
-                }
+                var content = Assert.IsType<Grid>(view.TabBtnModeration.Content);
+                Assert.Single(content.Children.OfType<System.Windows.Shapes.Path>());
+                Assert.Equal("Модерация (1)", Assert.Single(content.Children.OfType<TextBlock>()).Text);
+                Assert.Equal(Visibility.Collapsed, view.GeneralTab.Visibility);
                 cfg.SetDesignExperimentEnabled(DesignExperiments.SettingsMenu.GroupedNavigation, false);
                 Assert.Equal("Модерация (1)", view.TabBtnModeration.Content);
                 host.Navigate("sentinel");
@@ -350,8 +333,7 @@ public partial class ViewsRenderTests
                 view.TabBtnNetwork.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.Equal(changedRoot, Assert.IsType<NetworkSyncView>(view.NetworkTab.Content).RootPathInput.Text);
                 cfg.SetDesignExperimentEnabled(DesignExperiments.SettingsMenu.GroupedNavigation, true);
-                if (isBeta)
-                    Assert.Equal("Модерация (1)", Assert.Single(Assert.IsType<Grid>(view.TabBtnModeration.Content).Children.OfType<TextBlock>()).Text);
+                Assert.Equal("Модерация (1)", Assert.Single(Assert.IsType<Grid>(view.TabBtnModeration.Content).Children.OfType<TextBlock>()).Text);
                 Render(view);
             }
             finally { view.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent)); }
@@ -377,7 +359,7 @@ public partial class ViewsRenderTests
             view.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
             try
             {
-                Assert.Equal(AppIdentity.IsBeta ? Visibility.Collapsed : Visibility.Visible, view.TabBtnPrinting.Visibility);
+                Assert.Equal(Visibility.Collapsed, view.TabBtnPrinting.Visibility);
                 cfg.SetDesignExperimentEnabled(DesignExperiments.SettingsMenu.GroupedNavigation, false);
                 Assert.Equal(Visibility.Visible, view.TabBtnPrinting.Visibility);
                 Assert.Equal(224, view.TabBarScroll.Width);

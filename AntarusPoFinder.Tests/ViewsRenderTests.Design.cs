@@ -5,7 +5,6 @@ using AntarusPoFinder.App;
 using AntarusPoFinder.App.ViewModels;
 using AntarusPoFinder.App.Views;
 using AntarusPoFinder.Core.Data;
-using AntarusPoFinder.Core.Domain;
 using AntarusPoFinder.Core.Services;
 using AntarusPoFinder.Tests.TestHelpers;
 
@@ -13,12 +12,42 @@ namespace AntarusPoFinder.Tests;
 
 public partial class ViewsRenderTests
 {
+    [Fact]
+    public void DesignTab_ВключениеГруппировкиСразуМеняетМенюВОбеихСборках()
+    {
+        Ui.Run(() =>
+        {
+            using var file = new TempDb();
+            using var db = new Database(file.Path);
+            var config = new ConfigService(db);
+            var view = SettingsMenuTestView(db, config);
+            view.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+            try
+            {
+                view.TabBtnDesign.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Render(view);
+                var content = Assert.IsType<DesignExperimentsView>(view.DesignExperimentsContent.Content);
+                var option = DesignExperiments.SettingsMenu.GroupedNavigation;
+                var toggle = DesignDescendants(content).OfType<CheckBox>().Single(c => Equals(c.Tag, option.Key));
+                Assert.False(toggle.IsChecked);
+                var original = SettingsMenuAppearance(view);
+                toggle.SetCurrentValue(CheckBox.IsCheckedProperty, true);
+                Assert.True(config.UseDesignExperiment(option));
+                Assert.Equal(256, view.TabBarScroll.Width);
+                Assert.IsType<Grid>(view.TabBtnDesign.Content);
+                toggle.SetCurrentValue(CheckBox.IsCheckedProperty, false);
+                Assert.Equal(original, SettingsMenuAppearance(view));
+            }
+            finally { view.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent)); }
+        });
+    }
+
     [Theory]
     [InlineData("superadmin")]
     [InlineData("administrator")]
     [InlineData("programmer")]
     [InlineData("naladchik")]
-    public void DesignTab_ShowsAppearanceForEveryRole_ExperimentsOnlyInBeta(string role)
+    public void DesignTab_ПоказываетПереключателиДляВсехРолей(string role)
     {
         Ui.Run(() =>
         {
@@ -29,7 +58,6 @@ public partial class ViewsRenderTests
             var services = new AppServices(db, config, new HierarchyService(db));
             var view = new SettingsView(services, new SilentHost());
             view.ApplyRoleVisibility();
-            var isBeta = AppIdentity.IsBeta;
             Assert.Equal(Visibility.Visible, view.TabBtnDesign.Visibility);
             Assert.Empty(view.TabsMissingFromSidebar());
             Assert.Equal(Visibility.Collapsed, view.GeneralCacheButton.Visibility);
@@ -42,23 +70,13 @@ public partial class ViewsRenderTests
                 RenderSettingsMenu(view, "current", role, false, "design");
             Assert.Contains(view.DarkThemeCheck, DesignDescendants(view.DesignTab));
             Assert.DoesNotContain(view.DarkThemeCheck, DesignDescendants(view.GeneralTab));
-            if (isBeta)
-            {
-                var content = Assert.IsType<DesignExperimentsView>(view.DesignExperimentsContent.Content);
-                Assert.Equal(DesignExperiments.Groups.Count, content.ExperimentGroups.Items.Count);
-                view.ApplyRoleVisibility();
-                Assert.Equal(Visibility.Visible, view.DesignTab.Visibility);
-                view.TabBtnGeneral.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Assert.Equal(Visibility.Collapsed, view.DesignTab.Visibility);
-                Assert.Equal(Visibility.Visible, view.GeneralTab.Visibility);
-            }
-            else
-            {
-                Assert.Null(view.DesignExperimentsContent.Content);
-                view.TabBtnGeneral.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Assert.Equal(Visibility.Collapsed, view.DesignTab.Visibility);
-                Assert.Equal(Visibility.Visible, view.GeneralTab.Visibility);
-            }
+            var content = Assert.IsType<DesignExperimentsView>(view.DesignExperimentsContent.Content);
+            Assert.Equal(DesignExperiments.Groups.Count, content.ExperimentGroups.Items.Count);
+            view.ApplyRoleVisibility();
+            Assert.Equal(Visibility.Visible, view.DesignTab.Visibility);
+            view.TabBtnGeneral.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(Visibility.Collapsed, view.DesignTab.Visibility);
+            Assert.Equal(Visibility.Visible, view.GeneralTab.Visibility);
             if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SETTINGS_MENU_RENDER_DIR")))
                 RenderSettingsMenu(view, "current", role, false, "general");
             view.GeneralDesignButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

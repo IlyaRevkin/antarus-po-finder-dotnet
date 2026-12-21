@@ -2,7 +2,6 @@ using System.Text.Json.Nodes;
 using AntarusPoFinder.App;
 using AntarusPoFinder.App.Services;
 using AntarusPoFinder.Core.Data;
-using AntarusPoFinder.Core.Domain;
 using AntarusPoFinder.Core.Infrastructure;
 using AntarusPoFinder.Core.Services;
 using AntarusPoFinder.Tests.TestHelpers;
@@ -30,7 +29,7 @@ public class DesignExperimentsTests
     }
 
     [Fact]
-    public void Preferences_DefaultOff_PersistLocally_AndAreGatedByBuild()
+    public void Оформление_ПоУмолчаниюВыключено_ИВыборСохраняетсяЛокально()
     {
         using var firstFile = new TempDb();
         using var secondFile = new TempDb();
@@ -41,11 +40,12 @@ public class DesignExperimentsTests
         {
             Assert.Equal("false", config.Get(experiment.Key));
             Assert.False(config.DesignExperimentEnabled(experiment));
+            Assert.False(config.UseDesignExperiment(experiment));
             config.SetDesignExperimentEnabled(experiment, true);
             Assert.Equal("true", first.GetSetting(experiment.Key));
             Assert.True(new ConfigService(first).DesignExperimentEnabled(experiment));
             Assert.False(new ConfigService(second).DesignExperimentEnabled(experiment));
-            Assert.Equal(AppIdentity.IsBeta, config.UseDesignExperiment(experiment));
+            Assert.True(config.UseDesignExperiment(experiment));
             config.SetDesignExperimentEnabled(experiment, false);
             Assert.False(config.UseDesignExperiment(experiment));
         }

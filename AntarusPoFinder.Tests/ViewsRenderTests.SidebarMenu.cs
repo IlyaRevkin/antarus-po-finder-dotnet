@@ -74,7 +74,6 @@ public partial class ViewsRenderTests
         });
     }
 
-    private static bool SidebarBuildIsBeta => AppIdentity.IsBeta;
     public static IEnumerable<object[]> SidebarCases()
     {
         foreach (var role in RolesConfig.Roles.Select(role => role.RoleId))
@@ -150,73 +149,70 @@ public partial class ViewsRenderTests
                 var moderation = vm.NavItems.First(item => item.PageId == "newversions");
                 moderation.BadgeCount = 123;
                 var bitmap = RenderSidebarWindow(window);
-                Assert.Equal(AppIdentity.IsBeta, vm.SidebarExperimentEnabled);
-                Assert.Equal(AppIdentity.IsBeta && compact, vm.IsSidebarCompact);
-                Assert.Equal(AppIdentity.IsBeta ? compact ? 64 : 240 : 215, window.SidebarColumn.Width.Value);
-                Assert.Equal(AppIdentity.IsBeta ? Visibility.Collapsed : Visibility.Visible, window.SidebarBorder.Visibility);
-                Assert.Equal(AppIdentity.IsBeta ? Visibility.Visible : Visibility.Collapsed, window.ExperimentSidebar.Visibility);
+                Assert.True(vm.SidebarExperimentEnabled);
+                Assert.Equal(compact, vm.IsSidebarCompact);
+                Assert.Equal(compact ? 64 : 240, window.SidebarColumn.Width.Value);
+                Assert.Equal(Visibility.Collapsed, window.SidebarBorder.Visibility);
+                Assert.Equal(Visibility.Visible, window.ExperimentSidebar.Visibility);
 
                 foreach (var item in vm.NavItems)
                 {
                     Assert.IsAssignableFrom<Geometry>(Application.Current.FindResource(item.IconKey));
-                    Assert.Equal(RolesConfig.ShowSidebarPage(role, item.PageId, AppIdentity.IsBeta), item.IsVisible);
+                    Assert.Equal(RolesConfig.ShowSidebarPage(role, item.PageId, true), item.IsVisible);
                 }
 
-                if (SidebarBuildIsBeta)
+                var buttons = VisibleSidebarButtons(window.ExperimentSidebar).ToArray();
+                var routes = buttons.Where(button => button.CommandParameter is string).ToArray();
+                Assert.Equal(vm.NavItems.Where(item => item.IsVisible).Select(item => item.PageId).Order(),
+                    routes.Select(button => (string)button.CommandParameter).Order());
+                if (role == "programmer")
                 {
-                    var buttons = VisibleSidebarButtons(window.ExperimentSidebar).ToArray();
-                    var routes = buttons.Where(button => button.CommandParameter is string).ToArray();
-                    Assert.Equal(vm.NavItems.Where(item => item.IsVisible).Select(item => item.PageId).Order(),
-                        routes.Select(button => (string)button.CommandParameter).Order());
-                    if (role == "programmer")
-                    {
-                        Assert.False(vm.SetupSectionVisible);
-                        Assert.False(vm.SetupToolsVisible);
-                        Assert.DoesNotContain(routes, button => new[] { "inspection", "params", "newversions", "mobile" }.Contains(button.CommandParameter));
-                        Assert.DoesNotContain(buttons, button => button.Content == vm.StickersMenuItem || button.Content == vm.PassportMenuItem);
-                    }
-                    else
-                    {
-                        Assert.Contains(buttons, button => button.Content == vm.StickersMenuItem);
-                        Assert.Contains(buttons, button => button.Content == vm.PassportMenuItem);
-                    }
-                    foreach (var button in buttons)
-                    {
-                        Assert.True(button.ActualHeight >= 36);
-                        Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(button)));
-                        Assert.Equal(AutomationProperties.GetName(button), button.ToolTip);
-                        Assert.True(button.Focusable);
-                        var captions = DesignDescendants(button).OfType<TextBlock>()
-                            .Where(text => text.Style == Application.Current.FindResource("SidebarMenuLabel"));
-                        Assert.All(captions, text => Assert.Equal(compact ? Visibility.Collapsed : Visibility.Visible, text.Visibility));
-                    }
-                    var quickApp = buttons.Single(button => button.Content is QuickAppItem);
-                    Assert.Contains(DesignDescendants(quickApp).OfType<System.Windows.Shapes.Path>(), path => path.Visibility == Visibility.Visible);
-                    var active = routes.Single(button => Equals(button.CommandParameter, "search"));
-                    Assert.Equal(((SolidColorBrush)Application.Current.FindResource("TextOnAccentBrush")).Color, ((SolidColorBrush)active.Foreground).Color);
-                    Assert.Equal(Visibility.Visible, ((UIElement)active.Template.FindName("ActiveMarker", active)).Visibility);
-
-                    var page = vm.CurrentPageContent;
-                    vm.ToggleSidebarCommand.Execute(null);
-                    RenderSidebarWindow(window);
-                    Assert.Equal(!compact, vm.IsSidebarCompact);
-                    Assert.Same(page, vm.CurrentPageContent);
-                    Assert.Equal(123, moderation.BadgeCount);
-                    Assert.Equal(!compact, cfg.SidebarMenuCollapsed());
-                    vm.ToggleSidebarCommand.Execute(null);
-                    bitmap = RenderSidebarWindow(window);
-                    Assert.Equal(compact, vm.IsSidebarCompact);
-                    Assert.Equal(compact ? "Развернуть меню" : "Свернуть меню", AutomationProperties.GetName(window.SidebarWidthToggle));
-
-                    // При смене роли ширина и выбранная страница не сбрасываются.
-                    vm.ApplyRole("programmer");
-                    RenderSidebarWindow(window);
                     Assert.False(vm.SetupSectionVisible);
-                    Assert.Equal(compact, vm.IsSidebarCompact);
-                    Assert.Same(page, vm.CurrentPageContent);
-                    vm.ApplyRole(role);
-                    RenderSidebarWindow(window);
+                    Assert.False(vm.SetupToolsVisible);
+                    Assert.DoesNotContain(routes, button => new[] { "inspection", "params", "newversions", "mobile" }.Contains(button.CommandParameter));
+                    Assert.DoesNotContain(buttons, button => button.Content == vm.StickersMenuItem || button.Content == vm.PassportMenuItem);
                 }
+                else
+                {
+                    Assert.Contains(buttons, button => button.Content == vm.StickersMenuItem);
+                    Assert.Contains(buttons, button => button.Content == vm.PassportMenuItem);
+                }
+                foreach (var button in buttons)
+                {
+                    Assert.True(button.ActualHeight >= 36);
+                    Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(button)));
+                    Assert.Equal(AutomationProperties.GetName(button), button.ToolTip);
+                    Assert.True(button.Focusable);
+                    var captions = DesignDescendants(button).OfType<TextBlock>()
+                        .Where(text => text.Style == Application.Current.FindResource("SidebarMenuLabel"));
+                    Assert.All(captions, text => Assert.Equal(compact ? Visibility.Collapsed : Visibility.Visible, text.Visibility));
+                }
+                var quickApp = buttons.Single(button => button.Content is QuickAppItem);
+                Assert.Contains(DesignDescendants(quickApp).OfType<System.Windows.Shapes.Path>(), path => path.Visibility == Visibility.Visible);
+                var active = routes.Single(button => Equals(button.CommandParameter, "search"));
+                Assert.Equal(((SolidColorBrush)Application.Current.FindResource("TextOnAccentBrush")).Color, ((SolidColorBrush)active.Foreground).Color);
+                Assert.Equal(Visibility.Visible, ((UIElement)active.Template.FindName("ActiveMarker", active)).Visibility);
+
+                var page = vm.CurrentPageContent;
+                vm.ToggleSidebarCommand.Execute(null);
+                RenderSidebarWindow(window);
+                Assert.Equal(!compact, vm.IsSidebarCompact);
+                Assert.Same(page, vm.CurrentPageContent);
+                Assert.Equal(123, moderation.BadgeCount);
+                Assert.Equal(!compact, cfg.SidebarMenuCollapsed());
+                vm.ToggleSidebarCommand.Execute(null);
+                bitmap = RenderSidebarWindow(window);
+                Assert.Equal(compact, vm.IsSidebarCompact);
+                Assert.Equal(compact ? "Развернуть меню" : "Свернуть меню", AutomationProperties.GetName(window.SidebarWidthToggle));
+
+                // При смене роли ширина и выбранная страница не сбрасываются.
+                vm.ApplyRole("programmer");
+                RenderSidebarWindow(window);
+                Assert.False(vm.SetupSectionVisible);
+                Assert.Equal(compact, vm.IsSidebarCompact);
+                Assert.Same(page, vm.CurrentPageContent);
+                vm.ApplyRole(role);
+                RenderSidebarWindow(window);
 
                 var output = Environment.GetEnvironmentVariable("ANTARUS_SIDEBAR_RENDER_DIR");
                 if (!string.IsNullOrEmpty(output))
@@ -253,7 +249,7 @@ public partial class ViewsRenderTests
                 var page = vm.CurrentPageContent;
                 var originalVisibility = vm.NavItems.Select(item => item.IsVisible).ToArray();
                 cfg.SetDesignExperimentEnabled(DesignExperiments.SidebarMenu.Collapsible, true);
-                Assert.Equal(AppIdentity.IsBeta, vm.SidebarExperimentEnabled);
+                Assert.True(vm.SidebarExperimentEnabled);
                 vm.ToggleSidebarCommand.Execute(null);
                 RenderSidebarWindow(window);
                 cfg.SetDesignExperimentEnabled(DesignExperiments.SidebarMenu.Collapsible, false);
@@ -272,9 +268,9 @@ public partial class ViewsRenderTests
                 Assert.False(vm.SidebarExperimentEnabled);
                 window.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
                 window.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
-                Assert.Equal(AppIdentity.IsBeta, vm.SidebarExperimentEnabled);
-                Assert.Equal(AppIdentity.IsBeta, vm.IsSidebarCompact);
-                Assert.Equal(AppIdentity.IsBeta, new ConfigService(db).SidebarMenuCollapsed());
+                Assert.True(vm.SidebarExperimentEnabled);
+                Assert.True(vm.IsSidebarCompact);
+                Assert.True(new ConfigService(db).SidebarMenuCollapsed());
             }
             finally { window.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent)); }
         });
@@ -330,27 +326,24 @@ public partial class ViewsRenderTests
                         item.Style == Application.Current.FindResource("QuickAppBubbleButton"));
                 Assert.Equal("Программа без значка", button.ToolTip);
                 var fallback = DesignDescendants(button).OfType<System.Windows.Shapes.Path>().Single();
-                Assert.Equal(SidebarBuildIsBeta ? Visibility.Visible : Visibility.Collapsed, fallback.Visibility);
-                if (SidebarBuildIsBeta)
-                {
-                    var toggle = window.SidebarWidthToggle;
-                    Assert.True(toggle.Focusable);
-                    Assert.True(toggle.IsTabStop);
-                    toggle.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, 0, null, toggle)
-                    { RoutedEvent = Keyboard.GotKeyboardFocusEvent });
-                    var tooltip = Assert.IsType<ToolTip>(window.SidebarFocusToolTip);
-                    Assert.True(tooltip.IsOpen);
-                    Assert.Equal("Развернуть меню", tooltip.Content);
-                    vm.ToggleSidebarCommand.Execute(null);
-                    RenderSidebarWindow(window);
-                    Assert.Equal("Свернуть меню", tooltip.Content);
-                    toggle.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, 0, toggle, null)
-                    { RoutedEvent = Keyboard.LostKeyboardFocusEvent });
-                    Assert.False(tooltip.IsOpen);
-                    Assert.Equal(Visibility.Visible, window.SettingsIconButton.Visibility);
-                    Assert.Equal(Visibility.Visible, window.NotificationsNavButton.Visibility);
-                    Assert.Equal(Visibility.Visible, window.ExperimentOnboardingButton.Visibility);
-                }
+                Assert.Equal(Visibility.Visible, fallback.Visibility);
+                var toggle = window.SidebarWidthToggle;
+                Assert.True(toggle.Focusable);
+                Assert.True(toggle.IsTabStop);
+                toggle.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, 0, null, toggle)
+                { RoutedEvent = Keyboard.GotKeyboardFocusEvent });
+                var tooltip = Assert.IsType<ToolTip>(window.SidebarFocusToolTip);
+                Assert.True(tooltip.IsOpen);
+                Assert.Equal("Развернуть меню", tooltip.Content);
+                vm.ToggleSidebarCommand.Execute(null);
+                RenderSidebarWindow(window);
+                Assert.Equal("Свернуть меню", tooltip.Content);
+                toggle.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, 0, toggle, null)
+                { RoutedEvent = Keyboard.LostKeyboardFocusEvent });
+                Assert.False(tooltip.IsOpen);
+                Assert.Equal(Visibility.Visible, window.SettingsIconButton.Visibility);
+                Assert.Equal(Visibility.Visible, window.NotificationsNavButton.Visibility);
+                Assert.Equal(Visibility.Visible, window.ExperimentOnboardingButton.Visibility);
                 Assert.True(vm.QuickAppsTopVisible);
                 Assert.False(vm.QuickAppsSidebarVisible);
             }

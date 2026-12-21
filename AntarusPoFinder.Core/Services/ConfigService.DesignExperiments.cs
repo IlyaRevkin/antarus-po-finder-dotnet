@@ -1,5 +1,3 @@
-using AntarusPoFinder.Core.Domain;
-
 namespace AntarusPoFinder.Core.Services;
 
 public sealed class DesignExperimentChangedEventArgs(DesignExperiment experiment, bool enabled) : EventArgs
@@ -14,13 +12,13 @@ public partial class ConfigService
     /// Подписки снимаются при Unloaded/Dispose, чтобы кэш страниц не удерживал закрытые карточки.</summary>
     public event EventHandler<DesignExperimentChangedEventArgs>? DesignExperimentChanged;
 
-    /// <summary>Сохранённый личный выбор; доступен также тестам стабильной сборки.</summary>
+    /// <summary>Личная настройка. Без явного включения действует прежнее оформление.</summary>
     public bool DesignExperimentEnabled(DesignExperiment experiment) =>
         Get(RegisteredExperiment(experiment).Key).Equals("true", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Поверхности используют этот метод: в стабильной сборке новый вид всегда выключен.</summary>
+    /// <summary>В обеих сборках оформление определяется личным выбором пользователя.</summary>
     public bool UseDesignExperiment(DesignExperiment experiment) =>
-        AppIdentity.IsBeta && DesignExperimentEnabled(experiment);
+        DesignExperimentEnabled(experiment);
 
     public void SetDesignExperimentEnabled(DesignExperiment experiment, bool enabled) =>
         Set(RegisteredExperiment(experiment).Key, enabled ? "true" : "false");

@@ -765,8 +765,7 @@ public partial class SettingsView : UserControl
         else if (sender == TabBtnGeneral) GeneralTab.Visibility = Visibility.Visible;
         else if (sender == TabBtnDesign)
         {
-            if (AppIdentity.IsBeta)
-                DesignExperimentsContent.Content ??= new DesignExperimentsView(_services.Cfg);
+            DesignExperimentsContent.Content ??= new DesignExperimentsView(_services.Cfg);
             DesignTab.Visibility = Visibility.Visible;
         }
         // Исполнения теперь живут ВНУТРИ «Иерархии» (бета 2.0), поэтому и перерисовываются вместе
@@ -816,7 +815,7 @@ public partial class SettingsView : UserControl
     /// Иерархия/Прошивки/Пользователи immediately, not just on the next fresh navigation.</summary>
     public void ApplyRoleVisibility()
     {
-        // Оформление личное: вкладку видят все роли, бета-пробы внутри остаются только в бете.
+        // Личные настройки оформления доступны всем ролям в обеих сборках.
         TabBtnDesign.Visibility = Visibility.Visible;
         var role = _services.Cfg.CurrentRole();
         var isAdmin = Core.Services.AppSessions.IsAdmin(role);
