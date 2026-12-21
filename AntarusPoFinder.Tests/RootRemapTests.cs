@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using AntarusPoFinder.Core.Data;
 using AntarusPoFinder.Core.Domain;
 using AntarusPoFinder.Tests.TestHelpers;
@@ -64,6 +64,24 @@ public class RootRemapTests
             db.GetFwVersionById(moved)!.InstructionsPath);
         Assert.Equal(@"Z:\Другое\ПО\ПЖ\2.0\SMH5\9.9.9999.9999",
             db.GetFwVersionById(untouched)!.DiskPath);
+    }
+
+    [Fact]
+    public void Досмотр_Отдаёт_Непустые_Пути_По_Всем_Колонкам()
+    {
+        using var file = new TempDb();
+        using var db = new Database(file.Path);
+        AddVersion(db, @"Z:\Диск\ПО\ПЖ\2.0\SMH5\1.0.0001.0001",
+            @"Z:\Диск\ПО\ПЖ\2.0\SMH5\Инструкция\и.pdf");
+        // Вторая запись без инструкции: «документа нет» — это не путь, и в досмотр он не идёт.
+        AddVersion(db, @"Z:\Диск\ПО\ПЖ\2.0\SMH5\9.9.9999.9999");
+
+        var paths = db.EnumerateStoredPaths().ToList();
+
+        Assert.Equal(3, paths.Count);
+        Assert.Contains(paths, p => p.Column == "instructions_path" && p.Value.EndsWith("и.pdf"));
+        Assert.Equal(2, paths.Count(p => p.Table == "fw_versions" && p.Column == "disk_path"));
+        Assert.DoesNotContain(paths, p => string.IsNullOrWhiteSpace(p.Value));
     }
 
     [Fact]

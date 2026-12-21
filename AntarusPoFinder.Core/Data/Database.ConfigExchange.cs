@@ -3045,6 +3045,22 @@ public partial class Database
         return count;
     }
 
+    /// <summary>Все сохранённые пути по тем же колонкам — для досмотра после переезда дерева:
+    /// запись может указывать в существующий корень и при этом в папку, которой в новом дереве нет.
+    /// Пустые значения пропускаем: «документа нет» — это не потерянный путь.</summary>
+    public IEnumerable<(string Table, string Column, string Value)> EnumerateStoredPaths()
+    {
+        foreach (var (table, column) in PathColumns)
+        {
+            var values = new List<string>();
+            using (var reader = ExecuteReader($"SELECT {column} FROM {table} WHERE {column} <> ''"))
+                while (reader.Read())
+                    if (!reader.IsDBNull(0)) values.Add(reader.GetString(0));
+            foreach (var value in values)
+                if (!string.IsNullOrWhiteSpace(value)) yield return (table, column, value);
+        }
+    }
+
     public int RemapPathPrefix(string oldPrefix, string newPrefix)
     {
         var oldNorm = Path.TrimEndingDirectorySeparator(oldPrefix);
