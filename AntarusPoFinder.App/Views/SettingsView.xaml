@@ -1890,12 +1890,19 @@
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
                 <ComboBox Grid.Column="0" x:Name="FwGroupFilterCombo" Height="34" Margin="0,0,6,0" SelectionChanged="FwFilterCombo_Changed"/>
                 <ComboBox Grid.Column="1" x:Name="FwSubtypeFilterCombo" Height="34" Margin="0,0,6,0" SelectionChanged="FwFilterCombo_Changed"/>
                 <ComboBox Grid.Column="2" x:Name="FwControllerFilterCombo" Height="34" Margin="0,0,6,0" SelectionChanged="FwFilterCombo_Changed"/>
                 <ComboBox Grid.Column="3" x:Name="FwStatusFilterCombo" Height="34" Margin="0,0,6,0" SelectionChanged="FwFilterCombo_Changed"/>
-                <ComboBox Grid.Column="4" x:Name="FwTagFilterCombo" Height="34" SelectionChanged="FwFilterCombo_Changed"/>
+                <!-- ОПЦ — отдельный фильтр, а не вид в общем списке. Просьба Ильи 21.12.2026:
+                     «в фильтре добавь возможность отображать или не отображать ОПЦ прошивки».
+                     ОПЦ сейчас больше половины базы (577 записей против 229 обычных), и при
+                     разборе обычных версий они забивают список целиком. -->
+                <ComboBox Grid.Column="4" x:Name="FwOpcFilterCombo" Height="34" Margin="0,0,6,0" SelectionChanged="FwFilterCombo_Changed"
+                          ToolTip="Показывать ли версии ОПЦ — сборки под конкретную заявку и шкаф"/>
+                <ComboBox Grid.Column="5" x:Name="FwTagFilterCombo" Height="34" SelectionChanged="FwFilterCombo_Changed"/>
             </Grid>
             <CheckBox Grid.Row="3" x:Name="FwNeedsModerationCheck" Content="Только требующие модерации" Margin="0,0,0,10"
                       Checked="FwModerationFilter_Changed" Unchecked="FwModerationFilter_Changed"/>

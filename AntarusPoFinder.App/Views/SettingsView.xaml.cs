@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -4817,6 +4817,10 @@ public partial class SettingsView : UserControl
         // экране и выглядел неработающим. «Текущая» покрывает и «Текущая (HW n)» — см. StatusCategory.
         Fill(FwStatusFilterCombo, "Статус: все",
             new[] { FwHistoryStatus.Current, FwHistoryStatus.Superseded, FwHistoryStatus.RolledBack, FwHistoryStatus.Disabled });
+        // ОПЦ — не «ещё один тег», а отдельная природа записи, поэтому у неё свой фильтр с тремя
+        // состояниями. Разовых сборок под конкретный шкаф в базе больше, чем обычных версий, и при
+        // разборе обычных они забивают список целиком (просьба Ильи 21.12.2026).
+        Fill(FwOpcFilterCombo, OpcFilterAll, new[] { OpcFilterOnly, OpcFilterWithout });
         Fill(FwTagFilterCombo, "Тег: все", _fwVersionsData.SelectMany(v => TagString.Parse(v.Tags)));
     }
 
@@ -4943,6 +4947,7 @@ public partial class SettingsView : UserControl
             rows = rows.Where(v => v.CtrlName == ctrl);
         if (FwStatusFilterCombo.SelectedIndex > 0 && FwStatusFilterCombo.SelectedItem is string status)
             rows = rows.Where(v => StatusCategory(LabelFor(v)) == status);
+        rows = FilterByOpc(rows, FwOpcFilterCombo.SelectedItem as string);
         if (FwTagFilterCombo.SelectedIndex > 0 && FwTagFilterCombo.SelectedItem is string tag)
             rows = rows.Where(v => TagString.Contains(v.Tags, tag));
 
@@ -4961,6 +4966,16 @@ public partial class SettingsView : UserControl
     ///
     /// <paramref name="upperFilter"/> уже приведён к верхнему регистру — склейка полей делается на
     /// каждую строку, и второй ToUpper на запрос в этом месте ни к чему.</summary>
+    /// <summary>Подписи фильтра ОПЦ. Строками, а не enum: они же лежат в ComboBox как элементы, и
+    /// разъехаться подпись на экране с проверкой в коде не должна.</summary>
+    internal const string OpcFilterAll = "ОПЦ: показывать";
+    internal const string OpcFilterOnly = "ОПЦ: только они";
+    internal const string OpcFilterWithout = "ОПЦ: скрыть";
+
+    /// <summary>Отбор по ОПЦ. Вынесен из ApplyFwFilter, чтобы правило проверялось тестом без окна.</summary>
+    internal static IEnumerable<FwVersionRecord> FilterByOpc(IEnumerable<FwVersionRecord> rows, string? choice) =>
+        choice is null || choice == OpcFilterAll ? rows : rows.Where(v => v.IsOpc == (choice == OpcFilterOnly));
+
     internal static bool FwRowMatches(FwVersionRecord v, string upperFilter) =>
         (v.GroupName + v.SubtypeName + v.CtrlName + v.DisplayVersion + v.Tags + v.Status +
          v.RequestNum + v.CabinetSn + v.Filename).ToUpperInvariant().Contains(upperFilter);
