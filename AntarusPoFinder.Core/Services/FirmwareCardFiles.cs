@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using AntarusPoFinder.Core.Loader;
 
 namespace AntarusPoFinder.Core.Services;
@@ -10,7 +10,7 @@ public sealed record FirmwareCardFiles(bool HasLfs, bool HasPsl, bool HasPlcFile
 {
     public static FirmwareCardFiles Scan(PlcOpenSources plc, HmiOpenSources hmi)
     {
-        var files = LoaderFiles.FindDeploymentFiles(plc.VersionFolders, plc.ExecutableHint);
+        var files = LoaderFiles.FindDeploymentFiles(plc.VersionFolders, plc.ExecutableHint, null, plc.VersionRaw);
         var plcTarget = PlcOpenResolver.Resolve(plc);
         var hmiTarget = HmiOpenResolver.Resolve(hmi);
         // Резолвер может вернуть пустую папку для ручного просмотра. Это ещё не проект и не

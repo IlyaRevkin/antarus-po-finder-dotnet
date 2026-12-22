@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -363,7 +363,7 @@ public partial class EditFirmwareDialog : Window
     /// положить результат: есть .psl в папке версии на диске и нет .lfs.</summary>
     private void RefreshBuildLfs()
     {
-        var decision = LfsConversionService.Decide(VersionFolderOnDisk(), null, _record.ExecutableHint);
+        var decision = LfsConversionService.Decide(VersionFolderOnDisk(), null, _record.ExecutableHint, _record.VersionRaw);
 
         // Кнопка ПОСТОЯННАЯ, а не только когда .lfs ещё нет: исходник правят и не меняя номера
         // версии, и тогда собранный файл устаревает молча. Прячем её лишь там, где собирать
@@ -394,7 +394,7 @@ public partial class EditFirmwareDialog : Window
     private void BuildLfs_Click(object sender, RoutedEventArgs e)
     {
         var folder = VersionFolderOnDisk();
-        var decision = LfsConversionService.Decide(folder, null, _record.ExecutableHint);
+        var decision = LfsConversionService.Decide(folder, null, _record.ExecutableHint, _record.VersionRaw);
         if (decision.Plan is null)
         {
             AppMessageBox.Show(decision.Message, "Сборка LFS", MessageBoxButton.OK, MessageBoxImage.Information);

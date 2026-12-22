@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
@@ -1494,7 +1494,7 @@ public partial class UploadView : UserControl
         var ctrlName = (CtrlCombo.SelectedItem as ControllerModification)?.ControllerName ?? "";
         if (!ControllerLoadMethod.SupportsLoader(ctrlName)) return;
 
-        var decision = LfsConversionService.Decide(result.DestinationFolder, null, record.ExecutableHint);
+        var decision = LfsConversionService.Decide(result.DestinationFolder, null, record.ExecutableHint, record.VersionRaw);
         if (decision.Need != LfsConversionNeed.Build || decision.Plan is null) return;
 
         var backend = FirmwareLoaderFactory.Create(_services.Cfg.LoaderExePath());

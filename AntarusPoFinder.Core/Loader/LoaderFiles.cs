@@ -98,7 +98,22 @@ public static class LoaderFiles
     /// <c>params</c> необязательного параметра не бывает, а менять порядок аргументов у вызовов,
     /// которые про исполнения не знают, незачем.</summary>
     public static string? ResolvePreferHint(IEnumerable<string> dirs, string? executableHint,
-        IReadOnlyList<string>? skipFolders, params string[] extensions)
+        IReadOnlyList<string>? skipFolders, params string[] extensions) =>
+        ResolveForVersion(dirs, executableHint, skipFolders, null, extensions);
+
+    /// <summary>То же самое, но ЗНАЯ НОМЕР ВЕРСИИ, файл которой ищут.
+    ///
+    /// <b>Зачем.</b> У ОПЦ папка названа заявкой и заводским номером шкафа, а не версией, и
+    /// несколько сборок под один шкаф лежат В ОДНОЙ папке. «Первый найденный .psl» в такой папке —
+    /// это лотерея: 21.12.2026 при выбранной версии <c>…_1359</c> на сборку семь раз подряд уходил
+    /// файл соседней сборки <c>…_0822</c> (журнал заливки, машина ULTRA-SUPER-MEG). Имя файла
+    /// строится от номера версии (FirmwareNaming.BuildFirmwareFilename), поэтому принадлежность
+    /// определяется по нему — <see cref="VersionFileMatch"/>.
+    ///
+    /// Порядок: выбор оператора в модерации → файл СВОЕЙ версии → первый найденный. Подсказка
+    /// оператора остаётся главнее: она задана руками и для конкретной записи.</summary>
+    public static string? ResolveForVersion(IEnumerable<string> dirs, string? executableHint,
+        IReadOnlyList<string>? skipFolders, string? versionRaw, params string[] extensions)
     {
         var dirList = dirs as IReadOnlyList<string> ?? dirs.ToList();
         if (ExecutableHintResolver.Normalize(executableHint) is not null)
@@ -107,9 +122,30 @@ public static class LoaderFiles
                     && extensions.Any(e => HasExt(hinted, e))
                     && !IsSkipped(hinted, skipFolders))
                     return hinted;
+
+        if (!string.IsNullOrWhiteSpace(versionRaw))
+            foreach (var dir in dirList)
+                foreach (var ext in extensions)
+                {
+                    var sameVersion = VersionFileMatch.Pick(AllWithExt(dir, ext, skipFolders), versionRaw);
+                    if (sameVersion is not null) return sameVersion;
+                }
+
         foreach (var ext in extensions)
             if (FindIn(dirList, ext, skipFolders) is { } hit) return hit;
         return null;
+    }
+
+    /// <summary>Все файлы нужного расширения в папке — тем же обходом и с теми же пропусками, что и
+    /// <see cref="Find"/>: сначала верхний уровень, потом вложенные.</summary>
+    private static List<string> AllWithExt(string dir, string extension, IReadOnlyList<string>? skipFolders)
+    {
+        if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return new List<string>();
+        var top = EnumerateSafe(dir, SearchOption.TopDirectoryOnly)
+            .Where(f => HasExt(f, extension) && !IsSkipped(f, skipFolders)).ToList();
+        if (top.Count > 0) return top;
+        return EnumerateSafe(dir, SearchOption.AllDirectories)
+            .Where(f => HasExt(f, extension) && !IsSkipped(f, skipFolders)).ToList();
     }
 
     /// <summary>Оба допустимых источника интерактивной загрузки. Каждый тип выбирается по одинаковому
@@ -123,14 +159,16 @@ public static class LoaderFiles
     /// <param name="skipFolders">Папки исполнений, которые нельзя подставлять вместо базовой сборки
     /// (см. <see cref="IsSkipped"/>). При заливке ВЫБРАННОГО исполнения сюда ничего не передаётся:
     /// туда уже переданы сами папки исполнения, и пропускать нечего.</param>
+    /// <param name="versionRaw">Номер версии, файл которой нужен. Нужен там, где в одной папке
+    /// лежат файлы НЕСКОЛЬКИХ версий — у ОПЦ это обычное дело (см. <see cref="VersionFileMatch"/>).</param>
     public static LoaderProjectFiles FindDeploymentFiles(IEnumerable<string> dirs, string? executableHint = null,
-        IReadOnlyList<string>? skipFolders = null)
+        IReadOnlyList<string>? skipFolders = null, string? versionRaw = null)
     {
         var candidates = dirs as IReadOnlyList<string> ?? dirs.ToList();
         return new LoaderProjectFiles(
-            ResolvePreferHint(candidates, executableHint, skipFolders, LfsExtension),
-            ResolvePreferHint(candidates, executableHint, skipFolders, PslExtension),
-            ResolvePreferHint(candidates, executableHint, skipFolders, ZopExtension));
+            ResolveForVersion(candidates, executableHint, skipFolders, versionRaw, LfsExtension),
+            ResolveForVersion(candidates, executableHint, skipFolders, versionRaw, PslExtension),
+            ResolveForVersion(candidates, executableHint, skipFolders, versionRaw, ZopExtension));
     }
 
     /// <summary>Имя собранного файла для этого исходника: <c>проект.psl</c> → <c>проект.lfs</c>.

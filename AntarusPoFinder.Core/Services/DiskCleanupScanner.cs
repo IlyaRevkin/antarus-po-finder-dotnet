@@ -174,6 +174,13 @@ public static class DiskCleanupScanner
         var skipped = new List<string>();
         var ctx = new Scope(input);
         var outside = 0;
+        // СОСЕДИ ПО ПАПКЕ. У ОПЦ папка названа заявкой и заводским номером шкафа, номер версии в её
+        // имя не входит (OpcLayout.FolderName), и несколько сборок под один шкаф записаны одной и
+        // той же disk_path. Обход идёт по ПАПКАМ и берёт первую запись (DiskLayoutMigrator.VersionDirs),
+        // поэтому файл соседней сборки выглядел бы для чистильщика либо прошивкой с неправильным
+        // именем, либо незнакомым файлом — и попадал в список предложений. Он там не нужен: имя ему
+        // дала сама программа (см. VersionFileMatch).
+        var neighbours = NeighbourVersions(input.Versions);
 
         // Папки версий берём тем же обходом, что и перестройка диска (DiskLayoutMigrator.VersionDirs):
         // одна папка на несколько записей, переименованная папка находится соседом.
@@ -188,7 +195,8 @@ public static class DiskCleanupScanner
             // должен только то, что лежит на диске прошивок. Заодно это ловит и обычную опечатку в
             // пути, которую иначе видно не было бы.
             if (!Inside(input.Root, dir)) { outside++; continue; }
-            ScanVersion(dir, record, dbPaths, ctx, findings, skipped);
+            ScanVersion(dir, record, dbPaths, ctx, findings, skipped,
+                neighbours.TryGetValue(dir, out var sameFolder) ? sameFolder : Array.Empty<string>());
         }
 
         if (outside > 0)
@@ -196,6 +204,22 @@ public static class DiskCleanupScanner
                         "У этих записей путь в базе указывает мимо корня диска (Настройки → Сетевые диски).");
 
         return new CleanupPlan(findings, skipped) { Root = input.Root };
+    }
+
+    /// <summary>Какие номера версий записаны в каждую папку диска. Одна папка на несколько записей —
+    /// обычное дело: конфигурации шкафа делят файлы, а у ОПЦ в одной папке лежат разные сборки под
+    /// один шкаф. Ключ — та же папка, по которой идёт обход (<see cref="FirmwareDiskPresence.ResolveVersionDir"/>).</summary>
+    private static Dictionary<string, List<string>> NeighbourVersions(IEnumerable<FwVersionRecord> versions)
+    {
+        var map = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var v in versions)
+        {
+            var dir = FirmwareDiskPresence.ResolveVersionDir(v.DiskPath, v.VersionRaw);
+            if (string.IsNullOrEmpty(dir) || string.IsNullOrWhiteSpace(v.VersionRaw)) continue;
+            if (!map.TryGetValue(dir, out var list)) map[dir] = list = new List<string>();
+            if (!list.Contains(v.VersionRaw, StringComparer.OrdinalIgnoreCase)) list.Add(v.VersionRaw);
+        }
+        return map;
     }
 
     /// <summary>Путь лежит внутри корня диска прошивок (или это сам корень). Сравнение по полному
@@ -233,11 +257,17 @@ public static class DiskCleanupScanner
     /// панелью) — по-прежнему отказ, потому что какой из них «главный», знает только
     /// executable_hint, а он у коллег импортом не обновляется.</summary>
     private static DiskLayoutMigrator.Op? PlanRename(string dir, FwVersionRecord record,
-        IReadOnlyList<string> dbPaths, VersionScope ctx, List<string> skipped)
+        IReadOnlyList<string> dbPaths, VersionScope ctx, List<string> skipped,
+        IReadOnlyList<string> neighbourVersions)
     {
         var folder = VersionLayout.IsNewLayout(dir) ? VersionLayout.FirmwareFolder(dir) : dir;
         var candidates = TopLevelFiles(folder)
             .Where(f => !ctx.Untouchable(f) && !LooksLikeInstruction(f) && ctx.Whitelisted(f))
+            // Файл СОСЕДНЕЙ сборки того же шкафа — не кандидат: он назван по своей версии, и это
+            // правильное имя, а не ошибка (см. VersionFileMatch). Без этого папка ОПЦ с двумя
+            // сборками либо уходила в «файлов прошивки 2 — имя не трогаем», либо, что хуже, файл
+            // соседа получал имя разбираемой версии.
+            .Where(f => !VersionFileMatch.BelongsToAnotherVersion(f, record.VersionRaw, neighbourVersions))
             .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
@@ -296,10 +326,10 @@ public static class DiskCleanupScanner
     }
 
     private static void ScanVersion(string dir, FwVersionRecord record, IReadOnlyList<string> dbPaths,
-        Scope scope, List<Finding> findings, List<string> skipped)
+        Scope scope, List<Finding> findings, List<string> skipped, IReadOnlyList<string> neighbourVersions)
     {
         var ctx = scope.For(dbPaths);
-        var rename = PlanRename(dir, record, dbPaths, ctx, skipped);
+        var rename = PlanRename(dir, record, dbPaths, ctx, skipped, neighbourVersions);
         var renames = new Dictionary<string, DiskLayoutMigrator.Op>(StringComparer.OrdinalIgnoreCase);
         if (rename is not null) renames[rename.Source] = rename;
 
@@ -311,6 +341,7 @@ public static class DiskCleanupScanner
         foreach (var file in TopLevelFiles(dir))
         {
             if (ctx.Untouchable(file)) continue;
+            if (VersionFileMatch.BelongsToAnotherVersion(file, record.VersionRaw, neighbourVersions)) continue;
             var finding = ClassifyRoot(file, dir, record, ctx, renames, newLayout, firmwareFolder);
             if (finding is not null) findings.Add(finding);
         }
@@ -352,6 +383,8 @@ public static class DiskCleanupScanner
             foreach (var file in TopLevelFiles(firmwareFolder))
             {
                 if (ctx.Untouchable(file)) continue;
+                // Файл соседней сборки того же шкафа разбирает ЕЁ запись, а не эта.
+                if (VersionFileMatch.BelongsToAnotherVersion(file, record.VersionRaw, neighbourVersions)) continue;
                 var finding = ClassifyFirmwareFolder(file, dir, record, ctx, renames);
                 if (finding is not null) findings.Add(finding);
             }

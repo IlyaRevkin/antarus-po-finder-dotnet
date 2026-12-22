@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using AntarusPoFinder.Core.Loader;
@@ -27,6 +27,12 @@ public sealed record PlcOpenSources
     /// <summary>Папка версии на сетевом диске — последний фоллбэк: показать содержимое папки
     /// полезнее, чем сказать «не найдено».</summary>
     public string? NetworkFolder { get; init; }
+
+    /// <summary>Номер версии, чей файл ищут. У ОПЦ папка названа заявкой и заводским номером шкафа,
+    /// поэтому сборки одного шкафа лежат В ОДНОЙ папке, и «папок этой версии» для них мало —
+    /// нужен ещё и разбор имени файла (см. <see cref="VersionFileMatch"/>). Пусто — прежнее
+    /// поведение: первый найденный.</summary>
+    public string? VersionRaw { get; init; }
 }
 
 /// <summary>Какой именно файл откроет кнопка «Открыть прошивку ПЛК».
@@ -82,9 +88,14 @@ public static class PlcOpenResolver
         // 2. Проект Segnetics: открывать надо именно .psl (исходник SMLogix) — .lfs не открывается
         //    ничем, кроме лоадера, а общая эвристика «первый непонятный файл в папке» вполне могла
         //    взять его и молча открыть блокнот.
-        if (LoaderFiles.FindIn(src.VersionFolders, LoaderFiles.PslExtension) is { } psl) return psl;
-        if (LoaderFiles.FindIn(src.VersionFolders, LoaderFiles.LfsExtension) is { } lfs) return lfs;
-        if (LoaderFiles.FindIn(src.VersionFolders, LoaderFiles.ZopExtension) is { } zop) return zop;
+        //    VersionRaw здесь важен не меньше подсказки: в общей папке ОПЦ одного шкафа «первый
+        //    найденный .psl» — это соседняя сборка того же шкафа (см. VersionFileMatch).
+        if (LoaderFiles.ResolveForVersion(src.VersionFolders, null, null, src.VersionRaw,
+                LoaderFiles.PslExtension) is { } psl) return psl;
+        if (LoaderFiles.ResolveForVersion(src.VersionFolders, null, null, src.VersionRaw,
+                LoaderFiles.LfsExtension) is { } lfs) return lfs;
+        if (LoaderFiles.ResolveForVersion(src.VersionFolders, null, null, src.VersionRaw,
+                LoaderFiles.ZopExtension) is { } zop) return zop;
 
         // 3. Программа ПЛК может лежать во вложенной папке, рядом с панелью или без неё. Искать
         //    по всему кэшу нельзя: иначе нашли бы программу другой версии того же подтипа.

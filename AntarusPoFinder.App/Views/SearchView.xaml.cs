@@ -1361,6 +1361,7 @@ public partial class SearchView : UserControl
             FilteredFolders = folders,
             ExecutableHint = result.ExecutableHint,
             NetworkFolder = net,
+            VersionRaw = result.VersionRaw,
         };
     }
 
@@ -3025,8 +3026,10 @@ public partial class SearchView : UserControl
     {
         var result = card.Result;
         var target = ExecutionTargetFor(card);
-        var path = LoaderFiles.ResolvePreferHint(VersionLayout.FirmwareFolders(target.Folders),
-            result.ExecutableHint, target.SkipFolders, extension);
+        // VersionRaw — чтобы в общей папке ОПЦ одного шкафа открылся файл ИМЕННО этой сборки, а не
+        // соседней (см. VersionFileMatch).
+        var path = LoaderFiles.ResolveForVersion(VersionLayout.FirmwareFolders(target.Folders),
+            result.ExecutableHint, target.SkipFolders, result.VersionRaw, extension);
         if (path is null)
         {
             AppMessageBox.Show($"Файл {label} не найден ни в локальной копии, ни в папке версии на диске.",
@@ -3125,8 +3128,11 @@ public partial class SearchView : UserControl
         // ExecutableHint — выбранный оператором в модерации файл. Он обязателен здесь: в папке версии
         // может лежать пачка прошивок (пожарные шкафы), и «первый найденный .lfs» уезжал в контроллер
         // вместо нужного.
+        // VersionRaw обязателен здесь по той же причине, что и подсказка: у ОПЦ номер версии в имя
+        // ПАПКИ не входит, и сборки одного шкафа лежат вместе. Без него в ПЛК уезжала соседняя
+        // сборка того же шкафа — разбор журнала заливки от 21.12.2026 в VersionFileMatch.
         var files = LoaderFiles.FindDeploymentFiles(VersionLayout.FirmwareFolders(exec.Folders),
-            result.ExecutableHint, exec.SkipFolders);
+            result.ExecutableHint, exec.SkipFolders, result.VersionRaw);
         // ЧТО ИМЕННО УЙДЁТ В ПЛК — решает DeployArtifact, а не «что первым нашлось».
         //
         // Раньше здесь стояло files.LfsPath ?? files.PslPath, то есть предпочтение отдавалось уже

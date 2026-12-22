@@ -60,7 +60,11 @@ public static class LfsConversionService
     /// флаги LFS/PSL, чтобы «собрать нечего» и «в карточке LFS ✓» не расходились.
     /// networkFolder — папка версии на диске (FwVersionRecord.DiskPath / HierarchyResult.FirmwareDir),
     /// localFolder — её копия в кэше, executableHint — выбранный в модерации файл прошивки.</summary>
-    public static LfsConversionDecision Decide(string? networkFolder, string? localFolder, string? executableHint)
+    /// <param name="versionRaw">Номер версии, которую собираем. У ОПЦ сборки одного шкафа лежат в
+    /// ОДНОЙ папке (номер версии в её имя не входит), и без этого и «уже есть LFS», и выбранный
+    /// исходник могли относиться к соседней сборке — см. <see cref="VersionFileMatch"/>.</param>
+    public static LfsConversionDecision Decide(string? networkFolder, string? localFolder, string? executableHint,
+        string? versionRaw = null)
     {
         var publish = LfsPublisher.Plan(networkFolder, localFolder);
         if (publish.NetworkFolder is null)
@@ -78,12 +82,12 @@ public static class LfsConversionService
         // увидев его, кнопка предлагала бы собрать заново то, что уже есть.
         var lookIn = VersionLayout.FirmwareFolders(networkFolder);
 
-        var existingLfs = LoaderFiles.FindIn(lookIn, LoaderFiles.LfsExtension);
+        var existingLfs = LoaderFiles.ResolveForVersion(lookIn, null, null, versionRaw, LoaderFiles.LfsExtension);
 
         // Исходник берём именно с сетевого диска, а не из локального кэша: собранный файл ляжет
         // рядом с ним, и собирать его из устаревшей локальной копии значило бы выложить коллегам
         // .lfs, не соответствующий лежащему рядом .psl.
-        var source = LoaderFiles.ResolvePreferHint(lookIn, executableHint, LoaderFiles.PslExtension);
+        var source = LoaderFiles.ResolveForVersion(lookIn, executableHint, null, versionRaw, LoaderFiles.PslExtension);
 
         if (existingLfs is not null)
         {
