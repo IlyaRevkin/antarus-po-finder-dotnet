@@ -555,8 +555,23 @@ public static class AppUpdateService
             var prefix = beta ? $"{AppIdentity.BetaTagPrefix}v" : "v";
             foreach (var candidate in TagCandidates(version))
             {
-                var json = await Http.GetStringAsync(
-                    $"https://api.github.com/repos/{GitHubOwner}/{GitHubRepo}/releases/tags/{prefix}{candidate}");
+                // ⚠️ ОТКАЗ ЛОВИТСЯ ВНУТРИ ЦИКЛА, И ЭТО ВСЯ СУТЬ ПЕРЕБОРА. Ненайденный тег — это
+                // 404, а 404 у HttpClient.GetStringAsync не «пустой ответ», а ИСКЛЮЧЕНИЕ. Пока
+                // оно летело во внешний catch, второй кандидат не пробовался никогда: цикл
+                // обрывался на первом же промахе, ради которого его и написали. Снаружи это
+                // выглядело так, будто окна «Что нового» просто нет — жалоба Ильи 21.12.2026:
+                // «окно изменений после обновления не появляется уже давно».
+                string json;
+                try
+                {
+                    json = await Http.GetStringAsync(
+                        $"https://api.github.com/repos/{GitHubOwner}/{GitHubRepo}/releases/tags/{prefix}{candidate}");
+                }
+                catch (Exception)
+                {
+                    continue;
+                }
+
                 using var doc = JsonDocument.Parse(json);
                 if (!doc.RootElement.TryGetProperty("body", out var bodyProp)) continue;
                 var body = bodyProp.GetString();

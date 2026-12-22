@@ -632,6 +632,37 @@ public class AppUpdateServiceTests
         finally { AppUpdateService.ResetHttpClientForTests(); }
     }
 
+    /// <summary>Версия с нулём на конце показывается человеку как «3.0.4», а тег релиза всегда
+    /// четырёхзначный — «v3.0.4.0». Значит первый запрос заведомо получит 404, и ВТОРОЙ кандидат
+    /// обязан быть опрошен. Пока отказ ловился снаружи цикла, этого не происходило, и окно
+    /// «Что нового» не появлялось после обновления вообще (жалоба Ильи 21.12.2026).</summary>
+    [Fact]
+    public async Task GetReleaseNotesAsync_FallsBackToTheFourPartTag()
+    {
+        const string body = "- Лоадер 2.10.5";
+        var asked = new List<string>();
+        try
+        {
+            AppUpdateService.SetHttpClientForTests(new HttpClient(new FakeHttpMessageHandler(req =>
+            {
+                asked.Add(req.RequestUri!.AbsoluteUri);
+                return req.RequestUri!.AbsoluteUri.EndsWith("/releases/tags/v3.0.4.0", StringComparison.Ordinal)
+                    ? new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent($$"""{ "tag_name": "v3.0.4.0", "body": {{ToJsonString(body)}} }"""),
+                    }
+                    : new HttpResponseMessage(HttpStatusCode.NotFound);
+            })));
+
+            var notes = await AppUpdateService.GetReleaseNotesAsync("3.0.4", beta: false);
+
+            Assert.Equal(body, notes);
+            Assert.Equal(2, asked.Count);
+            Assert.EndsWith("/releases/tags/v3.0.4", asked[0]);
+        }
+        finally { AppUpdateService.ResetHttpClientForTests(); }
+    }
+
     [Fact]
     public async Task GetReleaseNotesAsync_ReleaseNotFound_ReturnsNull()
     {
