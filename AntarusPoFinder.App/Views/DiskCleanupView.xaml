@@ -28,22 +28,37 @@
         <TextBlock Grid.Row="1" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,16"
                    Text="Ищет файлы, не подходящие под раскладку диска: прошивки с неправильным именем, документы и проекты не в своей папке, служебный мусор. Ничего не делается без вашей отметки. Расширения из белых списков (Настройки → Иерархия) и файлы, на которые ссылается база, мусором не считаются никогда, а всё незнакомое показывается без предложенного действия — решаете вы."/>
 
-        <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,10">
-            <Button x:Name="ScanButton" Content="Проверить диск" Width="150" Margin="0,0,8,0" Click="Scan_Click"/>
-            <Button x:Name="ApplyButton" Content="Применить отмеченное" Width="180" Margin="0,0,8,0"
+        <!-- WrapPanel, не горизонтальный StackPanel: пять кнопок в ряд шире, чем вкладка Настроек
+             на обычном ноутбуке, и последние две уезжали за край — их просто не было видно (жалоба
+             Ильи 22.12.2026 «кнопки не влезают»). Перенос решает это без ужимания подписей.
+             Фиксированная Width у первых двух убрана по той же причине: подпись задаёт ширину сама,
+             MinWidth держит ряд ровным. Нижний отступ у каждой кнопки, а не у панели, — иначе
+             перенесённая строка липнет к предыдущей. -->
+        <WrapPanel Grid.Row="2" Margin="0,0,0,4">
+            <!-- Отступ прописан у каждой кнопки, а не стилем в Resources: у трёх из пяти стоит
+                 явный SecondaryButton, а явный Style перекрывает неявный целиком — такие кнопки
+                 остались бы без отступа и слиплись. -->
+            <Button x:Name="ScanButton" Content="Проверить диск" MinWidth="120" Margin="0,0,8,6" Click="Scan_Click"/>
+            <Button x:Name="ApplyButton" Content="Применить отмеченное" MinWidth="150" Margin="0,0,8,6"
                     IsEnabled="False" Click="Apply_Click"/>
-            <Button Content="Отметить безопасные" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"
+            <Button Content="Отметить безопасные" Style="{StaticResource SecondaryButton}" Margin="0,0,8,6"
                     Click="CheckSafe_Click"
                     ToolTip="Переименование и перенос — операции обратимые: файл остаётся на диске. Удаление так не отмечается."/>
-            <Button Content="Снять все" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="UncheckAll_Click"/>
-            <Button Content="Сохранить отчёт в файл" Style="{StaticResource SecondaryButton}" Click="SaveReport_Click"/>
-        </StackPanel>
+            <Button Content="Снять все" Style="{StaticResource SecondaryButton}" Margin="0,0,8,6" Click="UncheckAll_Click"/>
+            <Button Content="Сохранить отчёт в файл" Style="{StaticResource SecondaryButton}" Margin="0,0,8,6" Click="SaveReport_Click"/>
+        </WrapPanel>
 
+        <!-- ⚠️ Горизонтальная прокрутка включена явно. Сумма MinWidth шести столбцов больше
+             ширины вкладки на ноутбуке, и без неё DataGrid обрезал правые столбцы «Что
+             предлагается» и «Итог» — то есть ровно выпадающий список действия, ради которого на
+             страницу и заходят. MinWidth при этом тоже уменьшены до читаемого минимума, чтобы
+             прокрутка вообще не понадобилась на обычном экране. -->
         <DataGrid Grid.Row="3" x:Name="FindingsGrid" AutoGenerateColumns="False" IsReadOnly="True"
                   Style="{StaticResource RoomyDataGrid}"
+                  ScrollViewer.HorizontalScrollBarVisibility="Auto"
                   MouseDoubleClick="FindingsGrid_MouseDoubleClick">
             <DataGrid.Columns>
-                <DataGridTemplateColumn Header="Выбор" Width="Auto" MinWidth="60" HeaderStyle="{StaticResource CenteredColumnHeader}">
+                <DataGridTemplateColumn Header="Выбор" Width="Auto" MinWidth="54" HeaderStyle="{StaticResource CenteredColumnHeader}">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <CheckBox IsChecked="{Binding Selected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
@@ -57,7 +72,7 @@
                      схемы), и в базе на этот файл никто не ссы…», то есть ровно там, где начинается
                      смысл. Поэтому обе колонки — шаблонные, с ToolTip на полный текст (переносы у
                      подсказок общие, см. Themes/Styles.xaml). -->
-                <DataGridTemplateColumn Header="Файл" Width="2*" MinWidth="220" SortMemberPath="FileDisplay">
+                <DataGridTemplateColumn Header="Файл" Width="2*" MinWidth="150" SortMemberPath="FileDisplay">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <TextBlock Text="{Binding FileDisplay}" ToolTip="{Binding FullPath}"
@@ -65,9 +80,9 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTextColumn Header="Что не так" Binding="{Binding IssueLabel}" Width="Auto" MinWidth="140"
+                <DataGridTextColumn Header="Что не так" Binding="{Binding IssueLabel}" Width="Auto" MinWidth="110"
                                     ElementStyle="{StaticResource DataGridCellText}"/>
-                <DataGridTemplateColumn Header="Почему" Width="3*" MinWidth="260" SortMemberPath="Reason">
+                <DataGridTemplateColumn Header="Почему" Width="3*" MinWidth="170" SortMemberPath="Reason">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <TextBlock Text="{Binding Reason}" ToolTip="{Binding Reason}"
@@ -78,7 +93,7 @@
                 <!-- Действие меняется по строке: предложенное — это предложение, а не приговор.
                      Выпадающий список собирается из Finding.AllowedActions, поэтому «удалить» никогда
                      не появится там, где чистильщик к удалению не готов. -->
-                <DataGridTemplateColumn Header="Что предлагается" Width="Auto" MinWidth="160">
+                <DataGridTemplateColumn Header="Что предлагается" Width="Auto" MinWidth="140">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <ComboBox ItemsSource="{Binding ActionOptions}" Margin="4,2"
@@ -86,7 +101,7 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTextColumn Header="Итог" Binding="{Binding StatusLabel}" Width="Auto" MinWidth="90"
+                <DataGridTextColumn Header="Итог" Binding="{Binding StatusLabel}" Width="Auto" MinWidth="80"
                                     ElementStyle="{StaticResource DataGridCellTextCentered}"/>
             </DataGrid.Columns>
         </DataGrid>
