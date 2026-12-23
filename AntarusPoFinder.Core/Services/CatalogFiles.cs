@@ -81,9 +81,9 @@ public sealed class CatalogFiles : ICatalogFiles
         var nested = 0;
         long bytes = 0;
 
-        void Scan(string folder, string? fixedRole)
+        void Scan(string? folder, string? fixedRole)
         {
-            if (!SafeDirExists(folder)) return;
+            if (string.IsNullOrWhiteSpace(folder) || !SafeDirExists(folder)) return;
             foreach (var entry in SafeFiles(folder))
             {
                 var name = Path.GetFileName(entry);
@@ -105,9 +105,19 @@ public sealed class CatalogFiles : ICatalogFiles
                 fixedRole is not null || !VersionLayout.IsVersionOwnFolder(Path.GetFileName(d)));
         }
 
-        Scan(VersionLayout.FirmwareWriteFolder(versionDir), fixedRole: null);
+        // ЧИТАЮЩАЯ РАСКЛАДКА, А НЕ ПИШУЩАЯ. FirmwareWriteFolder отвечает на вопрос «куда класть», и
+        // у версии, перестройка которой оборвалась на шаре (штатный случай, ради него
+        // VersionLayout и держит обе папки), половина файлов осталась бы за бортом — причём молча:
+        // в unknownFiles они тоже не попадают, и внешняя сторона получила бы манифест, неотличимый
+        // от полного. Ровно то, что соседний комментарий объявляет недопустимым.
+        foreach (var folder in VersionLayout.FirmwareFolders(versionDir)) Scan(folder, fixedRole: null);
+
+        // Документы той же болезнью: своя папка «Инструкция» у переехавшей версии обычно ПУСТА,
+        // документ лежит у контроллера и оттуда же его показывает карточка. Папка контроллера —
+        // родитель папки версии (ПО\тип\подтип\контроллер\версия).
+        var controllerFolder = SafeParent(versionDir);
         foreach (var (slot, role) in CatalogArtifactRole.DocumentSlots)
-            Scan(VersionLayout.SlotFolder(versionDir, slot), role);
+            Scan(VersionLayout.SlotBestReadFolder(versionDir, controllerFolder, slot), role);
 
         // Порядок ответа обязан быть одинаковым при повторном запросе: иначе манифест нельзя ни
         // сравнить глазами, ни закэшировать по содержимому.
@@ -170,6 +180,15 @@ public sealed class CatalogFiles : ICatalogFiles
     {
         try { return Directory.GetFiles(folder); }
         catch (Exception) { throw new CatalogException(CatalogErrorCode.FilesUnavailable, "Папка версии не читается."); }
+    }
+
+    /// <summary>Папка контроллера — родитель папки версии. Отдельным методом ради того, что
+    /// GetDirectoryName на корне тома и на кривом пути возвращает пустое или бросает, а остаться
+    /// без документов из-за этого версия не должна.</summary>
+    private static string? SafeParent(string folder)
+    {
+        try { return Path.GetDirectoryName(folder.TrimEnd(Path.DirectorySeparatorChar)); }
+        catch (Exception) { return null; }
     }
 
     private static IReadOnlyList<string> SafeDirs(string folder)

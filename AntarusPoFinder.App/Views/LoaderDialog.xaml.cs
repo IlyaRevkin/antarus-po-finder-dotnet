@@ -568,7 +568,9 @@ public partial class LoaderDialog : Window
                 Version = _job.VersionName,
                 Artifact = _job.SourcePath,
                 ArtifactType = System.IO.Path.GetExtension(_job.SourcePath ?? "").TrimStart('.').ToLowerInvariant(),
-                ArtifactSha256 = _fingerprint?.Short ?? "",
+                // Пустым это поле быть не должно: пустое в разборе неотличимо от записи, сделанной
+                // версией программы, которая хеш ещё не считала (см. LoaderDiagnostics.Entry).
+                ArtifactSha256 = _fingerprint?.Short ?? "не считался: операция до этого не дошла",
                 ArtifactLength = _fingerprint?.Length ?? -1,
                 Preparation = _preparation is { } chosen ? chosen.ToString() : "",
                 Connection = _connectionState is { } conn
@@ -766,19 +768,23 @@ public partial class LoaderDialog : Window
         var localSource = await Task.Run(() => workspace.Import(source), cancellationToken);
         AppendLog($"Локальная копия готова: {localSource}", LoaderLogLevel.Success);
 
-        // ОТПЕЧАТОК ТОГО, ЧТО УЕДЕТ В ПЛК. Считается здесь, а не на карточке версии, по двум
-        // причинам. Первая: в контроллер уходит именно эта копия, и хеш источника отвечал бы на
-        // другой вопрос. Вторая: сюда приходит и повторная попытка, и заливка после смены файла —
-        // каждый прогон делает свою рабочую область и свой импорт, значит и свой отпечаток, а не
-        // тянет запись от прошлого раза (см. DeployFingerprint).
-        _fingerprint = await DeployFingerprint.ComputeAsync(localSource, cancellationToken);
-        AppendLog(_fingerprint.LogLine, _fingerprint.Ok ? LoaderLogLevel.Info : LoaderLogLevel.Warning);
-
+        // ОТПЕЧАТОК ИСХОДНИКА. Считается здесь, а не на карточке версии, потому что сюда приходит
+        // и повторная попытка, и заливка после смены файла: каждый прогон делает свою рабочую
+        // область и свой импорт, значит и свой отпечаток, а не тянет запись от прошлого раза.
+        // ВНИМАНИЕ: для .psl это ЕЩЁ НЕ ТО, ЧТО УЕДЕТ В КОНТРОЛЛЕР. Loader соберёт из него .lfs, и
+        // в ПЛК уйдёт именно .lfs — его отпечаток считается ниже, после прогона, и замещает этот.
+        // Пока он не посчитан, запись всё равно должна быть: заливка могла сорваться на середине.
         var isPslSource = string.Equals(
             Path.GetExtension(source), LoaderFiles.PslExtension, StringComparison.OrdinalIgnoreCase);
         var outputLfsPath = isPslSource
             ? Path.Combine(workspace.OutputDir, LoaderFiles.LfsNameFor(source))
             : null;
+
+        // Если грузим готовый .lfs — эта копия и есть то, что уедет, и подпись честная сразу.
+        // Если грузим .psl — в контроллер уйдёт собранный из него .lfs, и подпись другая.
+        _fingerprint = await DeployFingerprint.ComputeAsync(localSource, cancellationToken);
+        AppendLog(_fingerprint.Describe(isPslSource ? "Исходник" : "Ушло в ПЛК"),
+            _fingerprint.Ok ? LoaderLogLevel.Info : LoaderLogLevel.Warning);
 
         var request = new LoaderRequest
         {
@@ -801,7 +807,16 @@ public partial class LoaderDialog : Window
             if (!File.Exists(outputLfsPath) || !result.Artifacts.Any(path => PathsEqual(path, outputLfsPath)))
                 AppendLog("Loader не вернул собранный LFS — в папке версии он не появится.", LoaderLogLevel.Warning);
             else
+            {
+                // ВОТ ЧТО УЕХАЛО В КОНТРОЛЛЕР. Из .psl Loader собирает .lfs и грузит ИМЕННО ЕГО.
+                // Отпечаток исходника на главный вопрос не отвечает вовсе: у двух наладчиков,
+                // собравших прошивку из одного проекта, .psl один и тот же, а .lfs могут
+                // различаться — ради этого случая отпечаток и заводили.
+                _fingerprint = await DeployFingerprint.ComputeAsync(outputLfsPath, cancellationToken);
+                AppendLog(_fingerprint.Describe("Ушло в ПЛК"),
+                    _fingerprint.Ok ? LoaderLogLevel.Info : LoaderLogLevel.Warning);
                 await PublishBuiltLfsAsync(outputLfsPath);
+            }
         }
 
         AppendLog(result.Message, result.Success ? LoaderLogLevel.Success : LoaderLogLevel.Error);

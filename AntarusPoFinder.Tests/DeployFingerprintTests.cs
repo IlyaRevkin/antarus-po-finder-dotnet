@@ -126,6 +126,24 @@ public class DeployFingerprintTests : IDisposable
         Assert.DoesNotContain(missing, failLine, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>ИЗ PSL СОБИРАЕТСЯ LFS, И В ПЛК УХОДИТ ИМЕННО LFS. Поэтому в журнале должны стоять
+    /// две разные подписи с разными хешами: подпись одна на оба файла означала бы, что разбор
+    /// «почему два шкафа ведут себя по-разному» опять не на что опереть — .psl у двух наладчиков
+    /// один и тот же, а собранные ими .lfs могут отличаться.</summary>
+    [Fact]
+    public async Task Подпись_отличает_исходник_от_ушедшего_в_плк()
+    {
+        var psl = Write("p.psl", "проект");
+        var lfs = Write("p.lfs", "собранная прошивка");
+
+        var source = await DeployFingerprint.ComputeAsync(psl);
+        var sent = await DeployFingerprint.ComputeAsync(lfs);
+
+        Assert.StartsWith("Исходник: p.psl", source.Describe("Исходник"));
+        Assert.StartsWith("Ушло в ПЛК: p.lfs", sent.Describe("Ушло в ПЛК"));
+        Assert.NotEqual(source.Sha256, sent.Sha256);
+    }
+
     /// <summary>Поле машинной записи не бывает пустым: пустое в разборе неотличимо от «запись
     /// сделала старая версия программы, которая хеш не считала».</summary>
     [Fact]

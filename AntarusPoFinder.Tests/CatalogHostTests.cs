@@ -343,6 +343,57 @@ public class CatalogHostTests
             StringComparison.Ordinal);
     }
 
+    /// <summary>ОБОРВАННАЯ ПЕРЕСТРОЙКА. Шара отваливается посреди переноса файлов, и у версии
+    /// часть прошивки уже лежит в «Прошивка\», а часть осталась в корне версии. VersionLayout
+    /// держит обе папки именно ради этого. Если манифест собирать по ПИШУЩЕЙ раскладке, вторая
+    /// половина пропадёт молча: её не будет ни в файлах, ни в счётчике неучтённых, и внешняя
+    /// сторона получит манифест, неотличимый от полного, — то есть сверит прошивку не целиком и
+    /// скажет «совпало».</summary>
+    [Fact]
+    public void ManifestKeepsFirmwareLeftInTheVersionRootAfterAnInterruptedMove()
+    {
+        using var root = new TempRoot();
+        var versionDir = Path.Combine(root.Path, "ПО", "версия");
+        Directory.CreateDirectory(Path.Combine(versionDir, VersionLayout.FirmwareFolderName));
+        File.WriteAllText(Path.Combine(versionDir, VersionLayout.FirmwareFolderName, "переехал.psl"), "первый");
+        File.WriteAllText(Path.Combine(versionDir, "не успел.lfs"), "второй");
+
+        var record = Version("fw-1", diskPath: @"Z:\Software\ПО\версия");
+        var service = new CatalogService(() => new[] { record }, new CatalogFiles(root.Path, @"Z:\Software"));
+
+        var files = Ask(service, Request("catalog.get", """{"firmwareId":"fw-1"}"""))
+            .GetProperty("result").GetProperty("files").GetProperty("files");
+        var names = files.EnumerateArray().Select(f => f.GetProperty("name").GetString()).ToArray();
+        Assert.Contains("переехал.psl", names);
+        Assert.Contains("не успел.lfs", names);
+    }
+
+    /// <summary>ДОКУМЕНТ ЛЕЖИТ У КОНТРОЛЛЕРА, А НЕ У ВЕРСИИ. Перестройка диска не копирует
+    /// инструкцию в каждую версию — это удвоило бы диск и убило бы саму мысль «документ правят в
+    /// одном месте». Поэтому своя папка «Инструкция» у переехавшей версии обычно пуста, а карточка
+    /// показывает документ контроллера. Каталог обязан отдавать наружу то же самое: иначе роль
+    /// instruction объявлена в договоре, а в манифесте её нет почти никогда.</summary>
+    [Fact]
+    public void ManifestTakesTheInstructionFromTheControllerFolderWhenTheVersionHasNone()
+    {
+        using var root = new TempRoot();
+        var controllerDir = Path.Combine(root.Path, "ПО", "контроллер");
+        var versionDir = Path.Combine(controllerDir, "версия");
+        Directory.CreateDirectory(Path.Combine(versionDir, VersionLayout.FirmwareFolderName));
+        Directory.CreateDirectory(Path.Combine(versionDir, HierarchyFolders.Instructions));
+        Directory.CreateDirectory(Path.Combine(controllerDir, HierarchyFolders.Instructions));
+        File.WriteAllText(Path.Combine(versionDir, VersionLayout.FirmwareFolderName, "fw.psl"), "прошивка");
+        File.WriteAllText(Path.Combine(controllerDir, HierarchyFolders.Instructions, "Инструкция.pdf"), "документ");
+
+        var record = Version("fw-1", diskPath: @"Z:\Software\ПО\контроллер\версия");
+        var service = new CatalogService(() => new[] { record }, new CatalogFiles(root.Path, @"Z:\Software"));
+
+        var files = Ask(service, Request("catalog.get", """{"firmwareId":"fw-1"}"""))
+            .GetProperty("result").GetProperty("files").GetProperty("files");
+        Assert.Contains(files.EnumerateArray(),
+            f => f.GetProperty("name").GetString() == "Инструкция.pdf");
+    }
+
     /// <summary>Перестроенная версия на диске: «Прошивка\» с файлом и readme, «Инструкция\» с
     /// документом, CHANGELOG.md в корне. Путь в базе — от ЧУЖОГО корня, как оно и бывает.</summary>
     private static FwVersionRecord SeedOnDisk(string root, out CatalogService service)
