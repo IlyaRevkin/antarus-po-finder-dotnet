@@ -91,6 +91,36 @@ public class DiskCleanupScannerTests
         Assert.False(File.Exists(move.Target));
     }
 
+    /// <summary>Режим консольного cleanup-peek --apply-renames: переименования прошивок выполняются,
+    /// переносы и удаления — нет. Инструмент снимает отметку со всех находок, кроме Act.Rename, и
+    /// это должно значить ровно то, что сказано: файл инструкции остаётся лежать там, где лежал.
+    ///
+    /// Триста файлов ОПЦ переименовываются по SSH, а не кнопкой в приложении, и цена ошибки тут —
+    /// чужие файлы, переехавшие на боевом диске конторы без спроса.</summary>
+    [Fact]
+    public void Apply_OnlySelectedRenames_LeavesMovesAndDeletesAlone()
+    {
+        using var root = new TempRoot();
+        var (record, dir) = MakeVersion(root.Path, "1.0.0005.0001", filename: "пж_smh5_4.36.psl");
+        Touch(VersionLayout.FirmwareFolder(dir), "пж_smh5_4.36.psl");
+        var instruction = Touch(VersionLayout.FirmwareFolder(dir), "Инструкция ПЖ 2.0.pdf");
+
+        var plan = DiskCleanupScanner.Plan(Input(root.Path, record));
+        foreach (var f in plan.Findings)
+            f.Selected = f.Action == DiskCleanupScanner.Act.Rename && f.Target.Length > 0;
+        Assert.Contains(plan.Findings, f => f.Action == DiskCleanupScanner.Act.Move && !f.Selected);
+
+        var renamed = new List<DiskCleanupScanner.Finding>();
+        DiskCleanupScanner.Apply(plan, renamed.Add);
+
+        Assert.True(File.Exists(Path.Combine(VersionLayout.FirmwareFolder(dir), "1.0.0005.0001.psl")));
+        Assert.Single(renamed);
+        // Перенос не выполнялся: файл инструкции там же, где был, и в своей папке не появился.
+        Assert.True(File.Exists(instruction));
+        Assert.False(File.Exists(Path.Combine(VersionLayout.SlotFolder(dir, HierarchyFolders.Instructions),
+            "инструкция_1.0.0005.0001.pdf")));
+    }
+
     [Fact]
     public void Apply_ComplaintCase_MovesAndRenames_ReportsDbRename_AndIsIdempotent()
     {
