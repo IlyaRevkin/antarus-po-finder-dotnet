@@ -23,7 +23,7 @@ using AntarusPoFinder.Core.Services;
 
 static int Usage()
 {
-    Console.Error.WriteLine("source-name-restore --root <корень Software> [--db <база>] [--apply] [--limit N]");
+    Console.Error.WriteLine("source-name-restore --root <корень Software> [--db <база>] [--apply] [--limit N] [--report <файл>]");
     return 2;
 }
 
