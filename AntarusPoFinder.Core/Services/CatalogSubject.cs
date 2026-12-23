@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using AntarusPoFinder.Contracts;
 using AntarusPoFinder.Core.Domain;
 
 namespace AntarusPoFinder.Core.Services;
@@ -45,6 +46,18 @@ public sealed record CatalogSubject(string FirmwareId, string ExecutionId, strin
     /// свойство субъекта — нечитаемая снаружи запись в ответ просто не попадает.</remarks>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsAddressable => FirmwareId.Length > 0;
+
+    /// <summary>Субъект КОНКРЕТНОГО ФАЙЛА этой прошивки в терминах общего пакета договора
+    /// (<see cref="Contracts.SubjectId"/>), которым пользуются обе стороны обмена.
+    ///
+    /// Уровней намеренно два, и путать их нельзя. <see cref="CatalogSubject"/> отвечает на вопрос
+    /// «какая это прошивка» — им мы группируем строки базы и по нему же приходит запрос от Лаб.
+    /// <see cref="Contracts.SubjectId"/> отвечает на вопрос «на какой именно файл ты ссылаешься»:
+    /// у одной прошивки есть и проект, и собранная прошивка, и инструкция, и у каждого свой хеш и
+    /// своя судьба. Слить их в один тип значило бы либо потерять роль, либо завести по субъекту на
+    /// каждый файл там, где речь идёт о прошивке целиком.</summary>
+    public SubjectId ToArtifact(string catalogId, ArtifactRole role) =>
+        new(catalogId, FirmwareId, ExecutionId, FamilyId, role);
 }
 
 /// <summary>РОЛЬ файла в манифесте — чем этот файл является для того, кто прошивку забирает.

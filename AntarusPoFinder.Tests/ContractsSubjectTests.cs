@@ -133,6 +133,29 @@ public class ContractsSubjectTests
         Assert.Single(snapshot.Files);
     }
 
+    [Fact]
+    public void CatalogSubject_TurnsIntoArtifactSubjectOfTheContract()
+    {
+        // Два уровня: «какая это прошивка» и «на какой её файл ты ссылаешься». Проект и собранная
+        // прошивка — один субъект каталога, но разные субъекты договора, и хеши у них свои.
+        var record = new AntarusPoFinder.Core.Domain.FwVersionRecord
+        {
+            SyncId = "sync-1",
+            Execution = " ПЧ  Danfoss ",
+            CopyOf = "",
+        };
+        var catalogSubject = AntarusPoFinder.Core.Services.CatalogSubject.From(record);
+
+        var psl = catalogSubject.ToArtifact("work", ArtifactRole.Psl);
+        var lfs = catalogSubject.ToArtifact("work", ArtifactRole.Lfs);
+
+        Assert.NotEqual(psl, lfs);
+        Assert.Equal(psl.FirmwareId, lfs.FirmwareId);
+        // Исполнение нормализуется тем же кодом, что и при вводе: иначе «ПЧ  Danfoss» из базы и
+        // «ПЧ Danfoss» из запроса Лаб оказались бы разными субъектами одной прошивки.
+        Assert.Equal("ПЧ Danfoss", psl.ExecutionId);
+    }
+
     private static Snapshot SampleSnapshot() => new(
         Subject(), "manifest-1",
         new[] { new ManifestFile(ArtifactRole.Psl, "a.psl", 1, new string('a', 64)) },
