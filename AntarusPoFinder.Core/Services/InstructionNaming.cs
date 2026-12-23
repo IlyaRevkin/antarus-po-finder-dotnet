@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 
 namespace AntarusPoFinder.Core.Services;
 
@@ -62,6 +62,28 @@ public static class InstructionNaming
         return expected.Length > 0 &&
                string.Equals(Path.GetFileName(path), expected, StringComparison.Ordinal);
     }
+
+    /// <summary>Файл назван канонически, но для ДРУГОЙ версии («инструкция_2.1.0007…» в папке,
+    /// откуда читает версия 2.1.0042…).
+    ///
+    /// В общей папке контроллера лежат инструкции сразу нескольких версий линейки, и «самый свежий
+    /// файл в папке» выбирает из них не тот: у старой версии оказывается интерактивная инструкция
+    /// новой, у новой — старый PDF. Ровно эта жалоба и пришла с пожарки. Имя файла — единственное,
+    /// что в такой папке вообще привязывает документ к версии.
+    ///
+    /// Неканоническое имя (файл положили руками, общая инструкция на всю линейку) чужим НЕ считается:
+    /// версии в нём нет, и отнимать у версии такой документ не за что.</summary>
+    public static bool BelongsToAnotherVersion(string? path, string? versionRaw)
+    {
+        if (string.IsNullOrWhiteSpace(versionRaw)) return false;
+        var own = VersionFromFileName(path);
+        return own.Length > 0 && !string.Equals(own, versionRaw.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Файл назван канонически именно для этой версии.</summary>
+    public static bool BelongsTo(string? path, string? versionRaw) =>
+        !string.IsNullOrWhiteSpace(versionRaw)
+        && string.Equals(VersionFromFileName(path), versionRaw.Trim(), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Этот файл трогать нельзя ни при каких обстоятельствах — см. доку класса.</summary>
     public static bool IsUntouchable(string path) =>

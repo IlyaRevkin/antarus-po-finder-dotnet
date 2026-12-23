@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Windows.Threading;
 using System.Globalization;
 using System.Windows;
@@ -46,6 +46,11 @@ public partial class InstructionLabelWindow : Window
     /// уж тем более читать полузаполненную форму.</summary>
     private bool _filling;
 
+    /// <summary>Версия как она записана в иерархии: по ней из нескольких интерактивных инструкций
+    /// в общей папке контроллера выбирается своя (см. InstructionLabelLink.Select). Подпись на
+    /// этикетке для этого не годится — LabelPlanner её переписывает.</summary>
+    private readonly string _versionRaw;
+
     private static string LabelSubtitle(AppServices services, int fwVersionId, string subtitle) =>
         LabelPlanner.VersionText(subtitle, fwVersionId > 0 ? services.Db.GetFwVersionById(fwVersionId) : null);
 
@@ -57,6 +62,7 @@ public partial class InstructionLabelWindow : Window
         _host = host;
         _title = title;
         _subtitle = LabelSubtitle(services, fwVersionId, subtitle);
+        _versionRaw = subtitle ?? "";
         _layout = LabelLayout.FromConfig(services.Cfg);
 
         var (content, explanation) = ResolveQrContent(services, instructionFile, fwVersionId, instructionRecordPath);
@@ -101,7 +107,7 @@ public partial class InstructionLabelWindow : Window
     {
         var link = InstructionLabelLink.Select(ReadTag(LinkFormatCombo, InstructionLinkFormat.Pdf),
             _pdfQrContent, _originalInstructionFile, _services.InstructionS3(), _services.InstructionRoot(),
-            _services.Cfg.StubLayouts());
+            _services.Cfg.StubLayouts(), _versionRaw);
         _qrContent = link.Content;
         _instructionFile = link.DocumentPath;
         _formatWarning = link.Warning;
@@ -486,7 +492,7 @@ public partial class InstructionLabelWindow : Window
         {
             var (content, _) = ResolveQrContent(services, instructionFile, fwVersionId, instructionRecordPath);
             var link = InstructionLabelLink.Select(services.Cfg.InstructionLabelFormat(), content, instructionFile,
-                services.InstructionS3(), services.InstructionRoot(), services.Cfg.StubLayouts());
+                services.InstructionS3(), services.InstructionRoot(), services.Cfg.StubLayouts(), subtitle);
             content = link.Content;
             if (string.IsNullOrEmpty(content))
             {

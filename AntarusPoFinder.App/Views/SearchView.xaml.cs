@@ -1292,7 +1292,8 @@ public partial class SearchView : UserControl
         // Инструкция разбирается детальнее прочих документов: у неё различаются исходный docx (для правки)
         // и pdf (для печати), от чего зависят разные пункты меню карточки (см. FirmwareCard.AddInstructionItems).
         var instructionFolder = InstructionFolder(result, net);
-        var instr = InstructionDocResolver.Resolve(result.InstructionsPath, instructionFolder);
+        var instr = InstructionDocResolver.Resolve(result.InstructionsPath, instructionFolder,
+            versionRaw: result.VersionRaw);
         var hasInstructions = instr.HasAny;
         var hasInstrDocx = instr.Docx is not null;
         var hasInstrPrintable = instr.CanPrint;
@@ -1398,7 +1399,7 @@ public partial class SearchView : UserControl
     private static InstructionDoc ResolveInstruction(HierarchyResult result,
         string? excludeSubfolder = InstructionStorage.PreviousFolderName) =>
         InstructionDocResolver.Resolve(result.InstructionsPath,
-            InstructionFolder(result, ResolvedNetworkDir(result)), excludeSubfolder);
+            InstructionFolder(result, ResolvedNetworkDir(result)), excludeSubfolder, result.VersionRaw);
 
     /// <summary>Дорисовывает карточки признаками с диска, потом запускает автосинхронизацию тех, у
     /// кого нет локальной копии. Последовательно и с проверкой поколения выдачи — по тем же причинам,
@@ -3360,7 +3361,8 @@ public partial class SearchView : UserControl
     private void ShowInstructionLabel(HierarchyResult result, bool printDirect = false)
     {
         var instructionFolder = InstructionFolder(result, ResolvedNetworkDir(result));
-        var doc = InstructionDocResolver.Resolve(result.InstructionsPath, instructionFolder);
+        var doc = InstructionDocResolver.Resolve(result.InstructionsPath, instructionFolder,
+            versionRaw: result.VersionRaw);
         // Документа ещё нет — берём заглушку: она лежит ровно по тому пути, по которому потом ляжет
         // настоящая инструкция, поэтому напечатанный сейчас QR не придётся переклеивать
         // (см. InstructionStub).

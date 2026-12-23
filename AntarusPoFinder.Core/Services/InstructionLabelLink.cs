@@ -1,3 +1,5 @@
+﻿using System.Linq;
+
 namespace AntarusPoFinder.Core.Services;
 
 public enum InstructionLinkFormat { Pdf, Interactive }
@@ -8,11 +10,22 @@ public sealed record InstructionLabelLink(string Content, string? DocumentPath, 
 {
     public string CopyContent => Content;
 
+    /// <param name="versionRaw">Версия, для которой печатается наклейка. В общей папке контроллера
+    /// лежат интерактивные инструкции нескольких версий линейки, и без версии выбор отменялся
+    /// совсем («найдено несколько HTML») — новая версия получала наклейку со старой PDF-ссылкой.
+    /// Имя файла каноническое (см. <see cref="InstructionNaming"/>), поэтому своя инструкция
+    /// узнаётся по имени. Пусто — прежнее поведение.</param>
     public static InstructionLabelLink Select(InstructionLinkFormat format, string pdfContent,
-        string? pdfPath, S3Settings settings, string diskRoot, StubLayoutSet? layouts = null)
+        string? pdfPath, S3Settings settings, string diskRoot, StubLayoutSet? layouts = null,
+        string? versionRaw = null)
     {
         if (format != InstructionLinkFormat.Interactive) return new(pdfContent, pdfPath, null);
         var files = InstructionHtmlPolicy.Companions(pdfPath, diskRoot);
+        // Своя инструкция главнее: из нескольких соседних версий выбираем именно эту, а не
+        // отказываемся от выбора. Если своей нет — выбирать по-прежнему не из чего.
+        if (files.Length > 1 &&
+            files.Where(f => InstructionNaming.BelongsTo(f, versionRaw)).ToArray() is { Length: 1 } own)
+            files = own;
         string? refusal = null;
         if (files.Length == 1 && InstructionPublisher.PlannedUrl(settings, files[0], diskRoot) is { } url)
         {

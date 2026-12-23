@@ -50,7 +50,7 @@ public static class MissingInstructionExport
                 CheckReadableIfPresent(folder);
                 // Та же пара, что в SearchView.ScanVersionFolder: заглушки, ярлыки,
                 // служебные файлы и прежние редакции отсеивают существующие резолверы.
-                if (InstructionDocResolver.Resolve(stored, folder).HasAny) continue;
+                if (InstructionDocResolver.Resolve(stored, folder, versionRaw: version.VersionRaw).HasAny) continue;
                 var firmware = VersionLayout.FirmwareWriteFolder(path); // только выбор пути, без записи
                 RequireReadableDirectory(firmware);
                 result.Add(new MissingInstructionEntry(version, path, firmware,

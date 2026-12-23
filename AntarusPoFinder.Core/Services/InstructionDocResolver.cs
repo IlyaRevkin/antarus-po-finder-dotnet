@@ -48,8 +48,20 @@ public static class InstructionDocResolver
     /// — «самым свежим файлом в папке» рано или поздно оказался бы архив, а карточка и QR показывали
     /// бы исправленной инструкции ту самую редакцию с ошибкой, ради замены которой всё и делалось.
     /// Пустая строка — вся папка целиком.</param>
+    /// <param name="versionRaw">Версия, для которой ищем документ. В общей папке контроллера лежат
+    /// инструкции нескольких версий линейки, и выбор «самого свежего файла» отдаёт старой версии
+    /// интерактивную инструкцию новой, а новой — старый PDF (жалоба с пожарки). Имя файла
+    /// каноническое («инструкция_&lt;версия&gt;.pdf», см. <see cref="InstructionNaming"/>), поэтому
+    /// документ своей версии узнаётся по имени и идёт первым.
+    ///
+    /// Если своего файла нет вовсе — поведение прежнее, общая инструкция линейки наследуется как
+    /// раньше. Чужие файлы отсекаются ТОЛЬКО когда у версии нашёлся хотя бы один собственный: иначе
+    /// версия без своей инструкции осталась бы вообще без документа, и очередь инструкций вместе с
+    /// выгрузкой «нужна инструкция» получила бы разом всю линейку.
+    ///
+    /// Пусто (старые вызовы) — выбор по версии выключен, работает прежний «самый свежий».</param>
     public static InstructionDoc Resolve(string? storedPath, string? sharedFolder,
-        string? excludeSubfolder = InstructionStorage.PreviousFolderName)
+        string? excludeSubfolder = InstructionStorage.PreviousFolderName, string? versionRaw = null)
     {
         // Переименованную папку версии (откат дописал «_ОТКАТАНО» и т.п.) чиним и здесь, а не только
         // внутри DocFileResolver: по storedPath ниже выбирается ещё и папка документа.
@@ -59,10 +71,19 @@ public static class InstructionDocResolver
         if (folder is null || !Directory.Exists(folder))
             return new InstructionDoc(folder, null, null, newest, false);
 
-        var docx = NewestWithExt(folder, DocxExts, excludeSubfolder);
-        var pdf = NewestWithExt(folder, new[] { ".pdf" }, excludeSubfolder);
-        var html = NewestWithExt(folder, new[] { ".html", ".htm" }, excludeSubfolder);
+        // «У версии есть собственные файлы» считается по всей папке целиком, а не по каждому
+        // расширению: иначе версия со своим PDF, но без своего HTML, подхватила бы интерактивную
+        // инструкцию соседней версии — то есть ровно то, от чего и уходим.
+        var ownFiles = HasOwnFiles(folder, excludeSubfolder, versionRaw);
+        var docx = NewestWithExt(folder, DocxExts, excludeSubfolder, versionRaw, ownFiles);
+        var pdf = NewestWithExt(folder, new[] { ".pdf" }, excludeSubfolder, versionRaw, ownFiles);
+        var html = NewestWithExt(folder, new[] { ".html", ".htm" }, excludeSubfolder, versionRaw, ownFiles);
         var stale = docx is not null && (pdf is null || WrittenAt(docx) > WrittenAt(pdf));
+        // «Самый свежий файл» ищется до разбора по расширениям и про версию не знает. Если у версии
+        // есть свои файлы, а свежим оказался документ соседней версии — он не должен ни открываться,
+        // ни уезжать в QR: берём разобранные выше файлы этой версии.
+        if (ownFiles && InstructionNaming.BelongsToAnotherVersion(newest, versionRaw))
+            newest = pdf ?? docx ?? html;
         return new InstructionDoc(folder, docx, pdf, newest ?? docx ?? pdf ?? html, stale) { Html = html };
     }
 
@@ -80,7 +101,25 @@ public static class InstructionDocResolver
         return newestFile is not null ? Path.GetDirectoryName(newestFile) : null;
     }
 
-    private static string? NewestWithExt(string folder, string[] exts, string? excludeSubfolder)
+    /// <summary>Есть ли в папке хоть один файл, названный канонически для этой версии.</summary>
+    private static bool HasOwnFiles(string folder, string? excludeSubfolder, string? versionRaw)
+    {
+        if (string.IsNullOrWhiteSpace(versionRaw)) return false;
+        try
+        {
+            return Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+                .Any(f => InstructionNaming.BelongsTo(f, versionRaw)
+                          && !DocFileResolver.IsNotADocument(f)
+                          && !DocFileResolver.IsUnder(folder, f, excludeSubfolder));
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private static string? NewestWithExt(string folder, string[] exts, string? excludeSubfolder,
+        string? versionRaw = null, bool ownFiles = false)
     {
         try
         {
@@ -88,10 +127,18 @@ public static class InstructionDocResolver
             // третий диск инструкцию документом не является. Заглушка «Инструкция в разработке» —
             // тоже .pdf, и её приходится отсеивать явно: иначе «инструкция есть, можно печатать»
             // включалось бы ровно там, где инструкции ещё нет (см. DocFileResolver.IsNotADocument).
-            return Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+            var candidates = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
                 .Where(f => exts.Contains(Path.GetExtension(f).ToLowerInvariant())
                             && !DocFileResolver.IsNotADocument(f)
                             && !DocFileResolver.IsUnder(folder, f, excludeSubfolder))
+                .ToList();
+
+            // Файл своей версии главнее любых дат: он для этой версии и писался.
+            if (candidates.FirstOrDefault(f => InstructionNaming.BelongsTo(f, versionRaw)) is { } own)
+                return own;
+
+            return candidates
+                .Where(f => !ownFiles || !InstructionNaming.BelongsToAnotherVersion(f, versionRaw))
                 .OrderByDescending(File.GetLastWriteTimeUtc)
                 .FirstOrDefault();
         }

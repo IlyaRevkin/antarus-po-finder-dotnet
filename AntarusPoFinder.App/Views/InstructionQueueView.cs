@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -149,7 +149,7 @@ public sealed class InstructionQueueView : UserControl
                         return new Row(v, InstructionQueue.State(false, false, skipped[v]));
                     var stored = FirmwarePathLocalizer.Localize(v.InstructionsPath, root);
                     var folder = VersionDocFolders.ReadFolderFor(path, v.GroupName, v.SubtypeName, v.CtrlName, "Инструкция");
-                    var doc = InstructionDocResolver.Resolve(stored, folder);
+                    var doc = InstructionDocResolver.Resolve(stored, folder, versionRaw: v.VersionRaw);
                     return new Row(v, InstructionQueue.State(true, doc.HasAny, skipped[v]));
                 }).ToList();
             });
