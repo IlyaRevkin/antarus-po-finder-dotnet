@@ -333,7 +333,7 @@ public partial class Database
             SELECT fv.version_raw, fv.hw_version, fv.sw_version, fv.eq_prefix, fv.sub_prefix,
                    fv.dt_str, fv.filename, fv.disk_path, fv.local_path, fv.description,
                    fv.changelog, fv.launch_types, fv.io_map_path, fv.instructions_path,
-                   fv.is_opc, fv.request_num, fv.upload_date, fv.archived, fv.tags,
+                   fv.is_opc, fv.request_num, fv.cabinet_sn, fv.upload_date, fv.archived, fv.tags,
                    fv.status, fv.released, fv.hmi_path, fv.executable_hint, fv.hmi_executable_hint,
                    fv.modbus_map_path, fv.deleted_at, fv.sync_id, fv.config_name, fv.copy_of, fv.execution,
                    fv.manual_current, fv.status_changed_at, fv.hints_changed_at, fv.source_name, fv.author_name,
@@ -355,8 +355,9 @@ public partial class Database
                 Filename = r.GetString(6), DiskPath = r.GetString(7), LocalPath = r.GetString(8),
                 Description = r.GetString(9), Changelog = r.GetString(10), LaunchTypes = r.GetString(11),
                 IoMapPath = r.GetString(12), InstructionsPath = r.GetString(13), IsOpc = r.GetInt32(14),
-                RequestNum = r.GetString(15), UploadDate = r.GetString(16), Archived = r.GetInt32(17),
-                Tags = r.GetString(18), Status = GetString(r, "status"), Released = GetInt(r, "released"),
+                RequestNum = r.GetString(15), CabinetSn = GetString(r, "cabinet_sn"),
+                UploadDate = GetString(r, "upload_date"), Archived = GetInt(r, "archived"),
+                Tags = GetString(r, "tags"), Status = GetString(r, "status"), Released = GetInt(r, "released"),
                 HmiPath = GetString(r, "hmi_path"), ExecutableHint = GetString(r, "executable_hint"),
                 HmiExecutableHint = GetString(r, "hmi_executable_hint"), ModbusMapPath = GetString(r, "modbus_map_path"),
                 DeletedAt = GetString(r, "deleted_at"), SyncId = GetString(r, "sync_id"),
@@ -1936,7 +1937,14 @@ public partial class Database
                 var newAuthorName = incomingOriginWins ? fv.AuthorName ?? "" : existingRow.AuthorName ?? "";
                 var newOriginStamp = incomingOriginWins && incomingOrigin.Length > 0 ? incomingOrigin : localOrigin;
 
-                var fieldsChanged = newSourceName != (existingRow.SourceName ?? "") ||
+                // ЗАВОДСКОЙ НОМЕР ШКАФА — обычный Backfill: непустое заполняет пустое, чужое
+                // непустое не затирается. Так и работают с ОПЦ: заявка известна сразу, а SN
+                // дописывают позже, когда шкаф собран, и дописать его может не тот, кто заводил
+                // запись. До этой правки поле не ездило вовсе — см. CabinetSn в HierarchyExportData.
+                var newCabinetSn = Backfill(existingRow.CabinetSn ?? "", fv.CabinetSn ?? "");
+
+                var fieldsChanged = newCabinetSn != (existingRow.CabinetSn ?? "") ||
+                                    newSourceName != (existingRow.SourceName ?? "") ||
                                     newAuthorName != (existingRow.AuthorName ?? "") ||
                                     newIoMap != localIoMap || newInstr != localInstr || newHmi != localHmi ||
                                     newExecHint != localExecHint || newHmiExecHint != localHmiExecHint || newModbus != localModbus ||
@@ -1986,10 +1994,12 @@ public partial class Database
                         hmi_path=@hmi, executable_hint=@eh, hmi_executable_hint=@heh, modbus_map_path=@mb,
                         description=@desc, launch_types=@lt, tags=@tags, execution=@execution,
                         status_changed_at=@st_at, hints_changed_at=@hints_at,
-                        source_name=@source_name, author_name=@author_name, origin_changed_at=@origin_at
+                        source_name=@source_name, author_name=@author_name, origin_changed_at=@origin_at,
+                        cabinet_sn=@cabinet_sn
                     WHERE id=@id
                     """, cmd =>
                 {
+                    cmd.Parameters.AddWithValue("@cabinet_sn", newCabinetSn);
                     cmd.Parameters.AddWithValue("@source_name", newSourceName);
                     cmd.Parameters.AddWithValue("@author_name", newAuthorName);
                     cmd.Parameters.AddWithValue("@origin_at", newOriginStamp);
@@ -2037,12 +2047,12 @@ public partial class Database
                    (subtype_id, controller_id, eq_prefix, sub_prefix, hw_version, sw_version,
                     dt_str, version_raw, filename, source_name, author_name, disk_path, local_path, description, changelog,
                     launch_types, io_map_path, instructions_path, hmi_path, executable_hint, hmi_executable_hint,
-                    modbus_map_path, is_opc, request_num,
+                    modbus_map_path, is_opc, request_num, cabinet_sn,
                     upload_date, archived, tags, status, released, sync_id, config_name, copy_of, execution)
                 VALUES(@subtype_id,@controller_id,@eq_prefix,@sub_prefix,@hw_version,@sw_version,
                     @dt_str,@version_raw,@filename,@source_name,@author_name,@disk_path,@local_path,@description,@changelog,
                     @launch_types,@io_map_path,@instructions_path,@hmi_path,@executable_hint,@hmi_executable_hint,
-                    @modbus_map_path,@is_opc,@request_num,
+                    @modbus_map_path,@is_opc,@request_num,@cabinet_sn,
                     @upload_date,@archived,@tags,@status,@released,@sync_id,@config_name,@copy_of,@execution)
                 """, cmd =>
             {
@@ -2087,6 +2097,10 @@ public partial class Database
                 cmd.Parameters.AddWithValue("@modbus_map_path", fv.ModbusMapPath);
                 cmd.Parameters.AddWithValue("@is_opc", fv.IsOpc);
                 cmd.Parameters.AddWithValue("@request_num", fv.RequestNum);
+                // Заводской номер шкафа — вторая половина «адреса» разовой прошивки. Без него у
+                // коллеги не достраивалось ни имя файла, ни копируемый номер версии (см. CabinetSn
+                // в HierarchyExportData).
+                cmd.Parameters.AddWithValue("@cabinet_sn", fv.CabinetSn ?? "");
                 cmd.Parameters.AddWithValue("@upload_date", string.IsNullOrEmpty(fv.UploadDate) ? NowIso() : fv.UploadDate);
                 cmd.Parameters.AddWithValue("@archived", fv.Archived);
                 cmd.Parameters.AddWithValue("@tags", fv.Tags);
@@ -2677,7 +2691,7 @@ public partial class Database
         string Description, string LaunchTypes, string Tags,
         int SubtypeId, int ControllerId, string VersionRaw, string ConfigName, string Execution,
         bool ManualCurrent, string StatusChangedAt, string HintsChangedAt,
-        string SourceName, string AuthorName, string OriginChangedAt);
+        string SourceName, string AuthorName, string OriginChangedAt, string CabinetSn);
 
     /// <summary>«Та же самая» прошивка в локальной базе: СНАЧАЛА по sync_id, и только если его нет
     /// (или строка по нему не нашлась) — по прежнему натуральному ключу подтип+контроллер+version_raw.
@@ -2699,7 +2713,8 @@ public partial class Database
             id, sync_id, status, released, archived, io_map_path, instructions_path, hmi_path,
             executable_hint, hmi_executable_hint, modbus_map_path, deleted_at, disk_path, hints_changed_at,
             description, launch_types, tags, subtype_id, controller_id, version_raw, config_name,
-            execution, manual_current, status_changed_at, source_name, author_name, origin_changed_at
+            execution, manual_current, status_changed_at, source_name, author_name, origin_changed_at,
+            cabinet_sn
             """;
 
         if (!string.IsNullOrEmpty(syncId))
@@ -2740,7 +2755,8 @@ public partial class Database
         GetInt(r, "subtype_id"), GetInt(r, "controller_id"), GetString(r, "version_raw"), GetString(r, "config_name"),
         GetString(r, "execution"), GetInt(r, "manual_current") != 0, GetString(r, "status_changed_at"),
         GetString(r, "hints_changed_at"),
-        GetString(r, "source_name"), GetString(r, "author_name"), GetString(r, "origin_changed_at"));
+        GetString(r, "source_name"), GetString(r, "author_name"), GetString(r, "origin_changed_at"),
+        GetString(r, "cabinet_sn"));
 
     private (int Id, string Name, int Prefix, int SortOrder, string SyncId, string UpdatedAt)? FindBySyncOrName(string table, string syncId, string nameCol, string name)
     {

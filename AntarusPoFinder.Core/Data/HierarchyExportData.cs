@@ -154,6 +154,18 @@ public class ExportedFwVersion
     [JsonPropertyName("modbus_map_path")] public string ModbusMapPath { get; set; } = "";
     [JsonPropertyName("is_opc")] public int IsOpc { get; set; }
     [JsonPropertyName("request_num")] public string RequestNum { get; set; } = "";
+
+    /// <summary>ЗАВОДСКОЙ НОМЕР ШКАФА у разовой прошивки (fw_versions.cabinet_sn).
+    ///
+    /// Не ездил вовсе — ни в экспорте, ни в приёме, — хотя заведён одновременно с номером заявки и
+    /// значит ровно столько же. У коллеги ОПЦ оказывалась без него, а он входит И в имя файла на
+    /// диске, И в строку, которую карточка кладёт в буфер по «Копировать»
+    /// (FirmwareNaming.CopyableVersionName/BuildFirmwareFilename). Отсюда жалоба коллеги на 3.0.4.0:
+    /// названия файлов «не перенеслись» — на самом деле у него просто нечем было достроить ту часть
+    /// имени, что идёт после заявки. Поиск по серийнику у него по той же причине не находил ничего.
+    ///
+    /// Пусто у снимка со старой версии программы и у обычных прошивок — поведение прежнее.</summary>
+    [JsonPropertyName("cabinet_sn")] public string CabinetSn { get; set; } = "";
     [JsonPropertyName("upload_date")] public string UploadDate { get; set; } = "";
     [JsonPropertyName("archived")] public int Archived { get; set; }
     [JsonPropertyName("tags")] public string Tags { get; set; } = "";
