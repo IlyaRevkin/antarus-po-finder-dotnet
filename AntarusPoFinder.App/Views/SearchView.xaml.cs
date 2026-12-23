@@ -1045,10 +1045,6 @@ public partial class SearchView : UserControl
             card.ModbusMapRequested += (s, _) => OpenModbusMap(((FirmwareCard)s!).Result);
             card.ParamsRequested += (s, _) => OpenParams(((FirmwareCard)s!).Result);
             card.InstructionsRequested += (s, _) => OpenInstructions(((FirmwareCard)s!).Result);
-            card.OpenInstructionFolderRequested += (s, _) => OpenInstructionFolder(((FirmwareCard)s!).Result);
-            card.EditInstructionRequested += (s, _) => EditInstruction(((FirmwareCard)s!).Result);
-            card.OpenInstructionPdfRequested += (s, e) => { _ = OpenInstructionPdfAsync(((FirmwareCard)s!).Result); };
-            card.PrintInstructionRequested += (s, e) => { _ = PrintInstructionAsync(((FirmwareCard)s!).Result); };
             card.InstructionLabelRequested += (s, _) => ShowInstructionLabel(((FirmwareCard)s!).Result);
             card.PrintInstructionLabelRequested += (s, _) =>
             {
@@ -3307,52 +3303,9 @@ public partial class SearchView : UserControl
         TryOpen(path);
     }
 
-    private void OpenInstructionFolder(HierarchyResult result)
-    {
-        var doc = ResolveInstruction(result);
-        if (doc.Folder is not null && Directory.Exists(doc.Folder))
-            TryOpen(doc.Folder);
-        else
-            AppMessageBox.Show("Папка инструкции не найдена.", "Инструкция", MessageBoxButton.OK, MessageBoxImage.Warning);
-    }
-
-    private void EditInstruction(HierarchyResult result)
-    {
-        var doc = ResolveInstruction(result);
-        if (doc.Docx is not null && File.Exists(doc.Docx))
-            TryOpen(doc.Docx);
-        else
-            AppMessageBox.Show("Исходный документ (docx) инструкции не найден — править нечего.",
-                "Инструкция", MessageBoxButton.OK, MessageBoxImage.Warning);
-    }
-
-    private async Task OpenInstructionPdfAsync(HierarchyResult result)
-    {
-        var pdf = await EnsureInstructionPdfAsync(result);
-        if (pdf is not null) TryOpen(pdf);
-    }
-
-    private async Task PrintInstructionAsync(HierarchyResult result)
-    {
-        var pdf = await EnsureInstructionPdfAsync(result);
-        if (pdf is null) return;
-        // Инструкция печатается обычным листом с двусторонней печатью (переворот по длинному краю),
-        // в отличие от паспорта-буклета — см. DuplexPrinting/PrintTicketXml.
-        var outcome = DuplexPrinting.PrintInstructionDuplex(pdf);
-        _host.ShowStatus(outcome.DuplexApplied
-            ? "Инструкция отправлена на печать (двусторонняя)"
-            : "Инструкция отправлена на печать — двустороннюю печать выставить не удалось, проверьте настройки принтера");
-    }
-
-    /// <summary>Готовый к печати PDF инструкции: если docx правили после последней сборки (или pdf ещё
-    /// нет), пересобирает его из docx рядом с исходником, иначе отдаёт уже лежащий PDF. Сама работа —
-    /// в PrintableDocActions. null — печатать/показывать нечего (сообщение об этом уже показано).</summary>
-    private async Task<string?> EnsureInstructionPdfAsync(HierarchyResult result)
-    {
-        var doc = ResolveInstruction(result);
-        return await PrintableDocActions.EnsurePdfAsync(doc, _host, "Инструкция", "инструкции",
-            "AntarusInstr", "пунктом «Редактировать инструкцию (docx)»");
-    }
+    // Папка инструкции, правка docx, PDF и печать переехали на страницу «Инструкции»
+    // (InstructionQueueView): в карточке они стояли рядом с ежедневными действиями, а нужны автору
+    // документа. Сборка PDF из docx там же, тем же PrintableDocActions.EnsurePdfAsync.
 
     /// <summary>«QR и этикетка» — наклейка со ссылкой на инструкцию. В QR уходит именно PDF, если он
     /// есть: ссылку открывают телефоном, и docx на телефоне бесполезен. Пересборкой PDF из docx тут

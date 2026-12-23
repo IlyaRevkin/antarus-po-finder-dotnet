@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using AntarusPoFinder.App.Services;
 using AntarusPoFinder.App.ViewModels;
 using AntarusPoFinder.Core.Domain;
 using AntarusPoFinder.Core.Services;
@@ -63,9 +64,22 @@ public sealed class InstructionQueueView : UserControl
         var refresh = new Button { Content = "Обновить", Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(12, 6, 12, 6) };
         var edit = new Button { Content = "Открыть редактирование", Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(12, 6, 12, 6) };
         var history = new Button { Content = "История ссылок", Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(12, 6, 12, 6) };
-        var skip = new Button { Content = "Пропустить / вернуть", Padding = new Thickness(12, 6, 12, 6) };
+        var skip = new Button { Content = "Пропустить / вернуть", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0) };
+        // Работа с САМИМ документом переехала сюда из карточки прошивки: там она стояла вперемешку
+        // с тем, чем пользуются каждый день (загрузить, открыть HMI), а нужна автору инструкции —
+        // то есть ровно тому, кто и так на этой странице. В карточке осталось одно «Открыть
+        // инструкцию»; печать наклейки с QR там же, отдельной кнопкой — это другое действие.
+        var openDoc = new Button { Content = "Открыть документ", Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(12, 6, 12, 6),
+            ToolTip = "Открыть инструкцию выбранной версии" };
+        var openFolder = new Button { Content = "Папка инструкции", Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(12, 6, 12, 6),
+            ToolTip = "Папка, где лежат исходный документ (docx) и PDF для печати" };
+        var editDoc = new Button { Content = "Править docx", Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(12, 6, 12, 6),
+            ToolTip = "Открыть исходный документ Word. После сохранения PDF для печати соберётся заново" };
+        var print = new Button { Content = "Печать инструкции", Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(12, 6, 12, 6),
+            ToolTip = "Двусторонняя печать PDF (пересоберётся из docx, если тот правили)" };
         actions.Children.Add(refresh); actions.Children.Add(edit); actions.Children.Add(history); actions.Children.Add(skip);
-        foreach (var action in new[] { refresh, edit, history, skip, _exportMissing })
+        actions.Children.Add(openDoc); actions.Children.Add(openFolder); actions.Children.Add(editDoc); actions.Children.Add(print);
+        foreach (var action in new[] { refresh, edit, history, skip, openDoc, openFolder, editDoc, print, _exportMissing })
             action.SetResourceReference(StyleProperty, "SecondaryButton");
         System.Windows.Automation.AutomationProperties.SetAutomationId(_exportMissing, _exportMissing.Name);
         actions.Children.Add(_exportMissing);
@@ -105,6 +119,14 @@ public sealed class InstructionQueueView : UserControl
         };
         skip.Click += async (_, _) => await ToggleSkipAsync();
         history.Click += (_, _) => ShowHistory();
+        openDoc.Click += (_, _) => { if (SelectedDoc() is { } d) OpenPath(d.PathForViewing(_services.Cfg.InteractiveInstructions())); };
+        openFolder.Click += (_, _) => { if (SelectedDoc() is { } d) OpenPath(d.Folder); };
+        editDoc.Click += (_, _) => {
+            if (SelectedDoc() is not { } d) return;
+            if (d.Docx is null) { _status.Text = "Исходного документа (docx) у этой инструкции нет — править нечего."; return; }
+            OpenPath(d.Docx);
+        };
+        print.Click += async (_, _) => await PrintSelectedAsync();
         _pendingOnly.Checked += (_, _) => Filter();
         _pendingOnly.Unchecked += (_, _) => Filter();
         _kindFilter.SelectionChanged += (_, _) => Filter();
@@ -237,6 +259,47 @@ public sealed class InstructionQueueView : UserControl
         if (dialog.ShowDialog() != true) return;
         EditFirmwareDialog.ApplyResult(dialog, _services, _host, id);
         _ = RefreshAsync();
+    }
+
+    /// <summary>Файлы инструкции выбранной строки. Путь версии приводится к корню ЭТОЙ машины — тем
+    /// же способом, что и при построении списка (см. RefreshAsync).</summary>
+    private InstructionDoc? SelectedDoc()
+    {
+        if (_grid.SelectedItem is not Row row) { _status.Text = "Выберите версию в списке."; return null; }
+        var root = _services.Cfg.RootPath();
+        var path = FirmwarePathLocalizer.Localize(row.Version.DiskPath, root);
+        if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
+        {
+            _status.Text = "Папка версии недоступна — возможно, отвалился сетевой диск.";
+            return null;
+        }
+        var stored = FirmwarePathLocalizer.Localize(row.Version.InstructionsPath, root);
+        var folder = VersionDocFolders.ReadFolderFor(path, row.Version.GroupName, row.Version.SubtypeName,
+            row.Version.CtrlName, "Инструкция");
+        var doc = InstructionDocResolver.Resolve(stored, folder, versionRaw: row.Version.VersionRaw);
+        if (!doc.HasAny) { _status.Text = "У этой версии инструкции на диске нет."; return null; }
+        return doc;
+    }
+
+    private void OpenPath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) { _status.Text = "Открывать нечего."; return; }
+        if (Directory.Exists(path)) PrintableDocActions.Reveal(Path.Combine(path, "."));
+        else ShellOpen.File(path, "Инструкция");
+    }
+
+    private async Task PrintSelectedAsync()
+    {
+        if (SelectedDoc() is not { } doc) return;
+        var pdf = await PrintableDocActions.EnsurePdfAsync(doc, _host, "Инструкция", "инструкции",
+            "AntarusInstr", "кнопкой «Править docx»");
+        if (pdf is null) return;
+        // Обычный лист с двусторонней печатью (переворот по длинному краю), не буклет-паспорт —
+        // см. DuplexPrinting.
+        var outcome = DuplexPrinting.PrintInstructionDuplex(pdf);
+        _host.ShowStatus(outcome.DuplexApplied
+            ? "Инструкция отправлена на печать (двусторонняя)"
+            : "Инструкция отправлена на печать — двустороннюю печать выставить не удалось, проверьте настройки принтера");
     }
 
     private async void ShowHistory()

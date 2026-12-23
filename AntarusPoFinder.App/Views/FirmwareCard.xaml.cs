@@ -210,14 +210,9 @@ public partial class FirmwareCard : UserControl
     /// <summary>Открыть инструкцию как есть — запасной вариант для легаси-файла, у которого нет ни docx,
     /// ни pdf (открывается самый свежий файл папки).</summary>
     public event EventHandler? InstructionsRequested;
-    public event EventHandler? OpenInstructionFolderRequested;
-    /// <summary>Открыть исходный docx для правки. После сохранения PDF пересоберётся при следующем
-    /// открытии «для печати»/«Печать» — см. SearchView.EnsureInstructionPdfAsync.</summary>
-    public event EventHandler? EditInstructionRequested;
-    /// <summary>Открыть PDF инструкции (собрать из docx, если тот правили).</summary>
-    public event EventHandler? OpenInstructionPdfRequested;
-    /// <summary>Отправить PDF инструкции на принтер по умолчанию.</summary>
-    public event EventHandler? PrintInstructionRequested;
+    // Папка инструкции, правка docx, PDF для печати и сама печать из карточки убраны целиком:
+    // они переехали на страницу «Инструкции» (InstructionQueueView), к тому, кто инструкции и
+    // пишет. В карточке осталось «Открыть инструкцию» и кнопка наклейки с QR.
     /// <summary>Показать окно «QR и этикетка» — наклейка со ссылкой на инструкцию этой версии.
     /// Печатается на принтер этикеток из Настройки → Печать, а не на общий принтер документов.</summary>
     public event EventHandler? InstructionLabelRequested;
@@ -662,6 +657,20 @@ public partial class FirmwareCard : UserControl
         if (flags.HasParams)
             ActionsPanel.Children.Add(MakeActionButton("Параметры", (_, _) => ParamsRequested?.Invoke(this, EventArgs.Empty)));
 
+        // ПАПКА С ФАЙЛАМИ — кнопкой, и в подписи сказано, ЧЬЯ это папка. Пункт в «Ещё» назывался
+        // просто «Открыть папку с файлами», рядом стояло «Открыть папку на сервере», и какая из
+        // двух локальная, приходилось соображать каждый раз. Открывается локальная копия на этом
+        // компьютере — та, из которой заливают и в которую складывают своё; папка на сетевом диске
+        // осталась пунктом меню, её открывают заметно реже.
+        if (!_compact)
+        {
+            var folderBtn = MakeActionButton("Папка на этом ПК",
+                (_, _) => OpenFolderRequested?.Invoke(this, EventArgs.Empty));
+            folderBtn.ToolTip = "Локальная копия версии на этом компьютере. "
+                                + "Папка на сетевом диске — в «Ещё» → «Открыть папку на сервере»";
+            ActionsPanel.Children.Add(folderBtn);
+        }
+
         // Наклейка с QR — отдельной кнопкой в основном ряду, а не пунктом в «Ещё». Печатают её у
         // шкафа, по одной на каждый собранный шкаф, и «открыть меню → найти пункт» на каждый шкаф —
         // ровно то «проваливание», от которого надо было избавиться. В меню пункт больше не
@@ -708,7 +717,12 @@ public partial class FirmwareCard : UserControl
 
         // ── Меню «Ещё»: всё остальное, по разделам ────────────────────────
         AddMenuHeader("Файлы версии");
-        AddMenuItem("Открыть папку с файлами", () => OpenFolderRequested?.Invoke(this, EventArgs.Empty));
+        // В полной карточке это кнопка ряда действий (см. выше): папку открывают каждый день, и
+        // «открыть меню → найти строку» на каждый раз — то самое проваливание, от которого уходим.
+        // В компактной кнопкам места нет, поэтому там пункт остаётся.
+        if (_compact)
+            AddMenuItem("Открыть папку с файлами", () => OpenFolderRequested?.Invoke(this, EventArgs.Empty),
+                "Локальная копия версии на этом компьютере");
         // Папка на сетевом диске, а не локальная копия — чтобы вручную почистить лишние файлы (напр.
         // несколько .lfs пожарных шкафов в одной папке). Пункт есть, только когда путь на диске
         // записан: у прошивки без папки на сервере открывать нечего.
@@ -755,12 +769,20 @@ public partial class FirmwareCard : UserControl
             if (flags.HasModbus)
                 AddMenuItem("Карта modbus", () => ModbusMapRequested?.Invoke(this, EventArgs.Empty),
                     "Открывается самый свежий файл карты Modbus");
+            // ИНСТРУКЦИЯ в карточке — только «открыть». Правка, редактирование docx, PDF для
+            // печати и сама печать отсюда убраны: ими занимаются на странице инструкций, а в
+            // карточке они стояли вперемешку с тем, чем пользуются каждый день. Печать наклейки
+            // остаётся кнопкой «QR инструкции» — это другое действие и другой повод.
             if (flags.HasInstructions)
-                AddInstructionItems(flags);
+                AddMenuItem("Открыть инструкцию", () => InstructionsRequested?.Invoke(this, EventArgs.Empty),
+                    flags.PreferInteractiveInstructions && flags.HasInstructionHtml
+                        ? "Откроется интерактивная инструкция (HTML) этой версии"
+                        : "Откроется инструкция этой версии");
         }
 
         AddMenuHeader("Версия");
-        AddMenuItem("История версий", () => HistoryRequested?.Invoke(this, EventArgs.Empty));
+        // «История версий» переехала на значок при номере версии (HistoryIcon в разметке): её
+        // смотрят часто, а пункт меню требовал двух нажатий.
         if (_compact && flags.CanEditTags)
             AddMenuItem("Изменить теги…", () => TagsEditRequested?.Invoke(this, EventArgs.Empty),
                 "Короткий редактор тегов этой прошивки");
@@ -827,6 +849,7 @@ public partial class FirmwareCard : UserControl
         VersionLabel.ToolTip = null;
         BugIcon.Visibility = Visibility.Collapsed;
         InfoIcon.Visibility = Visibility.Collapsed;
+        HistoryIcon.Visibility = Visibility.Collapsed;
         CopyRow.Visibility = Visibility.Collapsed;
         SourceNameLabel.Visibility = Visibility.Collapsed;
         CompatibilityLabel.Visibility = Visibility.Collapsed;
@@ -978,45 +1001,6 @@ public partial class FirmwareCard : UserControl
         // Ни одного файла-спутника — строка не нужна вовсе, пустое «Файлы:» только занимает место.
         FilesLabel.Visibility = parts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         FilesLabel.Text = "Файлы: " + string.Join(" · ", parts);
-    }
-
-    /// <summary>Инструкция в меню «Ещё» — набор действий вместо одного «Инструкции»: папка, правка
-    /// исходного docx, PDF для печати и сразу «Печать». PDF собирается из docx по требованию и
-    /// пересобирается, если docx правили (см. SearchView). Пункты правки/печати показываются, только
-    /// когда для них реально есть файл; у легаси-инструкции без docx/pdf остаётся простое «Открыть».</summary>
-    private void AddInstructionItems(FirmwareCardFlags flags)
-    {
-        // Названия пунктов РАЗНЫЕ, и это важно. Пока оба назывались «Открыть инструкцию…», включённый
-        // переключатель выглядел как ничего не изменивший: человек жал привычный «…для печати (PDF)»
-        // и получал PDF — ровно то, от чего переключатель и должен был избавить. Поэтому интерактивная
-        // инструкция названа своим именем и стоит ПЕРВОЙ, а пункт с PDF честно говорит, что он про
-        // печать. Если html рядом нет, пункт называется по-прежнему и открывает то же, что и раньше:
-        // обещать интерактивный документ там, где его не положили, нельзя.
-        var interactive = flags.PreferInteractiveInstructions && flags.HasInstructionHtml;
-        if (interactive)
-            AddMenuItem("Открыть интерактивную инструкцию", () => InstructionsRequested?.Invoke(this, EventArgs.Empty),
-                "Открыть интерактивную инструкцию (HTML) из папки инструкции");
-        AddMenuItem("Открыть папку с инструкцией", () => OpenInstructionFolderRequested?.Invoke(this, EventArgs.Empty),
-            "Папка инструкции: исходный документ (docx) и PDF для печати");
-        if (flags.HasInstructionDocx)
-            AddMenuItem("Редактировать инструкцию (docx)", () => EditInstructionRequested?.Invoke(this, EventArgs.Empty),
-                "Открыть исходный документ Word для правки. После сохранения PDF для печати обновится сам");
-        if (flags.HasInstructionPrintable)
-        {
-            AddMenuItem("Открыть инструкцию для печати (PDF)", () => OpenInstructionPdfRequested?.Invoke(this, EventArgs.Empty),
-                "Открыть PDF (пересоберётся из docx, если тот правили)");
-            AddMenuItem("Печать инструкции", () => PrintInstructionRequested?.Invoke(this, EventArgs.Empty),
-                "Отправить PDF инструкции на принтер по умолчанию");
-        }
-        // Просмотр без интерактивной инструкции: прежнее меню для легаси-файла, который нельзя
-        // печатать/править, и честная подсказка, когда переключатель включён, а html рядом нет.
-        if (!interactive && (flags.PreferInteractiveInstructions
-            || (!flags.HasInstructionDocx && !flags.HasInstructionPrintable)))
-            AddMenuItem("Открыть инструкцию", () => InstructionsRequested?.Invoke(this, EventArgs.Empty),
-                flags.PreferInteractiveInstructions
-                    ? "Интерактивной инструкции (HTML) рядом с PDF нет — откроется обычный документ"
-                    : "Открывается самый свежий файл инструкции");
-        // «QR и этикетка» здесь больше нет: это кнопка основного ряда (см. Configure).
     }
 
     // ── Статус локальной копии ────────────────────────────────────────────
@@ -1495,6 +1479,12 @@ public partial class FirmwareCard : UserControl
     {
         e.Handled = true;
         InfoPopup.IsOpen = !InfoPopup.IsOpen;
+    }
+
+    private void HistoryIcon_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        HistoryRequested?.Invoke(this, EventArgs.Empty);
     }
 
     private void BugIcon_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)

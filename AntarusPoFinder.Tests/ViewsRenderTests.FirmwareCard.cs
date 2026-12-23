@@ -500,16 +500,16 @@ public partial class ViewsRenderTests
     private static List<string> MoreMenuTexts(FirmwareCard card) =>
         card.MorePanel.Children.OfType<Button>().Select(b => b.Content?.ToString() ?? "").ToList();
 
-    /// <summary>Жалоба Ильи 17.12.2026: «галочку поставил, всё равно открывается pdf». Переключатель
-    /// работал, но в меню оба пункта назывались «Открыть инструкцию…», и привычный пункт с PDF
-    /// оставался первым. Теперь интерактивная инструкция называется своим именем и стоит первой —
-    /// но только там, где html рядом с PDF действительно лежит.</summary>
+    /// <summary>Инструкция в карточке — только «Открыть». Правка docx, PDF для печати, сама печать
+    /// и папка инструкции переехали на страницу «Инструкции»: в карточке они стояли вперемешку с
+    /// ежедневными действиями, а нужны автору документа. Дословно: «уберем печать инструкции, в
+    /// целом уберем функционал по инструкции оттуда… ну максимум стоит оставить открыть».</summary>
     [Theory]
-    [InlineData(true, true, "Открыть интерактивную инструкцию")]
-    [InlineData(true, false, "Открыть инструкцию")]
-    [InlineData(false, true, null)]
-    public void FirmwareCard_InteractiveInstructionItemAppearsOnlyWhenHtmlIsThere(
-        bool preferInteractive, bool hasHtml, string? expected)
+    [InlineData(true, true, "Откроется интерактивная инструкция (HTML) этой версии")]
+    [InlineData(true, false, "Откроется инструкция этой версии")]
+    [InlineData(false, true, "Откроется инструкция этой версии")]
+    public void FirmwareCard_InstructionMenuKeepsOnlyOpen(
+        bool preferInteractive, bool hasHtml, string hint)
     {
         Ui.Run(() =>
         {
@@ -526,19 +526,41 @@ public partial class ViewsRenderTests
             });
             RenderFirmwareCard(card, 520);
             var items = MoreMenuTexts(card);
-            // Печать PDF доступна всегда и никуда не делась.
-            Assert.Contains("Открыть инструкцию для печати (PDF)", items);
-            Assert.Contains("Печать инструкции", items);
-            if (expected is null)
-            {
-                Assert.DoesNotContain("Открыть интерактивную инструкцию", items);
-                Assert.DoesNotContain("Открыть инструкцию", items);
-                return;
-            }
-            Assert.Contains(expected, items);
-            if (expected == "Открыть интерактивную инструкцию")
-                Assert.True(items.IndexOf(expected) < items.IndexOf("Открыть инструкцию для печати (PDF)"),
-                    "интерактивная инструкция обязана стоять выше пункта с PDF");
+            Assert.Contains("Открыть инструкцию", items);
+            Assert.DoesNotContain("Открыть инструкцию для печати (PDF)", items);
+            Assert.DoesNotContain("Печать инструкции", items);
+            Assert.DoesNotContain("Редактировать инструкцию (docx)", items);
+            Assert.DoesNotContain("Открыть папку с инструкцией", items);
+            Assert.DoesNotContain("Открыть интерактивную инструкцию", items);
+
+            var open = card.MorePanel.Children.OfType<Button>()
+                .First(b => (b.Content?.ToString() ?? "") == "Открыть инструкцию");
+            Assert.Equal(hint, open.ToolTip?.ToString());
+        });
+    }
+
+    /// <summary>«История версий» и «Открыть папку с файлами» из меню «Ещё» ушли: первая стала
+    /// значком при номере версии (её смотрят часто), вторая — кнопкой ряда действий, где в подписи
+    /// прямо сказано, что папка локальная. Папка на сетевом диске пунктом и осталась — её открывают
+    /// заметно реже, и путать две папки больше не на чем.</summary>
+    [Fact]
+    public void FirmwareCard_HistoryAndLocalFolderLeftTheMoreMenu()
+    {
+        Ui.Run(() =>
+        {
+            using var file = new TempDb();
+            using var db = new Database(file.Path);
+            var card = ThemedFirmwareCard(new ConfigService(db), "Light");
+            card.Configure(FirmwareRenderResult("SMH5"), new FirmwareCardFlags());
+            RenderFirmwareCard(card, 520);
+
+            var items = MoreMenuTexts(card);
+            Assert.DoesNotContain("История версий", items);
+            Assert.DoesNotContain("Открыть папку с файлами", items);
+
+            var buttons = card.ActionsPanel.Children.OfType<Button>().Select(b => b.Content?.ToString() ?? "").ToList();
+            Assert.Contains("Папка на этом ПК", buttons);
+            Assert.Equal(Visibility.Visible, card.HistoryIcon.Visibility);
         });
     }
 }

@@ -41,8 +41,9 @@
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
-                    <!-- Значок «i» и жучок — КАЖДЫЙ В СВОЕЙ колонке. Пока они делили одну, оба
-                         прижимались друг к другу вплотную и читались как один слипшийся знак. -->
+                    <!-- Значок «i», история версий и жучок — КАЖДЫЙ В СВОЕЙ колонке. Пока они делили
+                         одну, значки прижимались друг к другу вплотную и читались как один слипшийся знак. -->
+                    <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
@@ -98,7 +99,34 @@
                         <StackPanel x:Name="InfoPopupPanel"/>
                     </Border>
                 </Popup>
-                <Border Grid.Column="5" x:Name="BugIcon" Cursor="Hand" Background="Transparent"
+                <!-- ИСТОРИЯ ВЕРСИЙ — значком, а не пунктом меню «Ещё». Смотрят её часто (чем
+                     версии отличаются и что менялось), а лежала она за «открыть меню → найти
+                     строку». Здесь она при номере версии, к которому и относится, рядом с «i» и
+                     жучком — тем же набором «спросить про эту версию».
+
+                     Собственный обработчик с Handled=true обязателен: вся шапка по нажатию копирует
+                     номер версии, и без этого нажатие на значок заодно клало бы в буфер номер. -->
+                <Border Grid.Column="5" x:Name="HistoryIcon" Cursor="Hand" Background="Transparent"
+                        Padding="6,2,6,2" VerticalAlignment="Center"
+                        MouseLeftButtonUp="HistoryIcon_Click"
+                        ToolTip="История версий: чем версии отличаются и что менялось">
+                    <Path Data="{StaticResource Icon.History}" Stretch="Uniform"
+                          Width="16" Height="16" StrokeThickness="1.3"
+                          StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round">
+                        <Path.Style>
+                            <Style TargetType="Path">
+                                <Setter Property="Stroke" Value="{DynamicResource TextMutedBrush}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Value="True"
+                                                 Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Border}}">
+                                        <Setter Property="Stroke" Value="{DynamicResource AccentBrush}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Path.Style>
+                    </Path>
+                </Border>
+                <Border Grid.Column="6" x:Name="BugIcon" Cursor="Hand" Background="Transparent"
                         Padding="6,2,0,2" VerticalAlignment="Center"
                         MouseLeftButtonUp="BugIcon_Click"
                         ToolTip="Сообщить о баге в этой прошивке">
