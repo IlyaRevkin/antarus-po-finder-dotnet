@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json;
@@ -952,9 +952,24 @@ public partial class ConfigService
 
     public string LabelPrinter() => Get("label_printer");
 
-    public InstructionLinkFormat InstructionLabelFormat() =>
-        Get("instruction_label_format").Equals("interactive", StringComparison.OrdinalIgnoreCase)
+    /// <summary>Формат ссылки под QR, с которым открывается окно «QR и этикетка».
+    ///
+    /// Пока формат наклейки не сохранён отдельной кнопкой («Сохранить как настройки по умолчанию»),
+    /// он идёт следом за галочкой «Интерактивные инструкции»: человек, включивший новый формат,
+    /// ждёт его и в печати, а не только при открытии из карточки. Жалоба дословно: «в настройках я
+    /// включил новый дизайн печати qr но в окне печати по умолчанию старая отображается и нужно
+    /// выпадающим списком менять». Как только формат наклейки задан явно, он главнее: отдельная
+    /// кнопка на то и есть, чтобы печатать не тем форматом, каким смотрят.
+    ///
+    /// HTML может не оказаться рядом с PDF — тогда InstructionLabelLink.Select сам откатится на PDF
+    /// и покажет предупреждение до печати, так что выбор «интерактивная» ничего не ломает.</summary>
+    public InstructionLinkFormat InstructionLabelFormat()
+    {
+        if (!_db.HasSetting("instruction_label_format"))
+            return InteractiveInstructions() ? InstructionLinkFormat.Interactive : InstructionLinkFormat.Pdf;
+        return Get("instruction_label_format").Equals("interactive", StringComparison.OrdinalIgnoreCase)
             ? InstructionLinkFormat.Interactive : InstructionLinkFormat.Pdf;
+    }
 
     public void SetInstructionLabelFormat(InstructionLinkFormat value) =>
         Set("instruction_label_format", value == InstructionLinkFormat.Interactive ? "interactive" : "pdf");
