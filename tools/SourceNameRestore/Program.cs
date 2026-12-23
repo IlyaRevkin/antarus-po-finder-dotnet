@@ -4,6 +4,7 @@ using AntarusPoFinder.Core.Services;
 // ВЕРНУТЬ ПРОШИВКАМ ИХ ИСХОДНЫЕ НАЗВАНИЯ.
 //
 //   source-name-restore --root <корень Software> [--db <база>] [--apply] [--limit N]
+//                       [--report <файл>]
 //
 // Разбор задачи и почему это вообще возможно — в Matcher.cs. Коротко: файлы в первоначальном виде
 // лежат в корне «Software» рядом с папкой «Antarus Finder», подбор идёт по содержимому.
@@ -14,6 +15,11 @@ using AntarusPoFinder.Core.Services;
 //
 // Вывод — таблица с разделителем табуляцией, чтобы её можно было открыть в Excel и отдать глазами:
 //   итог <tab> версия <tab> файл в «ПО» <tab> имя или кандидаты
+//
+// Отчёт пишется СВОИМ кодом в UTF-8 (--report), а не перенаправлением консоли. Перенаправление в
+// PowerShell даёт UTF-16 либо кодовую страницу консоли, и русские имена — то единственное, ради
+// чего отчёт и составляется, — приезжают нечитаемыми. Писать построчно, а не в конце: прогон идёт
+// по сетевой папке десятки минут, и оборвавшийся на середине отчёт должен остаться полезным.
 
 static int Usage()
 {
@@ -21,7 +27,7 @@ static int Usage()
     return 2;
 }
 
-string? root = null, dbPath = null;
+string? root = null, dbPath = null, report = null;
 var apply = false;
 var limit = int.MaxValue;
 for (var i = 0; i < args.Length; i++)
@@ -29,10 +35,11 @@ for (var i = 0; i < args.Length; i++)
     switch (args[i])
     {
         case "--apply": apply = true; break;
-        case "--root": case "--db": case "--limit":
+        case "--root": case "--db": case "--limit": case "--report":
             if (++i == args.Length || string.IsNullOrWhiteSpace(args[i])) return Usage();
             if (args[i - 1] == "--root") root = args[i];
             else if (args[i - 1] == "--db") dbPath = args[i];
+            else if (args[i - 1] == "--report") report = args[i];
             else if (!int.TryParse(args[i], out limit) || limit <= 0) return Usage();
             break;
         default: return Usage();
@@ -96,9 +103,17 @@ Console.Error.WriteLine($"Индексирую исходники: {root} (бе�
 Index(root);
 Console.Error.WriteLine($"В индексе файлов: {matcher.Indexed}");
 
+using var writer = report is null ? null
+    : new StreamWriter(report, append: false, new System.Text.UTF8Encoding(false)) { AutoFlush = true };
+void Row(string line)
+{
+    Console.WriteLine(line);
+    writer?.WriteLine(line);
+}
+
 using var database = new Database(db);
 var versions = database.GetAllFwVersionsWithNames(includeArchived: true);
-Console.WriteLine("итог\tверсия\tфайл в «ПО»\tимя или кандидаты");
+Row("итог\tверсия\tфайл в «ПО»\tимя или кандидаты");
 
 int matched = 0, ambiguous = 0, mismatch = 0, none = 0, noFile = 0, hadName = 0, written = 0;
 foreach (var v in versions)
@@ -122,12 +137,24 @@ foreach (var v in versions)
         continue;
     }
 
-    var result = matcher.Match(path, length, SourceNameMatcher.HashFile);
+    // Сетевая папка отвечает через раз, и прогон идёт по тысяче записей. Сбой на одной из них не
+    // имеет права обрывать работу: иначе отчёт теряется целиком из-за одного недоступного файла.
+    MatchResult result;
+    try
+    {
+        result = matcher.Match(path, length, SourceNameMatcher.HashFile);
+    }
+    catch (Exception ex)
+    {
+        noFile++;
+        Console.Error.WriteLine($"версия {v.VersionRaw}: {ex.Message}");
+        continue;
+    }
     switch (result.Kind)
     {
         case MatchKind.Matched:
             matched++;
-            Console.WriteLine($"ВОССТАНОВЛЕНО\t{v.VersionRaw}\t{v.Filename}\t{result.Name}");
+            Row($"ВОССТАНОВЛЕНО\t{v.VersionRaw}\t{v.Filename}\t{result.Name}");
             if (apply && v.Id is { } id)
             {
                 database.UpdateFwVersion(id, sourceName: result.Name);
@@ -136,11 +163,11 @@ foreach (var v in versions)
             break;
         case MatchKind.Ambiguous:
             ambiguous++;
-            Console.WriteLine($"НЕСКОЛЬКО\t{v.VersionRaw}\t{v.Filename}\t{string.Join(" | ", result.Candidates)}");
+            Row($"НЕСКОЛЬКО\t{v.VersionRaw}\t{v.Filename}\t{string.Join(" | ", result.Candidates)}");
             break;
         case MatchKind.ContentMismatch:
             mismatch++;
-            Console.WriteLine($"НЕ СОВПАЛО\t{v.VersionRaw}\t{v.Filename}\t{string.Join(" | ", result.Candidates)}");
+            Row($"НЕ СОВПАЛО\t{v.VersionRaw}\t{v.Filename}\t{string.Join(" | ", result.Candidates)}");
             break;
         default:
             none++;
@@ -149,8 +176,8 @@ foreach (var v in versions)
     if (matched >= limit) break;
 }
 
-Console.WriteLine();
-Console.WriteLine($"Итог: восстановлено {matched}, неоднозначных {ambiguous}, не совпало по содержимому {mismatch}, " +
-                  $"без кандидата {none}, файла нет {noFile}, имя уже было {hadName}, ошибок обхода {scanErrors}.");
-Console.WriteLine(apply ? $"В базу записано: {written}." : "Проба: в базу ничего не записано (--apply для записи).");
+Row("");
+Row($"Итог: восстановлено {matched}, неоднозначных {ambiguous}, не совпало по содержимому {mismatch}, " +
+    $"без кандидата {none}, файла нет {noFile}, имя уже было {hadName}, ошибок обхода {scanErrors}.");
+Row(apply ? $"В базу записано: {written}." : "Проба: в базу ничего не записано (--apply для записи).");
 return 0;
