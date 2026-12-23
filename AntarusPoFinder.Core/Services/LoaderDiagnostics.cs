@@ -69,6 +69,17 @@ public static class LoaderDiagnostics
         [JsonPropertyName("version")] public string Version { get; init; } = "";
         [JsonPropertyName("artifact")] public string Artifact { get; init; } = "";
         [JsonPropertyName("artifactType")] public string ArtifactType { get; init; } = "";
+
+        /// <summary>SHA-256 того, что РЕАЛЬНО ушло в контроллер (считается от копии в рабочей
+        /// области, а не от файла на диске). Понадобился, когда наладчикам разрешили собирать LFS
+        /// у себя: два человека из одного .psl получают два разных .lfs с одинаковым именем, и без
+        /// хеша вопрос «почему шкафы ведут себя по-разному» не имеет ответа. Не посчитали —
+        /// поле говорит об этом словами, а не остаётся пустым: пустое неотличимо от записи,
+        /// сделанной старой версией программы.</summary>
+        [JsonPropertyName("artifactSha256")] public string ArtifactSha256 { get; init; } = "";
+
+        /// <summary>Длина ушедшего файла в байтах; -1 — узнать не удалось.</summary>
+        [JsonPropertyName("artifactLength")] public long ArtifactLength { get; init; } = -1;
         [JsonPropertyName("preparation")] public string Preparation { get; init; } = "";
 
         /// <summary>ЧЕРЕЗ ЧТО ГРУЗИЛИ — и выбор в программе, и то, что на самом деле стояло в
