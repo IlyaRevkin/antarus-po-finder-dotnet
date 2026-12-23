@@ -24,6 +24,25 @@ public class SourceNameMatcherTests
 
         Assert.Equal(MatchKind.Matched, result.Kind);
         Assert.Equal("ВЗУ_SMH4_v11.6.3.psl", result.Name);
+        // Путь нужен не меньше имени: по одному названию исходник пришлось бы искать по сетевой
+        // папке руками, а по пути карточка открывает его одним переходом.
+        Assert.Equal(@"C:\Software\1. ПЖ\ВЗУ_SMH4_v11.6.3.psl", result.Path);
+    }
+
+    [Fact]
+    public void NoMatch_HasNoPath()
+    {
+        var m = new SourceNameMatcher();
+        m.Add(new SourceFile(@"C:\Software\1. ПЖ\чужая.psl", "чужая.psl", 9000));
+        var result = m.Match(@"C:\Software\Antarus Finder\ПО\ПЖ\1.0.0004.0001.psl", 9000,
+            HashBy(new()
+            {
+                [@"C:\Software\1. ПЖ\чужая.psl"] = "AA",
+                [@"C:\Software\Antarus Finder\ПО\ПЖ\1.0.0004.0001.psl"] = "BB",
+            }));
+
+        Assert.Equal(MatchKind.ContentMismatch, result.Kind);
+        Assert.Equal("", result.Path);
     }
 
     [Fact]
@@ -73,6 +92,8 @@ public class SourceNameMatcherTests
 
         Assert.Equal(MatchKind.Matched, result.Kind);
         Assert.Equal("ПЖ_v4.31.11.psl", result.Name);
+        // Из двух одноимённых путь ведёт к тому, чьё содержимое совпало, а не к первому попавшемуся.
+        Assert.Equal(@"C:\Software\1. ПЖ\Архив\ПЖ_v4.31.11.psl", result.Path);
     }
 
     [Fact]

@@ -21,14 +21,14 @@ public partial class Database
                 launch_types,io_map_path,instructions_path,hmi_path,executable_hint,hmi_executable_hint,
                 modbus_map_path,
                 is_opc,request_num,cabinet_sn,archived,
-                upload_date,tags,author_id,status,sync_id,config_name,copy_of,execution,source_name,author_name,
+                upload_date,tags,author_id,status,sync_id,config_name,copy_of,execution,source_name,source_path,author_name,
                 filename_changed_at)
             VALUES(@subtype_id,@controller_id,@eq_prefix,@sub_prefix,@hw_version,@sw_version,
                 @dt_str,@version_raw,@filename,@disk_path,@local_path,@description,@changelog,
                 @launch_types,@io_map_path,@instructions_path,@hmi_path,@executable_hint,@hmi_executable_hint,
                 @modbus_map_path,
                 @is_opc,@request_num,@cabinet_sn,0,
-                @upload_date,@tags,@author_id,@status,@sync_id,@config_name,@copy_of,@execution,@source_name,@author_name,
+                @upload_date,@tags,@author_id,@status,@sync_id,@config_name,@copy_of,@execution,@source_name,@source_path,@author_name,
                 @filename_at)
             """, cmd =>
         {
@@ -55,6 +55,7 @@ public partial class Database
             cmd.Parameters.AddWithValue("@dt_str", v.DtStr);
             cmd.Parameters.AddWithValue("@version_raw", v.VersionRaw);
             cmd.Parameters.AddWithValue("@source_name", v.SourceName ?? "");
+            cmd.Parameters.AddWithValue("@source_path", v.SourcePath ?? "");
             cmd.Parameters.AddWithValue("@author_name", v.AuthorName ?? "");
             cmd.Parameters.AddWithValue("@filename", v.Filename);
             // Отметка имени ставится уже при заведении строки: загрузка кладёт файл на диск под этим
@@ -89,7 +90,7 @@ public partial class Database
     /// of a fw_version. Любой параметр null — «не трогать это поле».</summary>
     public void UpdateFwVersion(int versionId, string? description = null, string? tags = null, List<string>? launchTypes = null,
         string? hmiExecutableHint = null, string? executableHint = null, string? execution = null,
-        string? sourceName = null)
+        string? sourceName = null, string? sourcePath = null)
     {
         // Снятие тега обязано пережить синхронизацию: без явной отметки об удалении тег вернулся бы с
         // первой машины, которая о снятии ещё не знает (см. Database.FlatLists.RecordRowTagChange —
@@ -108,10 +109,21 @@ public partial class Database
         // добавить старым прошивкам (у них поле пустое: заполняться оно начало только сейчас), ни
         // исправить опечатку наладчика, который заливал за программиста. Ради этого поле и заведено:
         // наладчик ищет сборку по тому имени, которое ему назвал программист.
-        if (sourceName is not null)
+        if (sourcePath is not null)
         {
-            sets.Add("source_name=@source_name");
-            values.Add(("@source_name", sourceName));
+            // Путь к исходнику правится там же и по той же отметке времени, что и само название:
+            // это одно сведение «откуда прошивка», разъехавшись, они дали бы карточку, где имя от
+            // одной сборки, а переход ведёт к другой.
+            sets.Add("source_path=@source_path");
+            values.Add(("@source_path", sourcePath));
+        }
+        if (sourceName is not null || sourcePath is not null)
+        {
+            if (sourceName is not null)
+            {
+                sets.Add("source_name=@source_name");
+                values.Add(("@source_name", sourceName));
+            }
             // Отметка времени — то, по чему обмен решит, чьё значение свежее (см. Database.cs,
             // origin_changed_at). Без неё правка осталась бы местной.
             sets.Add("origin_changed_at=@origin_at");
@@ -1506,6 +1518,7 @@ public partial class Database
             CopyOf = GetString(r, "copy_of"),
             Execution = GetString(r, "execution"),
             SourceName = GetString(r, "source_name"),
+            SourcePath = GetString(r, "source_path"),
             OriginChangedAt = GetString(r, "origin_changed_at"),
             FilenameChangedAt = GetString(r, "filename_changed_at"),
             AuthorName = GetString(r, "author_name"),

@@ -175,6 +175,10 @@ public partial class FirmwareCard : UserControl
     /// <summary>Открыть папку версии ИМЕННО на сетевом диске (не локальную копию) — чтобы наладчик мог
     /// вручную почистить лишние файлы (напр. несколько .lfs в одной папке), которые правит модерация.</summary>
     public event EventHandler? OpenServerFolderRequested;
+    /// <summary>Открыть папку, где прошивка лежит в ИСХОДНОЙ раскладке диска — там, где её держит
+    /// автор. Нужно затем же, зачем и исходное название рядом: по номеру версии прошивку в проекте
+    /// программиста не найти, а по одному имени её пришлось бы искать по сетевой папке руками.</summary>
+    public event EventHandler? OpenSourceFolderRequested;
     /// <summary>Открыть прошивку ПЛК / HMI-проект. Какой именно файл открывается — решает SearchView
     /// (подсказка исполняемого файла у записи, отдельная папка HMI-проекта, старый детект по
     /// расширениям); карточка про эти варианты не знает и рисует по одной кнопке на каждый.</summary>
@@ -542,7 +546,10 @@ public partial class FirmwareCard : UserControl
         if (showSource)
         {
             SourceNameLabel.Text = $"Исходное название: {sourceName}";
-            SourceNameLabel.ToolTip = "Нажмите, чтобы скопировать оба названия одной строкой.";
+            SourceNameLabel.ToolTip = string.IsNullOrEmpty(result.SourcePath)
+                ? "Нажмите, чтобы скопировать оба названия одной строкой."
+                : "Нажмите, чтобы скопировать оба названия одной строкой. "
+                  + $"Где лежит исходник: «Ещё» → «Открыть папку исходника» ({result.SourcePath}).";
         }
 
         // ⚠️ АВТОР ОТДЕЛЬНОЙ СТРОКОЙ НА КАРТОЧКЕ НЕ ПОКАЗЫВАЕТСЯ — он уехал под значок «i»
@@ -729,6 +736,12 @@ public partial class FirmwareCard : UserControl
         if (!string.IsNullOrEmpty(result.FirmwareDir))
             AddMenuItem("Открыть папку на сервере", () => OpenServerFolderRequested?.Invoke(this, EventArgs.Empty),
                 "Папка версии на сетевом диске (не локальная копия) — чтобы вручную поправить или удалить лишние файлы");
+        // Папка исходника — не то же самое, что папка версии: версия лежит в структуре Finder под
+        // номером, а исходник остался там, где его держит автор, под своим именем. Пункт есть,
+        // только когда путь известен; у большинства старых прошивок он пуст, и это штатно.
+        if (!string.IsNullOrEmpty(result.SourcePath))
+            AddMenuItem("Открыть папку исходника", () => OpenSourceFolderRequested?.Invoke(this, EventArgs.Empty),
+                $"Где прошивка лежит у своего автора: {result.SourcePath}");
         // Когда основная кнопка — «Загрузить», «открыть прошивку» остаётся доступной здесь.
         if (showLoad && !_compact)
             AddMenuItem(openExt is null ? "Открыть прошивку ПЛК" : $"Открыть прошивку ПЛК ({openExt})",

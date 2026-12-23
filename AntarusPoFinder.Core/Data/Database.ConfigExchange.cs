@@ -336,7 +336,7 @@ public partial class Database
                    fv.is_opc, fv.request_num, fv.cabinet_sn, fv.upload_date, fv.archived, fv.tags,
                    fv.status, fv.released, fv.hmi_path, fv.executable_hint, fv.hmi_executable_hint,
                    fv.modbus_map_path, fv.deleted_at, fv.sync_id, fv.config_name, fv.copy_of, fv.execution,
-                   fv.manual_current, fv.status_changed_at, fv.hints_changed_at, fv.source_name, fv.author_name,
+                   fv.manual_current, fv.status_changed_at, fv.hints_changed_at, fv.source_name, fv.source_path, fv.author_name,
                    fv.origin_changed_at,
                    eg.name AS group_name, es.name AS subtype_name, es.sync_id AS subtype_sync_id,
                    cm.name AS ctrl_name, cm.sync_id AS controller_sync_id
@@ -367,6 +367,7 @@ public partial class Database
                 ConfigName = GetString(r, "config_name"), CopyOf = GetString(r, "copy_of"),
                 Execution = GetString(r, "execution"),
                 SourceName = GetString(r, "source_name"),
+                SourcePath = GetString(r, "source_path"),
                 OriginChangedAt = GetString(r, "origin_changed_at"),
                 AuthorName = GetString(r, "author_name"),
                 ManualCurrent = GetInt(r, "manual_current") != 0,
@@ -1937,6 +1938,7 @@ public partial class Database
                     ? string.CompareOrdinal(incomingOrigin, localOrigin) > 0
                     : string.IsNullOrWhiteSpace(existingRow.SourceName) && !string.IsNullOrWhiteSpace(fv.SourceName);
                 var newSourceName = incomingOriginWins ? fv.SourceName ?? "" : existingRow.SourceName ?? "";
+                var newSourcePath = incomingOriginWins ? fv.SourcePath ?? "" : existingRow.SourcePath ?? "";
                 var newAuthorName = incomingOriginWins ? fv.AuthorName ?? "" : existingRow.AuthorName ?? "";
                 var newOriginStamp = incomingOriginWins && incomingOrigin.Length > 0 ? incomingOrigin : localOrigin;
 
@@ -1961,6 +1963,7 @@ public partial class Database
                 var fieldsChanged = newFilename != (existingRow.Filename ?? "") ||
                                     newCabinetSn != (existingRow.CabinetSn ?? "") ||
                                     newSourceName != (existingRow.SourceName ?? "") ||
+                                    newSourcePath != (existingRow.SourcePath ?? "") ||
                                     newAuthorName != (existingRow.AuthorName ?? "") ||
                                     newIoMap != localIoMap || newInstr != localInstr || newHmi != localHmi ||
                                     newExecHint != localExecHint || newHmiExecHint != localHmiExecHint || newModbus != localModbus ||
@@ -2010,7 +2013,7 @@ public partial class Database
                         hmi_path=@hmi, executable_hint=@eh, hmi_executable_hint=@heh, modbus_map_path=@mb,
                         description=@desc, launch_types=@lt, tags=@tags, execution=@execution,
                         status_changed_at=@st_at, hints_changed_at=@hints_at,
-                        source_name=@source_name, author_name=@author_name, origin_changed_at=@origin_at,
+                        source_name=@source_name, source_path=@source_path, author_name=@author_name, origin_changed_at=@origin_at,
                         cabinet_sn=@cabinet_sn, filename=@filename, filename_changed_at=@filename_at
                     WHERE id=@id
                     """, cmd =>
@@ -2019,6 +2022,7 @@ public partial class Database
                     cmd.Parameters.AddWithValue("@filename", newFilename);
                     cmd.Parameters.AddWithValue("@filename_at", newFileStamp);
                     cmd.Parameters.AddWithValue("@source_name", newSourceName);
+                    cmd.Parameters.AddWithValue("@source_path", newSourcePath);
                     cmd.Parameters.AddWithValue("@author_name", newAuthorName);
                     cmd.Parameters.AddWithValue("@origin_at", newOriginStamp);
                     cmd.Parameters.AddWithValue("@execution", newExecution);
@@ -2063,12 +2067,12 @@ public partial class Database
             ExecuteNonQuery("""
                 INSERT INTO fw_versions
                    (subtype_id, controller_id, eq_prefix, sub_prefix, hw_version, sw_version,
-                    dt_str, version_raw, filename, filename_changed_at, source_name, author_name, disk_path, local_path, description, changelog,
+                    dt_str, version_raw, filename, filename_changed_at, source_name, source_path, author_name, disk_path, local_path, description, changelog,
                     launch_types, io_map_path, instructions_path, hmi_path, executable_hint, hmi_executable_hint,
                     modbus_map_path, is_opc, request_num, cabinet_sn,
                     upload_date, archived, tags, status, released, sync_id, config_name, copy_of, execution)
                 VALUES(@subtype_id,@controller_id,@eq_prefix,@sub_prefix,@hw_version,@sw_version,
-                    @dt_str,@version_raw,@filename,@filename_at,@source_name,@author_name,@disk_path,@local_path,@description,@changelog,
+                    @dt_str,@version_raw,@filename,@filename_at,@source_name,@source_path,@author_name,@disk_path,@local_path,@description,@changelog,
                     @launch_types,@io_map_path,@instructions_path,@hmi_path,@executable_hint,@hmi_executable_hint,
                     @modbus_map_path,@is_opc,@request_num,@cabinet_sn,
                     @upload_date,@archived,@tags,@status,@released,@sync_id,@config_name,@copy_of,@execution)
@@ -2079,6 +2083,7 @@ public partial class Database
                 // (FirmwareUploadService), и перетирать его чужим значением при обновлении записи
                 // незачем — файл-то один и тот же.
                 cmd.Parameters.AddWithValue("@source_name", fv.SourceName ?? "");
+                cmd.Parameters.AddWithValue("@source_path", fv.SourcePath ?? "");
                 cmd.Parameters.AddWithValue("@author_name", fv.AuthorName ?? "");
                 // ИСПОЛНЕНИЕ едет вместе со строкой: без него прошивка «3 насоса» приезжала бы к
                 // коллеге обычной и тут же считалась заменой соседней линейки (см. FwExecution).
@@ -2712,7 +2717,7 @@ public partial class Database
         string Description, string LaunchTypes, string Tags,
         int SubtypeId, int ControllerId, string VersionRaw, string ConfigName, string Execution,
         bool ManualCurrent, string StatusChangedAt, string HintsChangedAt,
-        string SourceName, string AuthorName, string OriginChangedAt, string CabinetSn,
+        string SourceName, string SourcePath, string AuthorName, string OriginChangedAt, string CabinetSn,
         string Filename, string FilenameChangedAt);
 
     /// <summary>«Та же самая» прошивка в локальной базе: СНАЧАЛА по sync_id, и только если его нет
@@ -2735,7 +2740,7 @@ public partial class Database
             id, sync_id, status, released, archived, io_map_path, instructions_path, hmi_path,
             executable_hint, hmi_executable_hint, modbus_map_path, deleted_at, disk_path, hints_changed_at,
             description, launch_types, tags, subtype_id, controller_id, version_raw, config_name,
-            execution, manual_current, status_changed_at, source_name, author_name, origin_changed_at,
+            execution, manual_current, status_changed_at, source_name, source_path, author_name, origin_changed_at,
             cabinet_sn, filename, filename_changed_at
             """;
 
@@ -2777,7 +2782,7 @@ public partial class Database
         GetInt(r, "subtype_id"), GetInt(r, "controller_id"), GetString(r, "version_raw"), GetString(r, "config_name"),
         GetString(r, "execution"), GetInt(r, "manual_current") != 0, GetString(r, "status_changed_at"),
         GetString(r, "hints_changed_at"),
-        GetString(r, "source_name"), GetString(r, "author_name"), GetString(r, "origin_changed_at"),
+        GetString(r, "source_name"), GetString(r, "source_path"), GetString(r, "author_name"), GetString(r, "origin_changed_at"),
         GetString(r, "cabinet_sn"), GetString(r, "filename"), GetString(r, "filename_changed_at"));
 
     private (int Id, string Name, int Prefix, int SortOrder, string SyncId, string UpdatedAt)? FindBySyncOrName(string table, string syncId, string nameCol, string name)

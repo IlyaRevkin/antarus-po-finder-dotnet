@@ -14,7 +14,7 @@ using AntarusPoFinder.Core.Services;
 // человеком через модерацию, и перебивать его подбором нельзя.
 //
 // Вывод — таблица с разделителем табуляцией, чтобы её можно было открыть в Excel и отдать глазами:
-//   итог <tab> версия <tab> файл в «ПО» <tab> имя или кандидаты
+//   итог <tab> версия <tab> файл в «ПО» <tab> имя или кандидаты <tab> путь к исходнику
 //
 // Отчёт пишется СВОИМ кодом в UTF-8 (--report), а не перенаправлением консоли. Перенаправление в
 // PowerShell даёт UTF-16 либо кодовую страницу консоли, и русские имена — то единственное, ради
@@ -113,7 +113,7 @@ void Row(string line)
 
 using var database = new Database(db);
 var versions = database.GetAllFwVersionsWithNames(includeArchived: true);
-Row("итог\tверсия\tфайл в «ПО»\tимя или кандидаты");
+Row("итог\tверсия\tфайл в «ПО»\tимя или кандидаты\tпуть к исходнику");
 
 int matched = 0, ambiguous = 0, mismatch = 0, none = 0, noFile = 0, hadName = 0, written = 0;
 foreach (var v in versions)
@@ -154,10 +154,10 @@ foreach (var v in versions)
     {
         case MatchKind.Matched:
             matched++;
-            Row($"ВОССТАНОВЛЕНО\t{v.VersionRaw}\t{v.Filename}\t{result.Name}");
+            Row($"ВОССТАНОВЛЕНО\t{v.VersionRaw}\t{v.Filename}\t{result.Name}\t{result.Path}");
             if (apply && v.Id is { } id)
             {
-                database.UpdateFwVersion(id, sourceName: result.Name);
+                database.UpdateFwVersion(id, sourceName: result.Name, sourcePath: result.Path);
                 written++;
             }
             break;

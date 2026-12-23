@@ -1025,6 +1025,7 @@ public partial class SearchView : UserControl
             // залил в контроллер, скачал локально (см. RecordUsage).
             card.OpenFolderRequested += (s, _) => OpenFirmwareFolder(((FirmwareCard)s!).Result);
             card.OpenServerFolderRequested += (s, _) => OpenServerFolder(((FirmwareCard)s!).Result);
+            card.OpenSourceFolderRequested += (s, _) => OpenSourceFolder(((FirmwareCard)s!).Result);
             card.OpenPlcRequested += (s, _) => { RecordUsage(((FirmwareCard)s!).Result); OpenPlc((FirmwareCard)s!); };
             card.OpenHmiRequested += (s, _) => { RecordUsage(((FirmwareCard)s!).Result); OpenHmi(((FirmwareCard)s!).Result); };
             card.OpenLfsRequested += (s, _) =>
@@ -2840,6 +2841,33 @@ public partial class SearchView : UserControl
             return;
         }
         Services.ShellOpen.Folder(dir, "Открыть папку на сервере");
+    }
+
+    /// <summary>Открыть папку, где прошивка лежит в исходной раскладке диска, с выделенным файлом.
+    /// Выделенным, а не просто папку: в архивных папках автора соседних сборок лежит по нескольку, и
+    /// «та самая» — ровно тот файл, чьё содержимое совпало с выложенным (см. SourceNameMatcher).</summary>
+    private void OpenSourceFolder(HierarchyResult result)
+    {
+        var path = result.SourcePath ?? "";
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            AppMessageBox.Show("У этой версии не записано, где лежит исходная прошивка.",
+                "Открыть папку исходника", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        // Файл могли перенести или переименовать уже после того, как путь записали. Тогда папка
+        // обычно на месте — открываем её, это полезнее отказа.
+        if (File.Exists(path)) { Services.ShellOpen.Select(path, "Открыть папку исходника"); return; }
+        var dir = Path.GetDirectoryName(path) ?? "";
+        if (dir.Length > 0 && Directory.Exists(dir))
+        {
+            AppMessageBox.Show($"Исходного файла на месте уже нет:\n{path}\n\nОткрываю папку, где он лежал.",
+                "Открыть папку исходника", MessageBoxButton.OK, MessageBoxImage.Information);
+            Services.ShellOpen.Folder(dir, "Открыть папку исходника");
+            return;
+        }
+        AppMessageBox.Show($"Папка с исходной прошивкой недоступна:\n{path}",
+            "Открыть папку исходника", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
     /// <summary>Откуда брать файлы ВЫБРАННОГО на карточке исполнения — один ответ на все действия

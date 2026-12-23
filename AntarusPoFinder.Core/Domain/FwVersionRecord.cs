@@ -24,6 +24,12 @@ public class FwVersionRecord
     /// появления столбца.</summary>
     public string SourceName { get; set; } = "";
 
+    /// <summary>Полный путь к исходному файлу прошивки в старой раскладке диска
+    /// (столбец fw_versions.source_path). Нужен, чтобы от карточки можно было одним переходом
+    /// попасть туда, где прошивка лежит у своего автора, — по одному имени её пришлось бы искать
+    /// по сетевой папке руками. Пусто — исходник не найден или его и не было.</summary>
+    public string SourcePath { get; set; } = "";
+
     /// <summary>Когда последний раз правили «откуда прошивка» — исходное название или автора.
     /// По ней обмен решает, чьё значение свежее (см. Database.cs, origin_changed_at).</summary>
     public string OriginChangedAt { get; set; } = "";

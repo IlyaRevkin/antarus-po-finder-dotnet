@@ -44,6 +44,11 @@ public class HierarchyResult
     /// программы.</summary>
     public string SourceName { get; init; } = "";
 
+    /// <summary>Полный путь к исходному файлу в старой раскладке диска (fw_versions.source_path).
+    /// По нему карточка открывает папку, где прошивка лежит у своего автора. Пусто — исходник не
+    /// найден или его и не было.</summary>
+    public string SourcePath { get; init; } = "";
+
     /// <summary>Кто загрузил прошивку (fw_versions.author_name). Пусто у старых записей.</summary>
     public string AuthorName { get; init; } = "";
 
@@ -268,6 +273,7 @@ public static class SearchService
             IsOnModeration = row.IsOnModeration,
             ModerationVersions = moderationVersions?.Select(r => r.DisplayVersion).ToArray() ?? Array.Empty<string>(),
             SourceName = row.SourceName,
+            SourcePath = row.SourcePath,
             AuthorName = row.AuthorName,
             Description = row.Description,
             Tags = row.Tags,

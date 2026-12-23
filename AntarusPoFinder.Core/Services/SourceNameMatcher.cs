@@ -18,7 +18,9 @@ public enum MatchKind
     Matched,
 }
 
-public sealed record MatchResult(MatchKind Kind, string Name, IReadOnlyList<string> Candidates);
+/// <summary>Итог подбора. <paramref name="Path"/> заполняется только при <see cref="MatchKind.Matched"/>:
+/// по нему карточка откроет папку, где прошивка лежит у своего автора.</summary>
+public sealed record MatchResult(MatchKind Kind, string Name, IReadOnlyList<string> Candidates, string Path = "");
 
 /// <summary>
 /// ВОССТАНОВЛЕНИЕ ИСХОДНЫХ НАЗВАНИЙ ПРОШИВОК.
@@ -86,7 +88,7 @@ public sealed class SourceNameMatcher
         {
             var theirs = hash(candidate.Path);
             if (theirs.Length != 0 && string.Equals(theirs, mine, StringComparison.OrdinalIgnoreCase))
-                return new MatchResult(MatchKind.Matched, candidate.Name, names);
+                return new MatchResult(MatchKind.Matched, candidate.Name, names, candidate.Path);
         }
         return new MatchResult(MatchKind.ContentMismatch, "", names);
     }
