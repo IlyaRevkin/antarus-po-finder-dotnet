@@ -27,6 +27,11 @@ public class FwVersionRecord
     /// <summary>Когда последний раз правили «откуда прошивка» — исходное название или автора.
     /// По ней обмен решает, чьё значение свежее (см. Database.cs, origin_changed_at).</summary>
     public string OriginChangedAt { get; set; } = "";
+
+    /// <summary>Когда файл прошивки переименовали на диске (fw_versions.filename_changed_at). По ней
+    /// обмен решает, чьё имя свежее: файл лежит в общей папке версии, а переименовывает его
+    /// операция над диском на одной машине. Пусто — имя не меняли, и тогда обмен его не трогает.</summary>
+    public string FilenameChangedAt { get; set; } = "";
     public string DiskPath { get; set; } = "";
     public string LocalPath { get; set; } = "";
     public string Description { get; set; } = "";

@@ -331,7 +331,7 @@ public partial class Database
 
         using var r = ExecuteReader($"""
             SELECT fv.version_raw, fv.hw_version, fv.sw_version, fv.eq_prefix, fv.sub_prefix,
-                   fv.dt_str, fv.filename, fv.disk_path, fv.local_path, fv.description,
+                   fv.dt_str, fv.filename, fv.filename_changed_at, fv.disk_path, fv.local_path, fv.description,
                    fv.changelog, fv.launch_types, fv.io_map_path, fv.instructions_path,
                    fv.is_opc, fv.request_num, fv.cabinet_sn, fv.upload_date, fv.archived, fv.tags,
                    fv.status, fv.released, fv.hmi_path, fv.executable_hint, fv.hmi_executable_hint,
@@ -352,10 +352,13 @@ public partial class Database
             {
                 VersionRaw = r.GetString(0), HwVersion = r.GetInt32(1), SwVersion = r.GetInt32(2),
                 EqPrefix = r.GetInt32(3), SubPrefix = r.GetInt32(4), DtStr = r.GetString(5),
-                Filename = r.GetString(6), DiskPath = r.GetString(7), LocalPath = r.GetString(8),
-                Description = r.GetString(9), Changelog = r.GetString(10), LaunchTypes = r.GetString(11),
-                IoMapPath = r.GetString(12), InstructionsPath = r.GetString(13), IsOpc = r.GetInt32(14),
-                RequestNum = r.GetString(15), CabinetSn = GetString(r, "cabinet_sn"),
+                Filename = GetString(r, "filename"), FilenameChangedAt = GetString(r, "filename_changed_at"),
+                DiskPath = GetString(r, "disk_path"), LocalPath = GetString(r, "local_path"),
+                Description = GetString(r, "description"), Changelog = GetString(r, "changelog"),
+                LaunchTypes = GetString(r, "launch_types", "[]"),
+                IoMapPath = GetString(r, "io_map_path"), InstructionsPath = GetString(r, "instructions_path"),
+                IsOpc = GetInt(r, "is_opc"),
+                RequestNum = GetString(r, "request_num"), CabinetSn = GetString(r, "cabinet_sn"),
                 UploadDate = GetString(r, "upload_date"), Archived = GetInt(r, "archived"),
                 Tags = GetString(r, "tags"), Status = GetString(r, "status"), Released = GetInt(r, "released"),
                 HmiPath = GetString(r, "hmi_path"), ExecutableHint = GetString(r, "executable_hint"),
@@ -1943,7 +1946,20 @@ public partial class Database
                 // запись. До этой правки поле не ездило вовсе — см. CabinetSn в HierarchyExportData.
                 var newCabinetSn = Backfill(existingRow.CabinetSn ?? "", fv.CabinetSn ?? "");
 
-                var fieldsChanged = newCabinetSn != (existingRow.CabinetSn ?? "") ||
+                // ИМЯ ФАЙЛА НА ДИСКЕ. Файл лежит в общей папке версии, то есть имя у всех одно, —
+                // но переименовывает его операция над диском на ОДНОЙ машине («Перестроить
+                // структуру диска», чистильщик). Побеждает более поздняя правка; отметок нет ни у
+                // кого (старый снимок, никто не переименовывал) — имя не трогаем вовсе, как было до
+                // этой правки. Пустое имя не приезжает никогда: стирать им своё нельзя.
+                var incomingFileStamp = fv.FilenameChangedAt ?? "";
+                var localFileStamp = existingRow.FilenameChangedAt ?? "";
+                var incomingFileWins = !string.IsNullOrWhiteSpace(fv.Filename)
+                                       && string.CompareOrdinal(incomingFileStamp, localFileStamp) > 0;
+                var newFilename = incomingFileWins ? fv.Filename : existingRow.Filename ?? "";
+                var newFileStamp = incomingFileWins ? incomingFileStamp : localFileStamp;
+
+                var fieldsChanged = newFilename != (existingRow.Filename ?? "") ||
+                                    newCabinetSn != (existingRow.CabinetSn ?? "") ||
                                     newSourceName != (existingRow.SourceName ?? "") ||
                                     newAuthorName != (existingRow.AuthorName ?? "") ||
                                     newIoMap != localIoMap || newInstr != localInstr || newHmi != localHmi ||
@@ -1995,11 +2011,13 @@ public partial class Database
                         description=@desc, launch_types=@lt, tags=@tags, execution=@execution,
                         status_changed_at=@st_at, hints_changed_at=@hints_at,
                         source_name=@source_name, author_name=@author_name, origin_changed_at=@origin_at,
-                        cabinet_sn=@cabinet_sn
+                        cabinet_sn=@cabinet_sn, filename=@filename, filename_changed_at=@filename_at
                     WHERE id=@id
                     """, cmd =>
                 {
                     cmd.Parameters.AddWithValue("@cabinet_sn", newCabinetSn);
+                    cmd.Parameters.AddWithValue("@filename", newFilename);
+                    cmd.Parameters.AddWithValue("@filename_at", newFileStamp);
                     cmd.Parameters.AddWithValue("@source_name", newSourceName);
                     cmd.Parameters.AddWithValue("@author_name", newAuthorName);
                     cmd.Parameters.AddWithValue("@origin_at", newOriginStamp);
@@ -2045,12 +2063,12 @@ public partial class Database
             ExecuteNonQuery("""
                 INSERT INTO fw_versions
                    (subtype_id, controller_id, eq_prefix, sub_prefix, hw_version, sw_version,
-                    dt_str, version_raw, filename, source_name, author_name, disk_path, local_path, description, changelog,
+                    dt_str, version_raw, filename, filename_changed_at, source_name, author_name, disk_path, local_path, description, changelog,
                     launch_types, io_map_path, instructions_path, hmi_path, executable_hint, hmi_executable_hint,
                     modbus_map_path, is_opc, request_num, cabinet_sn,
                     upload_date, archived, tags, status, released, sync_id, config_name, copy_of, execution)
                 VALUES(@subtype_id,@controller_id,@eq_prefix,@sub_prefix,@hw_version,@sw_version,
-                    @dt_str,@version_raw,@filename,@source_name,@author_name,@disk_path,@local_path,@description,@changelog,
+                    @dt_str,@version_raw,@filename,@filename_at,@source_name,@author_name,@disk_path,@local_path,@description,@changelog,
                     @launch_types,@io_map_path,@instructions_path,@hmi_path,@executable_hint,@hmi_executable_hint,
                     @modbus_map_path,@is_opc,@request_num,@cabinet_sn,
                     @upload_date,@archived,@tags,@status,@released,@sync_id,@config_name,@copy_of,@execution)
@@ -2101,6 +2119,9 @@ public partial class Database
                 // коллеги не достраивалось ни имя файла, ни копируемый номер версии (см. CabinetSn
                 // в HierarchyExportData).
                 cmd.Parameters.AddWithValue("@cabinet_sn", fv.CabinetSn ?? "");
+                // Отметка переименования едет вместе с именем: иначе следующая же синхронизация с
+                // машины, которая о переименовании не знает, выглядела бы свежее.
+                cmd.Parameters.AddWithValue("@filename_at", fv.FilenameChangedAt ?? "");
                 cmd.Parameters.AddWithValue("@upload_date", string.IsNullOrEmpty(fv.UploadDate) ? NowIso() : fv.UploadDate);
                 cmd.Parameters.AddWithValue("@archived", fv.Archived);
                 cmd.Parameters.AddWithValue("@tags", fv.Tags);
@@ -2691,7 +2712,8 @@ public partial class Database
         string Description, string LaunchTypes, string Tags,
         int SubtypeId, int ControllerId, string VersionRaw, string ConfigName, string Execution,
         bool ManualCurrent, string StatusChangedAt, string HintsChangedAt,
-        string SourceName, string AuthorName, string OriginChangedAt, string CabinetSn);
+        string SourceName, string AuthorName, string OriginChangedAt, string CabinetSn,
+        string Filename, string FilenameChangedAt);
 
     /// <summary>«Та же самая» прошивка в локальной базе: СНАЧАЛА по sync_id, и только если его нет
     /// (или строка по нему не нашлась) — по прежнему натуральному ключу подтип+контроллер+version_raw.
@@ -2714,7 +2736,7 @@ public partial class Database
             executable_hint, hmi_executable_hint, modbus_map_path, deleted_at, disk_path, hints_changed_at,
             description, launch_types, tags, subtype_id, controller_id, version_raw, config_name,
             execution, manual_current, status_changed_at, source_name, author_name, origin_changed_at,
-            cabinet_sn
+            cabinet_sn, filename, filename_changed_at
             """;
 
         if (!string.IsNullOrEmpty(syncId))
@@ -2756,7 +2778,7 @@ public partial class Database
         GetString(r, "execution"), GetInt(r, "manual_current") != 0, GetString(r, "status_changed_at"),
         GetString(r, "hints_changed_at"),
         GetString(r, "source_name"), GetString(r, "author_name"), GetString(r, "origin_changed_at"),
-        GetString(r, "cabinet_sn"));
+        GetString(r, "cabinet_sn"), GetString(r, "filename"), GetString(r, "filename_changed_at"));
 
     private (int Id, string Name, int Prefix, int SortOrder, string SyncId, string UpdatedAt)? FindBySyncOrName(string table, string syncId, string nameCol, string name)
     {

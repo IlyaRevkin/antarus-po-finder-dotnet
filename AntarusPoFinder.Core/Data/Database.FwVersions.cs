@@ -21,13 +21,15 @@ public partial class Database
                 launch_types,io_map_path,instructions_path,hmi_path,executable_hint,hmi_executable_hint,
                 modbus_map_path,
                 is_opc,request_num,cabinet_sn,archived,
-                upload_date,tags,author_id,status,sync_id,config_name,copy_of,execution,source_name,author_name)
+                upload_date,tags,author_id,status,sync_id,config_name,copy_of,execution,source_name,author_name,
+                filename_changed_at)
             VALUES(@subtype_id,@controller_id,@eq_prefix,@sub_prefix,@hw_version,@sw_version,
                 @dt_str,@version_raw,@filename,@disk_path,@local_path,@description,@changelog,
                 @launch_types,@io_map_path,@instructions_path,@hmi_path,@executable_hint,@hmi_executable_hint,
                 @modbus_map_path,
                 @is_opc,@request_num,@cabinet_sn,0,
-                @upload_date,@tags,@author_id,@status,@sync_id,@config_name,@copy_of,@execution,@source_name,@author_name)
+                @upload_date,@tags,@author_id,@status,@sync_id,@config_name,@copy_of,@execution,@source_name,@author_name,
+                @filename_at)
             """, cmd =>
         {
             // Пусто у обычной загрузки; непустым его заводит только FirmwareConfigService (вариант
@@ -55,6 +57,11 @@ public partial class Database
             cmd.Parameters.AddWithValue("@source_name", v.SourceName ?? "");
             cmd.Parameters.AddWithValue("@author_name", v.AuthorName ?? "");
             cmd.Parameters.AddWithValue("@filename", v.Filename);
+            // Отметка имени ставится уже при заведении строки: загрузка кладёт файл на диск под этим
+            // именем, то есть знает его достовернее, чем запись, собранная у коллеги обходом диска.
+            // Дальше имя меняет только переименование на диске, и побеждает более поздняя отметка
+            // (см. filename_changed_at в Database.cs).
+            cmd.Parameters.AddWithValue("@filename_at", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff"));
             cmd.Parameters.AddWithValue("@disk_path", v.DiskPath);
             cmd.Parameters.AddWithValue("@local_path", v.LocalPath);
             cmd.Parameters.AddWithValue("@description", v.Description);
@@ -162,19 +169,28 @@ public partial class Database
     /// <returns>Сколько строк затронуто — для журнала миграции.</returns>
     public int RenameFirmwareFileRecords(string diskPath, string oldName, string newName)
     {
+        // Отметки времени — то, по чему обмен решит, чьё значение свежее. Без них переименование
+        // оставалось местным: файл на общем диске уже назывался по-новому, а у коллег в базе и в
+        // карточке стояло прежнее имя (см. filename_changed_at в Database.cs). Точность до
+        // миллисекунд — как у hints_changed_at, и по той же причине: две правки в одну секунду
+        // иначе неразличимы.
+        var stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff");
+
         var affected = ExecuteNonQuery(
-            "UPDATE fw_versions SET filename=@new WHERE disk_path=@dir AND filename=@old",
+            "UPDATE fw_versions SET filename=@new, filename_changed_at=@at WHERE disk_path=@dir AND filename=@old",
             cmd =>
             {
                 cmd.Parameters.AddWithValue("@new", newName);
+                cmd.Parameters.AddWithValue("@at", stamp);
                 cmd.Parameters.AddWithValue("@dir", diskPath);
                 cmd.Parameters.AddWithValue("@old", oldName);
             });
         affected += ExecuteNonQuery(
-            "UPDATE fw_versions SET executable_hint=@new WHERE disk_path=@dir AND executable_hint=@old",
+            "UPDATE fw_versions SET executable_hint=@new, hints_changed_at=@at WHERE disk_path=@dir AND executable_hint=@old",
             cmd =>
             {
                 cmd.Parameters.AddWithValue("@new", newName);
+                cmd.Parameters.AddWithValue("@at", stamp);
                 cmd.Parameters.AddWithValue("@dir", diskPath);
                 cmd.Parameters.AddWithValue("@old", oldName);
             });
@@ -1491,6 +1507,7 @@ public partial class Database
             Execution = GetString(r, "execution"),
             SourceName = GetString(r, "source_name"),
             OriginChangedAt = GetString(r, "origin_changed_at"),
+            FilenameChangedAt = GetString(r, "filename_changed_at"),
             AuthorName = GetString(r, "author_name"),
         };
     }

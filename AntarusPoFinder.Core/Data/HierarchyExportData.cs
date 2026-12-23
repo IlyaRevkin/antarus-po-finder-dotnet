@@ -141,6 +141,11 @@ public class ExportedFwVersion
     [JsonPropertyName("sub_prefix")] public int SubPrefix { get; set; }
     [JsonPropertyName("dt_str")] public string DtStr { get; set; } = "";
     [JsonPropertyName("filename")] public string Filename { get; set; } = "";
+
+    /// <summary>Когда файл прошивки переименовали на диске (fw_versions.filename_changed_at).
+    /// По ней приём решает, чьё имя свежее. Пусто у снимка со старой версии программы и у записей,
+    /// которых переименование не касалось, — тогда имя у получателя не трогается, как и раньше.</summary>
+    [JsonPropertyName("filename_changed_at")] public string FilenameChangedAt { get; set; } = "";
     [JsonPropertyName("disk_path")] public string DiskPath { get; set; } = "";
     [JsonPropertyName("local_path")] public string LocalPath { get; set; } = "";
     [JsonPropertyName("description")] public string Description { get; set; } = "";
