@@ -416,6 +416,9 @@ public partial class LoaderDialog : Window
         // Итоги ПРОШЛОЙ попытки к этой не относятся: «Повторить попытку» после остановки иначе
         // отчиталась бы об остановке снова, даже если на этот раз всё прошло.
         Succeeded = false;
+        // Отпечаток прошлой попытки к этой не относится: иначе повтор после смены файла ушёл бы в
+        // хранилище с хешем того, что заливали до смены, — ровно той записи, которой верить нельзя.
+        _fingerprint = null;
         _cancelRequested = false;
         SetRunning(true);
         _cts = new CancellationTokenSource();
@@ -565,6 +568,8 @@ public partial class LoaderDialog : Window
                 Version = _job.VersionName,
                 Artifact = _job.SourcePath,
                 ArtifactType = System.IO.Path.GetExtension(_job.SourcePath ?? "").TrimStart('.').ToLowerInvariant(),
+                ArtifactSha256 = _fingerprint?.Short ?? "",
+                ArtifactLength = _fingerprint?.Length ?? -1,
                 Preparation = _preparation is { } chosen ? chosen.ToString() : "",
                 Connection = _connectionState is { } conn
                     ? $"{LoaderConnectionSettings.ModeToConfig(conn.Chosen)}/" +
@@ -760,6 +765,14 @@ public partial class LoaderDialog : Window
 
         var localSource = await Task.Run(() => workspace.Import(source), cancellationToken);
         AppendLog($"Локальная копия готова: {localSource}", LoaderLogLevel.Success);
+
+        // ОТПЕЧАТОК ТОГО, ЧТО УЕДЕТ В ПЛК. Считается здесь, а не на карточке версии, по двум
+        // причинам. Первая: в контроллер уходит именно эта копия, и хеш источника отвечал бы на
+        // другой вопрос. Вторая: сюда приходит и повторная попытка, и заливка после смены файла —
+        // каждый прогон делает свою рабочую область и свой импорт, значит и свой отпечаток, а не
+        // тянет запись от прошлого раза (см. DeployFingerprint).
+        _fingerprint = await DeployFingerprint.ComputeAsync(localSource, cancellationToken);
+        AppendLog(_fingerprint.LogLine, _fingerprint.Ok ? LoaderLogLevel.Info : LoaderLogLevel.Warning);
 
         var isPslSource = string.Equals(
             Path.GetExtension(source), LoaderFiles.PslExtension, StringComparison.OrdinalIgnoreCase);
@@ -1042,6 +1055,10 @@ public partial class LoaderDialog : Window
         FailureHintBox.Visibility = Visibility.Collapsed;
         SwitchConnectionBtn.Visibility = Visibility.Collapsed;
     }
+
+    /// <summary>Отпечаток файла, ушедшего в ПЛК в ТЕКУЩЕМ прогоне. Хранится полем, потому что
+    /// запись диагностики собирается уже после операции, когда рабочей области может не быть.</summary>
+    private DeployFingerprint? _fingerprint;
 
     /// <summary>Текст последнего отказа и сколько раз подряд он повторился. Повтор считается именно
     /// по тексту: одна и та же ошибка подряд — признак, что человек жмёт кнопку, ничего не меняя,
