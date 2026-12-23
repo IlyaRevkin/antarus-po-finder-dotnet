@@ -44,8 +44,15 @@ public partial class App : Application
     // production default) leaves the exact original fixed names untouched.
     private static readonly string InstanceIdSuffix =
         Environment.GetEnvironmentVariable("ANTARUS_TEST_INSTANCE_ID") is { Length: > 0 } id ? $"_{id}" : "";
-    private static readonly string InstanceMutexName = "AntarusPoFinder_SingleInstance_5B2E1A" + InstanceIdSuffix;
-    private static readonly string ShowRequestEventName = "AntarusPoFinder_ShowRequest_5B2E1A" + InstanceIdSuffix;
+    // СТАБИЛЬНАЯ ПРОГРАММА И БЕТА — РАЗНЫЕ ПРИЛОЖЕНИЯ, значит и замок у каждого свой. Общее имя
+    // мьютекса делало ровно обратное тому, ради чего бету вынесли отдельно: при запущенной рабочей
+    // программе ярлык беты МОЛЧА поднимал на передний план рабочее окно и закрывался. Человек видел
+    // знакомое окно, считал, что смотрит бету, и отчитывался о ней по работе старой версии. Имя
+    // берётся из AppIdentity, а не из имени файла или настройки, по той же причине, что и всё
+    // остальное отличие беты (см. AppIdentity): настройку можно привезти с чужой машины.
+    private static readonly string InstanceKind = AppIdentity.IsBeta ? "_Beta" : "";
+    private static readonly string InstanceMutexName = "AntarusPoFinder_SingleInstance_5B2E1A" + InstanceKind + InstanceIdSuffix;
+    private static readonly string ShowRequestEventName = "AntarusPoFinder_ShowRequest_5B2E1A" + InstanceKind + InstanceIdSuffix;
     /// <summary>Значение отсюда НИКОГДА не читают — поле существует ровно затем, чтобы держать
     /// мьютекс живым на всё время работы приложения. Локальная переменная в OnStartup дала бы сборщику
     /// право собрать мьютекс сразу после выхода из метода, финализатор освободил бы его, и вторая
