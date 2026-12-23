@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using AntarusPoFinder.Core.Domain;
@@ -80,10 +80,20 @@ public static class VersionLayout
     /// проверка и появилась.
     ///
     /// «ОПЦ» и «Паспорт» тоже считаются своими: это соседние узлы иерархии, а не части проекта, и
-    /// затаскивать их внутрь «Прошивка\» нельзя (см. HierarchyFolders).</summary>
+    /// затаскивать их внутрь «Прошивка\» нельзя (см. HierarchyFolders).
+    ///
+    /// ⚠️ «Доп. материалы» — ТОЖЕ своя папка, и её отсутствие здесь стоило дорого. В
+    /// <see cref="SlotFolderNames"/> она намеренно не входит (её заводят по надобности, а не у каждой
+    /// версии), и из-за этого считалась подпапкой распакованного проекта: отчёт чистки диска от
+    /// 23.12.2026 по рабочему диску — 292 предложения утащить её внутрь «Прошивка\» из 628 находок
+    /// всего, и ровно то же сделала бы «Перестроить структуру диска», не спрашивая. Попутно её
+    /// присутствие означало «в корне версии лежит распакованный проект», отчего частью проекта
+    /// признавалась и папка HMI — ещё 38 находок. Жалоба Ильи «чистка странно отрабатывает, хочет
+    /// чот чистить прошивки нормальные» — про это.</summary>
     public static bool IsVersionOwnFolder(string folderName) =>
         string.Equals(folderName, FirmwareFolderName, StringComparison.OrdinalIgnoreCase)
         || SlotFolderNames.Any(slot => string.Equals(folderName, slot, StringComparison.OrdinalIgnoreCase))
+        || string.Equals(folderName, ExtrasFolderName, StringComparison.OrdinalIgnoreCase)
         || string.Equals(folderName, HierarchyFolders.Opc, StringComparison.OrdinalIgnoreCase)
         || string.Equals(folderName, HierarchyFolders.Passports, StringComparison.OrdinalIgnoreCase);
 
