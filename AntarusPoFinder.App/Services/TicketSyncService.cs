@@ -7,24 +7,10 @@ using AntarusPoFinder.Core.Services.RemoteAssist;
 
 namespace AntarusPoFinder.App.Services;
 
-/// <summary>Событие тикета (создание или смена статуса), одно на файл. Каждое событие — свой файл
-/// в общей папке на сетевом диске (maildir-стиль), а не строки в одном общем журнале: несколько
-/// компьютеров пишут независимо и одновременно, и добавление отдельных файлов не требует
-/// блокировок/чтения-изменения-записи одного файла по SMB, в отличие от единого append-only лога.
-/// Идемпотентно на приёме (см. Database.InsertTicketIfMissing/ApplyTicketStatusIfNewer), так что
-/// повторная обработка одного и того же файла — не проблема.</summary>
-public record TicketEvent(
-    string EventId, string TicketId, string EventType,
-    string? TicketType, string? Text, string Status,
-    string CreatedBy, string CreatedByRole, string At,
-    // Критичность и ссылка на прошивку — только у багов прошивок. Со значениями по умолчанию,
-    // чтобы события, лежащие на диске с прошлой версии, разбирались по-прежнему, а не терялись целиком.
-    string? Severity = null, string? FwSyncId = null, string? FwLabel = null, string? RustDeskId = null,
-    string? MachineName = null, string? RemoteAccessPassword = null,
-    string? RemoteAccessExpiresAt = null, string? RemoteAccessUpdatedAt = null, string? ManualRequestId = null)
-{
-    public override string ToString() => $"TicketEvent {{ TicketId = {TicketId}, EventType = {EventType}, RemoteAccessPassword = <скрыт> }}";
-}
+// Запись события и его имя файла переехали в Core (Core/Services/TicketEvents.cs): тем же
+// форматом пишет консольный tools/TicketClose, у которого WPF-сборки нет и быть не должно.
+// Алиас оставлен, чтобы прежние имена в App продолжали работать.
+using TicketEvent = AntarusPoFinder.Core.Services.TicketEvent;
 
 /// <summary>Синхронизация тикетов между машинами через тот же сетевой «Конфиг» канал, что и
 /// ConfigSyncService, но отдельным механизмом: ConfigSyncService каждый раз перезаписывает единый
@@ -65,11 +51,8 @@ public static class TicketSyncService
         return (FileNameFor(ev), JsonSerializer.Serialize(ev));
     }
 
-    public static (string Filename, string Payload) BuildStatusEvent(string ticketId, string status, string by, string role, string atIso)
-    {
-        var ev = new TicketEvent(Guid.NewGuid().ToString(), ticketId, "status", null, null, status, by, role, atIso);
-        return (FileNameFor(ev), JsonSerializer.Serialize(ev));
-    }
+    public static (string Filename, string Payload) BuildStatusEvent(string ticketId, string status, string by, string role, string atIso) =>
+        TicketEvents.BuildStatus(ticketId, status, by, role, atIso);
 
     /// <summary>Заводит тикет целиком: строка в локальной базе, событие в исходящую очередь и
     /// попытка сразу отправить её на диск. Одна точка на всех, кто создаёт тикеты (страница «Тикеты»
@@ -153,8 +136,7 @@ public static class TicketSyncService
         catch { /* очередь автовыгрузки не имеет права помешать работе с тикетом */ }
     }
 
-    private static string FileNameFor(TicketEvent ev) =>
-        $"{DateTime.UtcNow:yyyyMMdd_HHmmssfff}_{ev.EventType}_{ev.EventId}.json";
+    private static string FileNameFor(TicketEvent ev) => TicketEvents.FileNameFor(ev);
 
     /// <summary>Writes every not-yet-sent event this machine has queued (see Database.
     /// EnqueueTicketOutbox — filled at the moment a ticket is created/its status changed) onto the
