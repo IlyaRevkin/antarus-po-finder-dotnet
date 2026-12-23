@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Linq;
 using AntarusPoFinder.App.Views;
 using AntarusPoFinder.Core.Data;
@@ -38,6 +38,59 @@ public class SearchFilterLogicTests
         Assert.Equal(2, result.Count);
         Assert.Contains(result, o => o.Id == 101);
         Assert.Contains(result, o => o.Id == 202);
+    }
+
+    /// <summary>Порядок вариантов — справочника, а не алфавита. Дословно: «не в алфавитном порядке
+    /// в выпадающем списке выдавать, а по фактическому номеру типа подтипа: 1 ПЖ, 2 его. И также с
+    /// подтипами». Алфавит ставил бы «ВЗУ» первым, хотя в справочнике, на диске и в заявках порядок
+    /// другой.</summary>
+    [Fact]
+    public void DedupeFilterOptions_SortsByDirectoryOrder_NotAlphabet()
+    {
+        var options = new[]
+        {
+            new SearchView.FilterOption("ВЗУ", Id: 3, Order: 3),
+            new SearchView.FilterOption("ПЖ", Id: 1, Order: 1),
+            new SearchView.FilterOption("НГР", Id: 2, Order: 2),
+        };
+
+        var result = SearchView.DedupeFilterOptions(options);
+
+        Assert.Equal(new[] { "ПЖ", "НГР", "ВЗУ" }, result.Select(o => o.Label));
+    }
+
+    /// <summary>Варианты без порядка (расширения схем и прочее, где справочника нет) идут после
+    /// упорядоченных и между собой — по алфавиту, как и раньше.</summary>
+    [Fact]
+    public void DedupeFilterOptions_OptionsWithoutOrderGoLast_Alphabetically()
+    {
+        var options = new[]
+        {
+            new SearchView.FilterOption("яблоко", Text: "яблоко"),
+            new SearchView.FilterOption("ВЗУ", Id: 3, Order: 3),
+            new SearchView.FilterOption("арбуз", Text: "арбуз"),
+            new SearchView.FilterOption("ПЖ", Id: 1, Order: 1),
+        };
+
+        var result = SearchView.DedupeFilterOptions(options);
+
+        Assert.Equal(new[] { "ПЖ", "ВЗУ", "арбуз", "яблоко" }, result.Select(o => o.Label));
+    }
+
+    /// <summary>Одинаковый порядок (так бывает у подтипов разных типов шкафа, когда тип не выбран)
+    /// не делает список случайным: внутри одного номера остаётся прежняя сортировка по подписи.</summary>
+    [Fact]
+    public void DedupeFilterOptions_SameOrder_FallsBackToLabel()
+    {
+        var options = new[]
+        {
+            new SearchView.FilterOption("НГР: 2.0", Id: 2, Order: 5),
+            new SearchView.FilterOption("ВЗУ: 2.0", Id: 1, Order: 5),
+        };
+
+        var result = SearchView.DedupeFilterOptions(options);
+
+        Assert.Equal(new[] { "ВЗУ: 2.0", "НГР: 2.0" }, result.Select(o => o.Label));
     }
 
     [Fact]

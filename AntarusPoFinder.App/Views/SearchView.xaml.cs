@@ -224,7 +224,12 @@ public partial class SearchView : UserControl
     /// <summary>internal (не private) — только чтобы DedupeFilterOptions/SubtypeFilterLabel ниже
     /// можно было проверить тестом напрямую, без поднятия самого WPF-контрола (см. AssemblyInfo.cs,
     /// InternalsVisibleTo("AntarusPoFinder.Tests") — уже используется так же для AppUpdateService).</summary>
-    internal sealed record FilterOption(string Label, int? Id = null, string? Text = null);
+    /// <param name="Order">Место в справочнике (sort_order), по которому список и выстраивается.
+    /// Дословно: «не в алфавитном порядке в выпадающем списке выдавать, а по фактическому номеру
+    /// типа подтипа: 1 ПЖ, 2 его. И также с подтипами». Алфавит ставит «ВЗУ» перед «ПЖ», хотя в
+    /// справочнике, на диске и в голове у людей порядок другой. null — порядка нет (расширения и
+    /// прочее), такие варианты сортируются по подписи и идут после упорядоченных.</param>
+    internal sealed record FilterOption(string Label, int? Id = null, string? Text = null, int? Order = null);
 
     private enum SearchMode { Firmware, Params, ParamTables, Schemas }
 
@@ -258,12 +263,14 @@ public partial class SearchView : UserControl
         var controllers = _services.Db.GetAllControllerModels();
 
         FillFilter(FilterGroupCombo, "Тип шкафа: любой",
-            groups.Where(g => g.Id is not null).Select(g => new FilterOption(g.Name, g.Id)));
+            groups.Where(g => g.Id is not null).Select(g => new FilterOption(g.Name, g.Id, Order: g.SortOrder)));
         ReloadSubtypeFilter();
         FillFilter(FilterControllerCombo, "Контроллер: любой",
-            controllers.Where(c => c.Id is not null).Select(c => new FilterOption(c.Name, c.Id)));
+            controllers.Where(c => c.Id is not null).Select(c => new FilterOption(c.Name, c.Id, Order: c.SortOrder)));
+        // Типы пуска порядка в справочнике не имеют, но сам список ConfigService.LaunchTypes
+        // перечислен осмысленно — его и сохраняем, вместо алфавита.
         FillFilter(FilterLaunchCombo, "Тип пуска: любой",
-            ConfigService.LaunchTypes.Select(lt => new FilterOption(lt, null, lt)));
+            ConfigService.LaunchTypes.Select((lt, i) => new FilterOption(lt, null, lt, i)));
         BuildSchemaExtensionChecks();
         ApplyModeToFilters();
     }
@@ -286,21 +293,30 @@ public partial class SearchView : UserControl
         var groupId = (FilterGroupCombo.SelectedItem as FilterOption)?.Id;
         List<EquipmentSubType> subtypes;
         IReadOnlyDictionary<int, string>? groupNames = null;
+        // Когда тип не выбран, в списке перемешаны подтипы всех типов, и один sort_order подтипа их
+        // уже не выстраивает: у «2.0» из ПЖ и у «2.0» из НГР он одинаковый. Ключ составной — сначала
+        // порядок типа шкафа, потом порядок подтипа внутри него, то есть ровно то, как эти подтипы
+        // перечислены в справочнике и разложены на диске.
+        IReadOnlyDictionary<int, int>? groupOrder = null;
         if (groupId is null)
         {
             subtypes = _services.Db.GetAllEquipmentSubtypes();
-            groupNames = _services.Db.GetAllEquipmentGroups()
-                .Where(g => g.Id is not null)
-                .ToDictionary(g => g.Id!.Value, g => g.Name);
+            var groups = _services.Db.GetAllEquipmentGroups().Where(g => g.Id is not null).ToList();
+            groupNames = groups.ToDictionary(g => g.Id!.Value, g => g.Name);
+            groupOrder = groups.ToDictionary(g => g.Id!.Value, g => g.SortOrder);
         }
         else
         {
             subtypes = _services.Db.GetSubtypesForGroup(groupId.Value);
         }
 
+        int OrderOf(EquipmentSubType s) => groupOrder is null
+            ? s.SortOrder
+            : (groupOrder.TryGetValue(s.GroupId, out var g) ? g : int.MaxValue / 2000) * 1000 + s.SortOrder;
+
         FillFilter(FilterSubtypeCombo, "Подтип: любой",
             subtypes.Where(s => s.Id is not null && s.Name != "—")
-                .Select(s => new FilterOption(SubtypeFilterLabel(s, groupNames), s.Id)));
+                .Select(s => new FilterOption(SubtypeFilterLabel(s, groupNames), s.Id, Order: OrderOf(s))));
     }
 
     /// <summary>Подпись подтипа для панели фильтров: пока список охватывает только один тип шкафа
@@ -434,7 +450,8 @@ public partial class SearchView : UserControl
         options.Where(o => !string.IsNullOrWhiteSpace(o.Label))
             .GroupBy(o => o.Id?.ToString() ?? o.Label, StringComparer.CurrentCultureIgnoreCase)
             .Select(g => g.First())
-            .OrderBy(o => o.Label, StringComparer.CurrentCultureIgnoreCase)
+            .OrderBy(o => o.Order ?? int.MaxValue)
+            .ThenBy(o => o.Label, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
 
     /// <summary>true, пока списки фильтров наполняются кодом — SelectionChanged, который при этом
