@@ -1,3 +1,5 @@
+using PdfSharp.Pdf;
+using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
 using AntarusPoFinder.Core.Services;
@@ -220,5 +222,41 @@ public class InstructionReaderPageTests
 
         Assert.Equal("Титул", pages[0].Name);
         Assert.Equal("Б", pages[1].Name);
+    }
+
+    [Fact]
+    public void Вшитый_исходник_даёт_ссылку_скачать_и_не_ломает_допуск()
+    {
+        var doc = new InstructionReaderPage.Document { Title = "ПЖ", SourceName = "инструкция.pdf" };
+        doc.Pages.Add(new InstructionReaderPage.Page { Name = "Титул", Text = "текст", Image = "data:image/jpeg;base64,AA==" });
+        doc.SourcePdf = MinimalPdf();
+
+        var html = InstructionReaderPage.Build(doc);
+
+        Assert.Contains("Скачать исходный PDF", html);
+        Assert.Contains("download=\"инструкция.pdf\"", html);
+        Assert.True(InstructionHtmlPolicy.IsAllowed(Encoding.UTF8.GetBytes(html), out var reason), reason);
+    }
+
+    [Fact]
+    public void Без_исходника_ссылки_нет_и_страница_выглядит_законченной()
+    {
+        var doc = new InstructionReaderPage.Document { Title = "ПЖ", SourceName = "инструкция.pdf" };
+        doc.Pages.Add(new InstructionReaderPage.Page { Name = "Титул", Text = "текст", Image = "data:image/jpeg;base64,AA==" });
+
+        var html = InstructionReaderPage.Build(doc);
+
+        Assert.DoesNotContain("Скачать", html);
+        Assert.DoesNotContain("application/pdf", html);
+    }
+
+    private static byte[] MinimalPdf()
+    {
+        // Настоящий PDF, а не огрызок: допуск справедливо отвергает всё, что не разбирается.
+        using var document = new PdfDocument();
+        document.AddPage();
+        using var stream = new MemoryStream();
+        document.Save(stream, false);
+        return stream.ToArray();
     }
 }

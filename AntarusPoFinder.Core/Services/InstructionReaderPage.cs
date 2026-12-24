@@ -41,6 +41,12 @@ public static class InstructionReaderPage
         public string SourceName { get; set; } = "";
         public string SourceHash { get; set; } = "";
         public string Tool { get; set; } = "";
+
+        /// <summary>Сам исходный PDF, вшитый в страницу для скачивания. Нужен человеку у шкафа без
+        /// сети: он сможет отдать файл дальше — в почту, на флешку, в переписку. Плюс примерно
+        /// треть к весу, поэтому это выбор, а не обязанность: пусто — ссылки просто нет.</summary>
+        public byte[]? SourcePdf { get; set; }
+
         public List<Page> Pages { get; } = new();
         public PanelLayout? Panel { get; set; }
     }
@@ -240,6 +246,13 @@ public static class InstructionReaderPage
         sb.Append("<div id=\"printout\" hidden></div>\n</main>\n");
 
         sb.Append("<footer>");
+        if (doc.SourcePdf is { Length: > 0 } pdf)
+        {
+            // Имя файла при скачивании — исходное: человек узна́ет документ, который ему дали.
+            var download = doc.SourceName.Length > 0 ? doc.SourceName : "инструкция.pdf";
+            sb.Append("<p><a download=\"").Append(Html(download)).Append("\" href=\"data:application/pdf;base64,")
+              .Append(Convert.ToBase64String(pdf)).Append("\">Скачать исходный PDF</a></p>");
+        }
         var foot = new List<string>();
         if (doc.SourceName.Length > 0) foot.Add("Исходный документ: " + doc.SourceName);
         if (doc.SourceHash.Length > 0) foot.Add("SHA-256 " + doc.SourceHash);

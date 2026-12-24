@@ -7,7 +7,7 @@ using AntarusPoFinder.Tools.InstructionHtml;
 //   instruction-html --in <документ> --out <файл или папка>
 //                    [--title «Заголовок»] [--subtitle «Подзаголовок»] [--version 4.36.4]
 //                    [--panel <файл.json>] [--width 1600] [--page-bytes 300000]
-//                    [--report <файл>] [--no-images]
+//                    [--report <файл>] [--no-images] [--no-source-pdf]
 //
 // ОСНОВНОЙ ВХОД — PDF. Страница собирается по образцу лаборатории: каждая страница документа
 // кладётся внутрь картинкой, её текстовый слой — строкой для поиска, имена разделов берутся из
@@ -29,7 +29,7 @@ static int Usage()
 {
     Console.Error.WriteLine("instruction-html --in <документ> --out <файл|папка> [--title T] [--subtitle S]"
         + " [--version V] [--panel <файл.json>] [--width 1600] [--page-bytes 300000]"
-        + " [--report <файл>] [--no-images]");
+        + " [--report <файл>] [--no-images] [--no-source-pdf]");
     return 2;
 }
 
@@ -37,11 +37,13 @@ string? input = null, output = null, title = null, subtitle = null, version = nu
 var width = 1600;
 var pageBytes = 300_000;
 var images = true;
+var embedPdf = true;
 for (var i = 0; i < args.Length; i++)
 {
     switch (args[i])
     {
         case "--no-images": images = false; break;
+        case "--no-source-pdf": embedPdf = false; break;
         case "--in": case "--out": case "--title": case "--subtitle": case "--version":
         case "--panel": case "--report": case "--width": case "--page-bytes":
             if (++i == args.Length || string.IsNullOrWhiteSpace(args[i])) return Usage();
@@ -89,6 +91,20 @@ try
                 Tool = "Собрано instruction-html",
             };
             doc.Pages.AddRange(source.Pages);
+
+            // Исходный PDF ссылкой «скачать»: человеку у шкафа без сети нужно уметь отдать файл
+            // дальше. Вшивается только то, что само проходит допуск для PDF — иначе страница
+            // целиком перестала бы его проходить, и причина была бы неочевидной.
+            if (embedPdf)
+            {
+                var pdfBytes = File.ReadAllBytes(input);
+                if (InstructionPdfPolicy.IsAllowed(pdfBytes))
+                {
+                    doc.SourcePdf = pdfBytes;
+                    Say($"Исходный PDF вшит для скачивания: {pdfBytes.Length / 1024} КБ");
+                }
+                else Say("Внимание: исходный PDF не проходит допуск и не вшит — страница собрана без ссылки «скачать»");
+            }
 
             // Готовые имена страниц рядом с документом — «<имя>.names.txt», по строке на
             // страницу. Закладок в наших PDF нет, и без такого списка оглавление собирается из
