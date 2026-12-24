@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using Antarus.Contracts;
 using AntarusPoFinder.Core.Domain;
 
 namespace AntarusPoFinder.Core.Services;
@@ -41,6 +42,9 @@ public sealed class CatalogService
         {
             return request.Method switch
             {
+                // Общее приветствие платформы: его обязана понимать каждая служба, иначе раме
+                // пришлось бы держать отдельное знание о каждой и править себя при добавлении новой.
+                "service.hello" => CatalogProtocol.Result(request.RequestId, Hello(request.Params)),
                 "catalog.list" => CatalogProtocol.Result(request.RequestId, List(request.Params)),
                 "catalog.get" => CatalogProtocol.Result(request.RequestId, Get(request.Params)),
                 "catalog.verify" => CatalogProtocol.Result(request.RequestId, VerifyFiles(request.Params)),
@@ -64,6 +68,13 @@ public sealed class CatalogService
     }
 
     // ── Методы ──────────────────────────────────────────────────────────────────────────────────
+
+    private static object Hello(JsonElement parameters)
+    {
+        CatalogProtocol.RejectUnknownParams(parameters);
+        return new ServiceHello("finder.catalog", "Каталог прошивок Финдера",
+            new[] { "service.hello", "catalog.list", "catalog.get", "catalog.verify" });
+    }
 
     private object List(JsonElement parameters)
     {
