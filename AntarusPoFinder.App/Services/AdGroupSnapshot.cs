@@ -21,7 +21,7 @@ internal static class AdGroupSnapshot
 
     public static Task SaveAfterLoginAsync(AppServices services, string login, string domain,
         Task<AdGroupList> collection) => SaveAsync(services.Db, login, domain, collection,
-        () => ConfigSyncService.PushAppUsersOnly(services, services.Cfg.RootPath(), login));
+        () => ConfigSyncService.TryPushAppUsers(services, services.Cfg.RootPath(), login, login));
 
     internal static async Task SaveAsync(Database db, string login, string domain,
         Task<AdGroupList> collection, Action publish)

@@ -46,7 +46,7 @@ public record ConfigExportResult(string ExportedAt, string ExportedBy, Hierarchy
 /// <summary>Shared logic behind Настройки → Общие → «Импорт с диска» AND the startup config-update
 /// banner — both must skip/apply the exact same keys, or the banner's preview would promise
 /// something the manual button (or vice versa) doesn't actually do.</summary>
-public static class ConfigSyncService
+public static partial class ConfigSyncService
 {
     /// <summary>Keys that are never copied from the shared config onto this machine: identity
     /// (passwords) and paths that describe THIS machine's own local layout rather than a shared
@@ -354,6 +354,7 @@ public static class ConfigSyncService
         // ровно как theme/close_action рядом: у соседа своя привычка, и навязывать ей свою незачем.
         "sidebar_setup_expanded",
         ConfigService.SidebarMenuCollapsedKey,
+        RosterPushErrorKey, SessionsPushErrorKey,
         "ad_require_login", "ad_require_login_default_days", "ad_last_login",
         // «Докуда эта машина уже видела тикеты» и «включён ли подробный режим синхронизации» — оба
         // чисто машинно-локальные (см. ConfigService.TicketsLastSeenAt/SyncVerbose): у каждого
@@ -395,6 +396,7 @@ public static class ConfigSyncService
     {
         var localRevision = LocalWatermarkRevision(services);
         var source = services.Cfg.SharedDataSource();
+        DrainInboxAsync(services, source.RootPath, background: false).GetAwaiter().GetResult();
         var read = ReadShared(source.RootPath, localRevision);
         if (read.ReadSucceeded) services.Cfg.RecordSharedDataAccess(source, write: false);
         error = read.Error;
@@ -414,6 +416,7 @@ public static class ConfigSyncService
         var source = services.Cfg.SharedDataSource();
         var root = source.RootPath;
         var localRevision = LocalWatermarkRevision(services);
+        await DrainInboxAsync(services, root, background: true);
         var read = await Task.Run(() => ReadShared(root, localRevision));
         // История распечатанных ссылок — добавочный журнал, независимый от ревизии общего конфига:
         // её необходимо забирать и при неизменившейся ревизии, иначе изменения коллег не доедут.
@@ -1085,11 +1088,11 @@ public static class ConfigSyncService
 
     /// <summary>Отправить свою строку в общий список, запомнив исход. Вход не отменяется ни при
     /// каком отказе: шара отваливается регулярно, и запретить из-за этого работу нельзя.</summary>
-    public static void TryPushAppUsers(AppServices services, string root, string exportedBy)
+    public static void TryPushAppUsers(AppServices services, string root, string exportedBy, string? login = null)
     {
         try
         {
-            PushAppUsersOnly(services, root, exportedBy);
+            PushAppUsersOnly(services, root, exportedBy, login);
             services.Cfg.Set(RosterPushErrorKey, "");
         }
         catch (Exception ex)
@@ -1098,28 +1101,48 @@ public static class ConfigSyncService
         }
     }
 
-    public static void PushAppUsersOnly(AppServices services, string root, string exportedBy)
+    public static void PushAppUsersOnly(AppServices services, string root, string exportedBy, string? login = null)
+    {
+        try
+        {
+            var disk = ReadRoster(root);
+            var users = MergeRoster(services, disk.Users);
+            WriteRoster(root, disk.Node, users, exportedBy, atomic: false);
+        }
+        catch (Exception ex) when (AccessDenied(ex))
+        {
+            // При входе CurrentAdLogin ещё может принадлежать предыдущему пользователю.
+            var user = services.Db.FindAppUserByLogin(login ?? services.CurrentUserName);
+            if (user is null) throw;
+            Post(root, new InboxLetter(Environment.MachineName, user.AdLogin, services.Db.UsageOriginId(),
+                ExportUser(user), null));
+        }
+    }
+
+    private static (JsonObject Node, List<ExportedAppUser> Users) ReadRoster(string root)
     {
         if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
             throw new DirectoryNotFoundException("Сетевой диск недоступен.");
 
-        var configDir = Path.Combine(root, "Конфиг");
-        Directory.CreateDirectory(configDir);
-        var path = Path.Combine(configDir, "po_finder_config.json");
-
-        JsonObject rootNode;
-        if (File.Exists(path))
+        var path = ConfigPathFor(root);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        // File.Exists возвращает false и при запрете чтения. В таком случае нельзя начинать
+        // с пустого конфига: на диске может быть полноценный справочник.
+        try
         {
-            var (existingRoot, existingHierarchy) = Parse(path);
-            rootNode = existingRoot;
-            services.Db.MergeAppUsersOnly(existingHierarchy.AppUsers);
+            var (node, hierarchy) = Parse(path);
+            return (node, hierarchy.AppUsers);
         }
-        else
-        {
-            rootNode = new JsonObject();
-        }
+        catch (FileNotFoundException) { return (new JsonObject(), new()); }
+    }
 
-        var mergedUsers = services.Db.GetAppUsers().Select(u => new ExportedAppUser
+    private static List<ExportedAppUser> MergeRoster(AppServices services, List<ExportedAppUser> users)
+    {
+        services.Db.MergeAppUsersOnly(users);
+        return services.Db.GetAppUsers().Select(ExportUser).ToList();
+    }
+
+    private static ExportedAppUser ExportUser(Core.Domain.AppUser u) => new()
         {
             SyncId = u.SyncId, AdLogin = u.AdLogin, Role = u.Role,
             FirstLoginAt = u.FirstLoginAt, LastLoginAt = u.LastLoginAt, RoleUpdatedAt = u.RoleUpdatedAt,
@@ -1134,12 +1157,22 @@ public static class ConfigSyncService
             AdGroups = u.AdGroups, AdGroupsCapturedAt = u.AdGroupsCapturedAt,
             AdGroupsDomain = u.AdGroupsDomain, AdGroupsAttemptedAt = u.AdGroupsAttemptedAt,
             AdGroupsStatus = u.AdGroupsStatus,
-        }).ToList();
+        };
 
+    private static void WriteRoster(string root, JsonObject rootNode, List<ExportedAppUser> mergedUsers, string exportedBy, bool atomic = true)
+    {
+        var path = ConfigPathFor(root);
         rootNode["app_users"] = JsonSerializer.SerializeToNode(mergedUsers);
         rootNode["exported_at"] = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss");
         rootNode["exported_by"] = exportedBy;
 
+        // Прямому каналу достаточно права менять существующий файл: разрешения создавать
+        // и переименовывать файлы рядом могут быть только у разбирающего почту администратора.
+        if (atomic)
+        {
+            WriteSharedSnapshot(path, rootNode);
+            return;
+        }
         FileSystemHelpers.UnprotectForOwnWrite(path);
         File.WriteAllBytes(path, ConfigFileCrypto.Encrypt(rootNode.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
         FileSystemHelpers.ProtectFromExternalEdits(path);
@@ -1153,22 +1186,61 @@ public static class ConfigSyncService
     /// с нуля: без иерархии в нём нет риска удалить справочники у получателя. Историческое имя
     /// PushOwnSessions сохранено для вызовов обмена, но теперь передаются и чужие липкие команды.</summary>
     public static void PushOwnSessions(AppServices services, string root)
-        => PushSessions(root, services.Db.GetSessions(), services.Cfg.SessionKeepDays(), services.Db.UsageOriginId());
+    {
+        try
+        {
+            SendSessions(root, services.Db.GetSessions(), services.Cfg.SessionKeepDays(), services.Db.UsageOriginId());
+            if (services.Cfg.Get(SessionsPushErrorKey).Length != 0) services.Cfg.Set(SessionsPushErrorKey, "");
+        }
+        catch (Exception ex)
+        {
+            services.Cfg.Set(SessionsPushErrorKey, $"{DateTime.Now:yyyy-MM-dd HH:mm} — {ex.Message}");
+        }
+    }
 
     /// <summary>Снимок готовит вызывающий поток: сетевой работник не использует SQLite интерфейса.</summary>
     public static bool PushSessions(string root, IReadOnlyList<Core.Domain.AppSession> sessions, int keepDays, string ownOriginId)
     {
-        if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return false;
+        try { return SendSessions(root, sessions, keepDays, ownOriginId); }
+        catch (Exception ex)
+        {
+            AppLog.Warn(AppLog.AreaDb, $"Отправка сеансов: {ex.Message}");
+            return false;
+        }
+    }
 
-        var configDir = Path.Combine(root, "Конфиг");
-        Directory.CreateDirectory(configDir);
-        var path = Path.Combine(configDir, SessionsFileName);
+    private static bool SendSessions(string root, IReadOnlyList<Core.Domain.AppSession> sessions, int keepDays, string ownOriginId)
+    {
+        if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
+            throw new DirectoryNotFoundException("Сетевой диск недоступен.");
+        try { return WriteSessions(root, sessions, keepDays, ownOriginId); }
+        catch (Exception ex) when (AccessDenied(ex))
+        {
+            var own = sessions.Where(s => s.OriginId == ownOriginId).Select(ToExportedSession).ToList();
+            if (own.Count == 0 || string.IsNullOrWhiteSpace(ownOriginId)) throw;
+            Post(root, new InboxLetter(Environment.MachineName, own.MaxBy(s => s.HeartbeatAt)!.UserLogin,
+                ownOriginId, null, own));
+            // Запрос завершения чужого сеанса в письмо не вошёл. Не подтверждаем его доставку.
+            return own.Count == sessions.Count;
+        }
+    }
+
+    private static bool WriteSessions(string root, IReadOnlyList<Core.Domain.AppSession> sessions, int keepDays, string ownOriginId, bool fromInbox = false)
+    {
+        var path = SessionsPathFor(root);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 
         // Межмашинный замок закрывает read-modify-write: иначе heartbeat коллеги мог бы затереть
         // только что отправленную команду завершения. При занятости отправитель повторит позже.
         using var sessionLock = new FileStream(path + ".lock", FileMode.OpenOrCreate,
             FileAccess.ReadWrite, FileShare.None);
-        var known = ReadSessionsFile(path).Select(ToAppSession)
+        List<ExportedSession> disk;
+        try { disk = ReadSessionsFileStrict(path); }
+        catch (FileNotFoundException) { disk = new(); }
+        // Прямой канал умеет восстановить повреждённый снимок из локальной базы. В письме
+        // только одна машина, поэтому при ошибке чтения оставляем его до следующего тика.
+        catch (JsonException) when (!fromInbox) { disk = new(); }
+        var known = disk.Select(ToAppSession)
             .Where(s => !string.IsNullOrWhiteSpace(s.SessionId))
             .GroupBy(s => s.SessionId, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.Aggregate((a, b) => AppSessions.Merge(a, b)), StringComparer.Ordinal);
@@ -1176,6 +1248,8 @@ public static class ConfigSyncService
         {
             if (string.IsNullOrWhiteSpace(session.SessionId)) continue;
             known.TryGetValue(session.SessionId, out var shared);
+            if (fromInbox && shared is not null && shared.OriginId != ownOriginId)
+                throw new InvalidDataException("Сеанс уже принадлежит другой машине.");
             // Логин своего запуска меняется при смене роли без перезапуска программы. Для своих
             // строк сохраняем прежний приоритет локальных примет, а липкие команды берём с обеих
             // сторон. Чужие приметы не заменяем своей устаревшей копией.
@@ -1199,6 +1273,12 @@ public static class ConfigSyncService
             ["exported_at"] = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss"),
         };
 
+        WriteSharedSnapshot(path, rootNode);
+        return true;
+    }
+
+    private static void WriteSharedSnapshot(string path, JsonObject rootNode)
+    {
         // Читатели видят целый старый или целый новый снимок, а не половину шифротекста.
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
@@ -1212,7 +1292,6 @@ public static class ConfigSyncService
         {
             if (File.Exists(temporary)) File.Delete(temporary);
         }
-        return true;
     }
 
     /// <summary>ПОДХВАТИТЬ ЧУЖИЕ СЕАНСЫ из sessions.json в свою базу. Построчное слияние делает

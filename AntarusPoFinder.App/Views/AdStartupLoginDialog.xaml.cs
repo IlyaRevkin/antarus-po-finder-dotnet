@@ -196,7 +196,7 @@ public partial class AdStartupLoginDialog : Window
             // Best-effort, same reasoning as RoleSwitchDialog.AdAuth_Click — never blocks login.
             // Исход запоминается (ConfigSyncService.TryPushAppUsers): молчаливый провал означал,
             // что коллега «вошёл», но у администратора в списке так и не появился.
-            ConfigSyncService.TryPushAppUsers(_services, _cfg.RootPath(), $"{login} ({RolesConfig.RoleLabel(role)})");
+            ConfigSyncService.TryPushAppUsers(_services, _cfg.RootPath(), $"{login} ({RolesConfig.RoleLabel(role)})", normalized);
         }
 
         _ = AdGroupSnapshot.SaveAfterLoginAsync(_services, normalized, domain, groupSnapshot);
@@ -260,7 +260,7 @@ public partial class AdStartupLoginDialog : Window
                 role = user.Role;
 
                 // Best-effort, как и в AD-ветке: недоступная шара вход не отменяет.
-                ConfigSyncService.TryPushAppUsers(_services, _cfg.RootPath(), $"{identity.UserName} ({RolesConfig.RoleLabel(role)})");
+                ConfigSyncService.TryPushAppUsers(_services, _cfg.RootPath(), $"{identity.UserName} ({RolesConfig.RoleLabel(role)})", normalized);
             }
 
             RecordRememberChoice(normalized);
@@ -367,7 +367,7 @@ public partial class AdStartupLoginDialog : Window
             // из домена B через доверительные отношения. Пишем то, что было на самом деле.
             if (user.Id is not null) services.Db.RecordAppUserLogonDomain(user.Id.Value, domain);
 
-            ConfigSyncService.TryPushAppUsers(services, cfg.RootPath(), $"{shownLogin} ({RolesConfig.RoleLabel(role)})");
+            ConfigSyncService.TryPushAppUsers(services, cfg.RootPath(), $"{shownLogin} ({RolesConfig.RoleLabel(role)})", normalizedLogin);
         }
         catch (Exception)
         {
