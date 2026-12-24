@@ -137,4 +137,45 @@ public class SourceNameMatcherTests
         Assert.Equal(MatchKind.Matched, result.Kind);
         Assert.Equal("недоступна.psl", result.Name);
     }
+
+    /// <summary>ОДНА ПРОШИВКА НА ДВА ШКАФА. На старом диске она лежит отдельным файлом под каждый
+    /// заказ: содержимое байт в байт одно, имена разные. Сверка по содержимому честно говорит
+    /// «кандидатов несколько», но выбор однозначен — папка версии названа номером заказа и шкафа,
+    /// и те же числа стоят в имени исходника.</summary>
+    [Fact]
+    public void Кандидаты_разводятся_номером_заказа_из_имени_папки()
+    {
+        var candidates = new[]
+        {
+            "Fortus_constructor_v5.7.7_23265_Ш260733295_20260709_235814.lfs",
+            "Fortus_constructor_v5.7.7_33216_Ш260733808.lfs",
+        };
+
+        Assert.Equal(candidates[0],
+            SourceNameMatcher.PreferByOrderNumbers("23265_SN260733295_2026-20260709-235814", candidates));
+        Assert.Equal(candidates[1],
+            SourceNameMatcher.PreferByOrderNumbers("33216_SN260733808_2026-20260708-234539", candidates));
+    }
+
+    /// <summary>Если номер подходит обоим или никому — остаёмся при «несколько». Цена ошибки тут
+    /// чужой номер шкафа в карточке, и угадывать нельзя.</summary>
+    [Fact]
+    public void Когда_номер_не_разводит_выбор_не_делается()
+    {
+        var sameOrder = new[] { "61223_ОПЦ-Мд_PLC_20260929.zap18", "61223_ОПЦ1-Мд_PLC_20260929.zap18" };
+        Assert.Null(SourceNameMatcher.PreferByOrderNumbers("61223_SN261035378_2026-20260929-134600", sameOrder));
+
+        Assert.Null(SourceNameMatcher.PreferByOrderNumbers("без цифр", sameOrder));
+        Assert.Null(SourceNameMatcher.PreferByOrderNumbers("23265_SN260733295",
+            new[] { "совсем_другое.lfs", "и_это_тоже.lfs" }));
+    }
+
+    /// <summary>Год за номер заказа не выдаём. «2026» стоит чуть ли не в каждом имени, и если
+    /// считать его номером, кандидаты развелись бы наугад — а это чужой номер шкафа в карточке.</summary>
+    [Fact]
+    public void Год_не_считается_номером_заказа()
+    {
+        Assert.Null(SourceNameMatcher.PreferByOrderNumbers("v1_2026",
+            new[] { "один_2026.psl", "два_777.psl" }));
+    }
 }

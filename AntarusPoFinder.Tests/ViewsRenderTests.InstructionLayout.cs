@@ -54,10 +54,14 @@ public partial class ViewsRenderTests
                 Save("expanded", RenderSidebarWindow(window));
                 Assert.Equal(0, window.QuickAppsTopScroll.ScrollableWidth);
                 Assert.InRange(window.ExperimentSidebarHeader.ActualHeight, 1, 85);
-                Assert.Equal(22, window.ExperimentRoleSwitchButton.ActualWidth);
+                // Ширина задана в XAML как 22, но ActualWidth сравнивать точно нельзя: при
+                // масштабе экрана 125 % WPF округляет 22 DIP до целых 28 пикселей и возвращает
+                // обратно 22,4. Проверяем то, ради чего проверка и стоит, — что кнопка осталась
+                // значком и её не растянуло содержимым.
+                Assert.InRange(window.ExperimentRoleSwitchButton.ActualWidth, 21.5, 23);
                 vm.ToggleSidebarCommand.Execute(null);
                 Save("compact", RenderSidebarWindow(window));
-                Assert.Equal(64, window.ExperimentSidebarHeader.ActualWidth);
+                Assert.InRange(window.ExperimentSidebarHeader.ActualWidth, 63, 65);
                 Assert.InRange(window.ExperimentSidebarHeader.ActualHeight, 1, 85);
                 for (int i = 0; i < 20; i++)
                     vm.QuickApps.Add(new QuickAppItem($"Программа {i}", file.Path + ".exe"));

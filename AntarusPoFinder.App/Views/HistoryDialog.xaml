@@ -62,7 +62,21 @@
                          «Кол-во обращений» ниже. -->
                     <DataGridTextColumn Header="Обращений" Binding="{Binding UsageTotal}" Width="Auto" MinWidth="120"
                                         ElementStyle="{StaticResource HistoryCell}"/>
-                    <DataGridTextColumn Header="Статус" Binding="{Binding StatusLabel}" Width="*" MinWidth="110"
+                    <!-- ИСХОДНОЕ НАЗВАНИЕ прямо в истории, а не только на карточке. Версия в
+                         библиотеке названа по схеме («2.1.0004.0041»), а человек помнит файл по
+                         тому имени, под которым его писали («Fortus_constructor_v5.7.7_…»). Пока
+                         имя было видно только у текущей версии, по истории опознать нужную строку
+                         было нечем. Подсказка — полный путь до исходника. -->
+                    <DataGridTextColumn Header="Исходное название" Binding="{Binding SourceName}"
+                                        Width="*" MinWidth="180"
+                                        ElementStyle="{StaticResource HistoryCell}">
+                        <DataGridTextColumn.CellStyle>
+                            <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+                                <Setter Property="ToolTip" Value="{Binding SourceHint}"/>
+                            </Style>
+                        </DataGridTextColumn.CellStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Статус" Binding="{Binding StatusLabel}" Width="Auto" MinWidth="110"
                                         ElementStyle="{StaticResource HistoryCell}"/>
                 </DataGrid.Columns>
                 <DataGrid.RowStyle>

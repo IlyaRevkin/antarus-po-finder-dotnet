@@ -13,6 +13,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AntarusPoFinder.Hosting", "
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AntarusPoFinder.MobileServer", "AntarusPoFinder.MobileServer\AntarusPoFinder.MobileServer.csproj", "{E8AACE30-EF74-4366-B7C0-215FABCF7C11}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antarus.Contracts", "Antarus.Contracts\Antarus.Contracts.csproj", "{52A25B79-614D-4C6A-BCEF-3F7913A365CC}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Beta|Any CPU = Beta|Any CPU
@@ -94,6 +96,20 @@ Global
 		{E8AACE30-EF74-4366-B7C0-215FABCF7C11}.Release|x64.Build.0 = Release|Any CPU
 		{E8AACE30-EF74-4366-B7C0-215FABCF7C11}.Release|x86.ActiveCfg = Release|Any CPU
 		{E8AACE30-EF74-4366-B7C0-215FABCF7C11}.Release|x86.Build.0 = Release|Any CPU
+		{52A25B79-614D-4C6A-BCEF-3F7913A365CC}.Beta|Any CPU.ActiveCfg = Beta|Any CPU
+		{52A25B79-614D-4C6A-BCEF-3F7913A365CC}.Beta|Any CPU.Build.0 = Beta|Any CPU
+		{52A25B79-614D-4C6A-BCEF-3F7913A365CC}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{52A25B79-614D-4C6A-BCEF-3F7913A365CC}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{52A25B79-614D-4C6A-BCEF-3F7913A365CC}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{52A25B79-614D-4C6A-BCEF-3F7913A365CC}.Debug|x64.Build.0 = Debug|Any CPU
+		{52A25B79-614D-4C6A-BCEF-3F7913A365CC}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{52A25B79-614D-4C6A-BCEF-3F7913A365CC}.Debug|x86.Build.0 = Debug|Any CPU
+		{52A25B79-614D-4C6A-BCEF-3F7913A365CC}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{52A25B79-614D-4C6A-BCEF-3F7913A365CC}.Release|Any CPU.Build.0 = Release|Any CPU
+		{52A25B79-614D-4C6A-BCEF-3F7913A365CC}.Release|x64.ActiveCfg = Release|Any CPU
+		{52A25B79-614D-4C6A-BCEF-3F7913A365CC}.Release|x64.Build.0 = Release|Any CPU
+		{52A25B79-614D-4C6A-BCEF-3F7913A365CC}.Release|x86.ActiveCfg = Release|Any CPU
+		{52A25B79-614D-4C6A-BCEF-3F7913A365CC}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

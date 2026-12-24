@@ -115,10 +115,28 @@ using var database = new Database(db);
 var versions = database.GetAllFwVersionsWithNames(includeArchived: true);
 Row("итог\tверсия\tфайл в «ПО»\tимя или кандидаты\tпуть к исходнику");
 
-int matched = 0, ambiguous = 0, mismatch = 0, none = 0, noFile = 0, hadName = 0, written = 0;
+int matched = 0, byNote = 0, ambiguous = 0, mismatch = 0, none = 0, noFile = 0, hadName = 0, written = 0;
 foreach (var v in versions)
 {
     if (!string.IsNullOrWhiteSpace(v.SourceName)) { hadName++; continue; }
+
+    // СНАЧАЛА ЧИТАЕМ ПОМЕТКУ, ПОТОМ ИЩЕМ. Импорт записал имя исходника в описание версии ещё при
+    // заведении, и это точный ответ. Подбор по содержимому для таких прошивок бессилен в принципе:
+    // на старом диске они лежат записями внутри архивов, а в библиотеке — распакованным файлом,
+    // так что файла с тем же содержимым россыпью там нет вовсе (см. SourceNameNote).
+    if (SourceNameNote.Parse(v.Description, v.Changelog) is { } note)
+    {
+        byNote++;
+        var notePath = Path.Combine(root, note.RelativePath);
+        Row($"ПО ПОМЕТКЕ\t{v.VersionRaw}\t{v.Filename}\t{note.Name}\t{notePath}");
+        if (apply && v.Id is { } noteId)
+        {
+            database.UpdateFwVersion(noteId, sourceName: note.Name, sourcePath: notePath);
+            written++;
+        }
+        continue;
+    }
+
     if (string.IsNullOrWhiteSpace(v.DiskPath) || string.IsNullOrWhiteSpace(v.Filename)) { noFile++; continue; }
 
     // Папка прошивки зависит от того, перестроена версия или нет — знает об этом только VersionLayout.
@@ -162,6 +180,21 @@ foreach (var v in versions)
             }
             break;
         case MatchKind.Ambiguous:
+            // Одинаковые по содержимому исходники под разные заказы разводятся номером заказа и
+            // шкафа — он стоит и в имени папки версии, и в имени исходника.
+            var picked = SourceNameMatcher.PreferByOrderNumbers(
+                Path.GetFileName(v.DiskPath.TrimEnd(Path.DirectorySeparatorChar)), result.Candidates);
+            if (picked is not null)
+            {
+                matched++;
+                Row($"ВОССТАНОВЛЕНО ПО ЗАКАЗУ\t{v.VersionRaw}\t{v.Filename}\t{picked}\t{matcher.PathOf(picked)}");
+                if (apply && v.Id is { } pickedId)
+                {
+                    database.UpdateFwVersion(pickedId, sourceName: picked, sourcePath: matcher.PathOf(picked));
+                    written++;
+                }
+                break;
+            }
             ambiguous++;
             Row($"НЕСКОЛЬКО\t{v.VersionRaw}\t{v.Filename}\t{string.Join(" | ", result.Candidates)}");
             break;
@@ -170,14 +203,19 @@ foreach (var v in versions)
             Row($"НЕ СОВПАЛО\t{v.VersionRaw}\t{v.Filename}\t{string.Join(" | ", result.Candidates)}");
             break;
         default:
+            // Раньше эта ветка только считала, и разобрать «без кандидата» по отчёту было нельзя —
+            // приходилось лезть в базу руками. Пишем строку: длина и расширение сразу говорят,
+            // почему пары не нашлось.
             none++;
+            Row($"БЕЗ КАНДИДАТА\t{v.VersionRaw}\t{v.Filename}\t{length} байт");
             break;
     }
     if (matched >= limit) break;
 }
 
 Row("");
-Row($"Итог: восстановлено {matched}, неоднозначных {ambiguous}, не совпало по содержимому {mismatch}, " +
+Row($"Итог: по пометке импорта {byNote}, восстановлено подбором {matched}, неоднозначных {ambiguous}, " +
+    $"не совпало по содержимому {mismatch}, " +
     $"без кандидата {none}, файла нет {noFile}, имя уже было {hadName}, ошибок обхода {scanErrors}.");
 Row(apply ? $"В базу записано: {written}." : "Проба: в базу ничего не записано (--apply для записи).");
 return 0;
