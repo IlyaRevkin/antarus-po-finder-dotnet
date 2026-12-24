@@ -179,4 +179,46 @@ public class InstructionReaderPageTests
     {
         Assert.Throws<ArgumentException>(() => InstructionReaderPage.Build(new InstructionReaderPage.Document()));
     }
+
+    [Fact]
+    public void Готовые_имена_заменяют_вычисленные_а_пустые_строки_нет()
+    {
+        var pages = new List<InstructionReaderPage.Page>
+        {
+            new() { Name = "Физическая клемма Тип Логический адрес" },
+            new() { Name = "Шапка таблицы" },
+            new() { Name = "Оставить как есть" },
+        };
+
+        Assert.True(InstructionReaderPage.ApplyNames(pages, new[] { "Главный экран", "  ", "" }, out var problem));
+
+        Assert.Equal("", problem);
+        Assert.Equal("Главный экран", pages[0].Name);
+        Assert.Equal("Шапка таблицы", pages[1].Name);
+        Assert.Equal("Оставить как есть", pages[2].Name);
+    }
+
+    [Fact]
+    public void Список_длиннее_документа_отвергается_целиком()
+    {
+        // Молча разложить имена не по своим страницам хуже, чем отказаться: человек увидит
+        // «Главный экран» на карте входов и поверит ей.
+        var pages = new List<InstructionReaderPage.Page> { new() { Name = "Было" } };
+
+        Assert.False(InstructionReaderPage.ApplyNames(pages, new[] { "Раз", "Два" }, out var problem));
+
+        Assert.Equal("Было", pages[0].Name);
+        Assert.Contains("от другого документа", problem);
+    }
+
+    [Fact]
+    public void Короткий_список_именует_начало_и_не_трогает_хвост()
+    {
+        var pages = new List<InstructionReaderPage.Page> { new() { Name = "А" }, new() { Name = "Б" } };
+
+        Assert.True(InstructionReaderPage.ApplyNames(pages, new[] { "Титул" }, out _));
+
+        Assert.Equal("Титул", pages[0].Name);
+        Assert.Equal("Б", pages[1].Name);
+    }
 }

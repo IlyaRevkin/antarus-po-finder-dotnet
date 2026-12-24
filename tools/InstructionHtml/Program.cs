@@ -90,6 +90,18 @@ try
             };
             doc.Pages.AddRange(source.Pages);
 
+            // Готовые имена страниц рядом с документом — «<имя>.names.txt», по строке на
+            // страницу. Закладок в наших PDF нет, и без такого списка оглавление собирается из
+            // шапок таблиц.
+            var namesPath = Path.ChangeExtension(input, null) + ".names.txt";
+            if (File.Exists(namesPath))
+            {
+                var lines = File.ReadAllLines(namesPath);
+                if (!InstructionReaderPage.ApplyNames(doc.Pages, lines, out var namesProblem))
+                { Console.Error.WriteLine(namesProblem); return 2; }
+                Say($"Имена страниц взяты из списка: {lines.Count(x => x.Trim().Length > 0)} из {doc.Pages.Count}");
+            }
+
             // Макет панели рядом с документом — «<имя>.panel.json». Явный --panel важнее.
             panelPath ??= Path.ChangeExtension(input, null) + ".panel.json";
             doc.Panel = InstructionReaderPage.ReadPanel(panelPath, out var panelProblem);
