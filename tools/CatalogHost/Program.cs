@@ -19,6 +19,12 @@ using AntarusPoFinder.Core.Services;
 // Корень файлов задаётся ОДИН РАЗ, ключом --root. В запросах путей нет вовсе, и запрос с путём
 // отклоняется с кодом path_rejected: иначе процесс превратился бы в «прочитай мне вот этот файл».
 
+// stderr настраивается ПЕРВЫМ делом, до любого вывода: отказы разбора ключей и «корня нет»
+// печатаются раньше всего остального, и именно они нужны вызывающей стороне читаемыми. На первом
+// живом рукопожатии с рамой платформы жалоба про недоступный корень пришла кашей — потому что
+// кодировка ставилась ниже по файлу, уже после этих проверок.
+Console.SetError(new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true });
+
 static int Usage()
 {
     Console.Error.WriteLine("catalog-host --root <корень ПО> [--db <база>]");
@@ -57,6 +63,7 @@ if (!File.Exists(db))
 var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
 Console.SetOut(output);
 Console.InputEncoding = Encoding.UTF8;
+
 
 try
 {
