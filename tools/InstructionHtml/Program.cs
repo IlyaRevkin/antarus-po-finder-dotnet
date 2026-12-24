@@ -96,10 +96,10 @@ try
             var namesPath = Path.ChangeExtension(input, null) + ".names.txt";
             if (File.Exists(namesPath))
             {
-                var lines = File.ReadAllLines(namesPath);
-                if (!InstructionReaderPage.ApplyNames(doc.Pages, lines, out var namesProblem))
+                var nameLines = File.ReadAllLines(namesPath);
+                if (!InstructionReaderPage.ApplyNames(doc.Pages, nameLines, out var namesProblem))
                 { Console.Error.WriteLine(namesProblem); return 2; }
-                Say($"Имена страниц взяты из списка: {lines.Count(x => x.Trim().Length > 0)} из {doc.Pages.Count}");
+                Say($"Имена страниц взяты из списка: {nameLines.Count(x => x.Trim().Length > 0)} из {doc.Pages.Count}");
             }
 
             // Макет панели рядом с документом — «<имя>.panel.json». Явный --panel важнее.
