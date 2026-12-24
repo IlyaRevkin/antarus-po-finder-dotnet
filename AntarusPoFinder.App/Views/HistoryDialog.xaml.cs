@@ -25,6 +25,17 @@ public partial class HistoryDialog : Window
             ? $"{Record.DtStr[6..8]}.{Record.DtStr[4..6]}.{Record.DtStr[0..4]} {Record.DtStr[9..11]}:{Record.DtStr[11..13]}"
             : Record.UploadDate;
         public string CtrlName => Record.CtrlName;
+
+        /// <summary>Как файл назывался В ИСХОДНОЙ СТРУКТУРЕ, до переименования в схему библиотеки.
+        /// Пусто — значит исходник не нашли или его там нет; пустая ячейка честнее слова
+        /// «неизвестно», потому что это не свойство прошивки, а отсутствие данных.</summary>
+        public string SourceName => Record.SourceName;
+
+        /// <summary>Подсказка к ячейке: полный путь до исходного файла. Нужна ровно затем, чтобы по
+        /// истории можно было дойти до файла, а не только прочитать его имя.</summary>
+        public string SourceHint => Record.SourcePath.Length > 0
+            ? Record.SourcePath
+            : (Record.SourceName.Length > 0 ? Record.SourceName : "Исходное название не восстановлено");
         /// <summary>Кто загрузил версию (fw_versions.author_name). Пусто у записей, заведённых до
         /// появления столбца, — в таблице тогда пустая ячейка, а не «неизвестно»: это не состояние
         /// прошивки, а просто отсутствие данных.</summary>
