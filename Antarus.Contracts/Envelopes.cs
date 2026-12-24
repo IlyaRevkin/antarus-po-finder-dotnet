@@ -1,7 +1,7 @@
 using System;
 using System.Text.Json.Serialization;
 
-namespace AntarusPoFinder.Contracts;
+namespace Antarus.Contracts;
 
 public sealed class Request
 {

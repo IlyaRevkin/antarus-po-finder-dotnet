@@ -27,7 +27,7 @@
     <ProjectReference Include="..\AntarusPoFinder.MobileServer\AntarusPoFinder.MobileServer.csproj" />
     <ProjectReference Include="..\AntarusPoFinder.Hosting\AntarusPoFinder.Hosting.csproj" />
     <ProjectReference Include="..\AntarusPoFinder.Core\AntarusPoFinder.Core.csproj" />
-    <ProjectReference Include="..\AntarusPoFinder.Contracts\AntarusPoFinder.Contracts.csproj" />
+    <ProjectReference Include="..\Antarus.Contracts\Antarus.Contracts.csproj" />
     <!-- Проверяем настройки и ключи адаптеров по реальному контракту поставляемого Loader,
          чтобы очередное обновление DLL не оставило переключатели Finder без действия. -->
     <None Include="..\installer\loader\SegneticsLoader.Core.dll"

@@ -2,7 +2,7 @@ using System;
 using System.Linq;
 using System.Text.Json.Serialization;
 
-namespace AntarusPoFinder.Contracts;
+namespace Antarus.Contracts;
 
 public sealed record SubjectId
 {

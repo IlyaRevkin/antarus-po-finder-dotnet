@@ -1,5 +1,5 @@
 using System.Text.Json;
-using AntarusPoFinder.Contracts;
+using Antarus.Contracts;
 
 namespace AntarusPoFinder.Tests;
 

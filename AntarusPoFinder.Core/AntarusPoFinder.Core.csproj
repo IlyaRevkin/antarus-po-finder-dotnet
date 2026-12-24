@@ -7,7 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\AntarusPoFinder.Contracts\AntarusPoFinder.Contracts.csproj" />
+    <ProjectReference Include="..\Antarus.Contracts\Antarus.Contracts.csproj" />
     <PackageReference Include="ClosedXML" Version="0.104.2" />
     <!-- Разбор .docx инструкции на разделы и таблицы (DocxInstructionReader). Новой зависимостью
          НЕ является: ровно эта сборка той же версии уже приезжает сюда вместе с ClosedXML —

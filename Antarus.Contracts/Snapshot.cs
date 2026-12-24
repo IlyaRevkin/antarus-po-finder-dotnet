@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Serialization;
 
-namespace AntarusPoFinder.Contracts;
+namespace Antarus.Contracts;
 
 public sealed class ManifestFile
 {

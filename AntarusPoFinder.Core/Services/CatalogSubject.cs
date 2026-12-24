@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using AntarusPoFinder.Contracts;
+using Antarus.Contracts;
 using AntarusPoFinder.Core.Domain;
 
 namespace AntarusPoFinder.Core.Services;
