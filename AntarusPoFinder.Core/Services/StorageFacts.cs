@@ -1,6 +1,4 @@
 using System;
-using System.IO;
-using Microsoft.Data.Sqlite;
 
 namespace AntarusPoFinder.Core.Services;
 
@@ -28,39 +26,26 @@ public sealed record StorageFacts(
     }
 
     /// <summary>
-    /// Прочитать факты прямо из базы настроек, НЕ открывая её обычным путём.
-    ///
-    /// Обычное открытие (<c>new Database(path)</c>) переносит схему вперёд. Для самой программы это
-    /// правильно, а для службы — нет: хост новой версии мигрировал бы базу установленного рядом
-    /// Финдера постарше, и тот перестал бы её понимать. Поэтому здесь только чтение, своим
-    /// соединением в режиме ReadOnly, и секретный ключ не расшифровывается — достаточно знать, что
+    /// Прочитать факты прямо из базы настроек, НЕ открывая её обычным путём — см.
+    /// <see cref="SettingsPeek"/>. Секретный ключ не расшифровывается: достаточно знать, что
     /// строка непуста.
     /// </summary>
     public static StorageFacts? Read(string databasePath)
     {
-        if (string.IsNullOrWhiteSpace(databasePath) || !File.Exists(databasePath)) return null;
+        var values = SettingsPeek.Read(databasePath,
+            "s3_endpoint", "s3_bucket", "s3_access_key", "s3_secret_key",
+            "s3_publish", "hosting_max_file_mb", "hosting_size_limit_hard");
+        if (values is null) return null;
 
-        using var connection = new SqliteConnection(
-            new SqliteConnectionStringBuilder { DataSource = databasePath, Mode = SqliteOpenMode.ReadOnly }.ToString());
-        connection.Open();
-
-        string Value(string key)
-        {
-            using var command = connection.CreateCommand();
-            command.CommandText = "SELECT value FROM settings WHERE key = $key";
-            command.Parameters.AddWithValue("$key", key);
-            return command.ExecuteScalar() as string ?? "";
-        }
-
-        var megabytes = int.TryParse(Value("hosting_max_file_mb"), out var mb) && mb > 0
+        var megabytes = int.TryParse(values["hosting_max_file_mb"], out var mb) && mb > 0
             ? mb
             : (int)(S3Settings.DefaultMaxFileBytes / 1024 / 1024);
 
         return new StorageFacts(
-            Enabled: Value("s3_publish").Equals("true", StringComparison.OrdinalIgnoreCase),
-            HasAddress: Value("s3_endpoint").Length > 0 && Value("s3_bucket").Length > 0,
-            HasCredentials: Value("s3_access_key").Length > 0 && Value("s3_secret_key").Length > 0,
+            Enabled: values["s3_publish"].Equals("true", StringComparison.OrdinalIgnoreCase),
+            HasAddress: values["s3_endpoint"].Length > 0 && values["s3_bucket"].Length > 0,
+            HasCredentials: values["s3_access_key"].Length > 0 && values["s3_secret_key"].Length > 0,
             MaxFileBytes: (long)megabytes * 1024 * 1024,
-            HardSizeLimit: !Value("hosting_size_limit_hard").Equals("false", StringComparison.OrdinalIgnoreCase));
+            HardSizeLimit: !values["hosting_size_limit_hard"].Equals("false", StringComparison.OrdinalIgnoreCase));
     }
 }
