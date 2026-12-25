@@ -339,6 +339,10 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         CurrentPageContent = _pageCache[pageId];
         if (pageId == "search" && _pageCache[pageId] is SearchView searchView)
             searchView.RefreshIfActive();
+        // База знаний перечитывает папку при каждом заходе: статьи правят в обход программы, прямо
+        // на диске, и показывать список на момент первой отрисовки значило бы прятать свежие.
+        if (pageId == "knowledge" && _pageCache[pageId] is KnowledgeView knowledgeView)
+            knowledgeView.RefreshIfActive();
         if (pageId == "newversions" && _pageCache[pageId] is NewVersionsView newVersionsView)
             newVersionsView.RefreshIfActive();
         if (pageId == "inspection" && _pageCache[pageId] is InspectionView inspectionView)
@@ -782,6 +786,7 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
         page = pageId switch
         {
             "search" => new SearchView(_services, this),
+            "knowledge" => new KnowledgeView(_services, this),
             "inspection" => new InspectionView(_services, this),
             "newversions" => new NewVersionsView(_services, this),
             "upload" => new UploadView(_services, this),

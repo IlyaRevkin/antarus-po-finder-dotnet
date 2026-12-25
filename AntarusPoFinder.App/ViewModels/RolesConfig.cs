@@ -19,6 +19,9 @@ public static class RolesConfig
     private static readonly (string PageId, string Label, NavSection Section)[] AllNavItems =
     [
         ("search", "Поиск", NavSection.Main),
+        // «База знаний» — общая вики предприятия. В главном блоке и у всех ролей: знать, где брать
+        // прошивки и что делать при аварии, нужно и наладчику у шкафа, и программисту.
+        ("knowledge", "База знаний", NavSection.Main),
         // ДЛЯ НАЛАДЧИКА
         ("inspection", "Осмотр", NavSection.Setup),
         ("params", "Параметры ПЧ/УПП", NavSection.Setup),
@@ -81,17 +84,17 @@ public static class RolesConfig
         // людям, и решают это не те, кто её заливает и ставит, — а заодно оттуда теперь можно
         // выключить, откатить и удалить прошивку (см. FirmwareLifecycleActions), то есть цена
         // ошибки выросла. Баги прошивок наладчик по-прежнему заводит жучком на карточке.
-        ["naladchik"] = ["search", "inspection", "params", "settings", "network", "tickets", "mobile"],
-        ["programmer"] = ["search", "upload", "instructions", "params", "settings", "network", "hosting", "tickets", "fwbugs"],
-        ["administrator"] = ["search", "inspection", "newversions", "upload", "instructions", "params", "settings", "network", "hosting", "tickets", "fwbugs", "mobile", "itServer"],
-        ["superadmin"] = ["search", "inspection", "newversions", "upload", "instructions", "params", "settings", "network", "hosting", "tickets", "fwbugs", "mobile", "it", "itServer"],
+        ["naladchik"] = ["search", "knowledge", "inspection", "params", "settings", "network", "tickets", "mobile"],
+        ["programmer"] = ["search", "knowledge", "upload", "instructions", "params", "settings", "network", "hosting", "tickets", "fwbugs"],
+        ["administrator"] = ["search", "knowledge", "inspection", "newversions", "upload", "instructions", "params", "settings", "network", "hosting", "tickets", "fwbugs", "mobile", "itServer"],
+        ["superadmin"] = ["search", "knowledge", "inspection", "newversions", "upload", "instructions", "params", "settings", "network", "hosting", "tickets", "fwbugs", "mobile", "it", "itServer"],
         // РОЛЬ ИТ — тот, кто разворачивает программу на сервере. Решение Ильи от 21.12.2026:
         // ПОКА ЧТО она такая же, как у супер-администратора. Прежний урезанный набор (сервер,
         // мобильный доступ, сеть, настройки, поиск) оказался на практике недостаточным: разворот
         // упирается то в прошивки, то в хостинг, и айтишник каждый раз шёл просить чужую учётку.
         // Когда станет видно, чего ему реально не хватает, набор можно будет сузить обратно —
         // см. AppSessions.ItAdminRole, там же приравнивание к супер-администратору по правам.
-        ["itadmin"] = ["search", "inspection", "newversions", "upload", "instructions", "params", "settings", "network", "hosting", "tickets", "fwbugs", "mobile", "it", "itServer"],
+        ["itadmin"] = ["search", "knowledge", "inspection", "newversions", "upload", "instructions", "params", "settings", "network", "hosting", "tickets", "fwbugs", "mobile", "it", "itServer"],
     };
 
     public static readonly (string RoleId, string Label)[] Roles =
