@@ -15,9 +15,12 @@ namespace AntarusPoFinder.App.Views;
 /// Страница «База знаний» — общая вики предприятия.
 ///
 /// Статьи лежат файлами Markdown на общем диске (<c>Конфиг\База знаний</c>), подпапки — разделы.
-/// Правка идёт не отсюда, а прямо в папке: файл открывается тем, чем человек привык, и правка
-/// сразу видна всем. Своего редактора здесь намеренно нет — он потребовал бы блокировок, прав и
-/// разбора одновременной записи, а статья «где брать прошивки» всего этого не стоит.
+/// Пишутся и правятся прямо здесь: лазить в папку руками человек не обязан (решение владельца от
+/// 25.12.2026 — «редактор должен быть, не надо прямо в папке править»).
+///
+/// Самое важное в правке — не затереть чужое. Замков на общем диске нет, двое открывают статью
+/// запросто, поэтому при открытии запоминается отметка файла, а при сохранении сверяется; разбор
+/// этого живёт в <see cref="KnowledgeEditor"/> и покрыт тестами.
 ///
 /// Страница не падает от недоступного диска: нет папки — пустой список и объяснение, что делать.
 /// </summary>
@@ -29,6 +32,16 @@ public partial class KnowledgeView : UserControl
     private IReadOnlyList<KnowledgeArticle> _all = Array.Empty<KnowledgeArticle>();
     private string? _folder;
 
+    private KnowledgeArticle? _current;
+    private bool _editing;
+
+    /// <summary>Новая статья ещё не лежит на диске, и путь у неё появится только при сохранении.</summary>
+    private bool _creating;
+
+    /// <summary>Отметка файла на момент открытия в правку — ею проверяется, не поправил ли статью
+    /// кто-то другой, пока она была открыта.</summary>
+    private long _stamp;
+
     public KnowledgeView(AppServices services, IAppHost host)
     {
         _services = services;
@@ -39,6 +52,10 @@ public partial class KnowledgeView : UserControl
 
     public void RefreshIfActive()
     {
+        // Во время правки список не перечитываем: он сменил бы выделение под руками, а набранный
+        // текст при этом никуда бы не делся — ровно та ситуация, в которой люди теряют работу.
+        if (_editing) return;
+
         _folder = KnowledgeBase.FolderFor(_services.Cfg.RootPath(), _services.Cfg.KnowledgeFolder());
         _all = KnowledgeBase.List(_folder);
         Show(KnowledgeBase.Search(_all, SearchBox.Text));
@@ -65,6 +82,8 @@ public partial class KnowledgeView : UserControl
 
         CountText.Text = articles.Count == 0 ? "" : $"Статей: {articles.Count}";
         ShowEmptyNote(articles.Count);
+        _current = null;
+        UpdateButtons();
     }
 
     private static TreeViewItem Leaf(KnowledgeArticle article)
@@ -89,45 +108,205 @@ public partial class KnowledgeView : UserControl
 
         EmptyNote.Text = _folder is null
             ? "Общий диск не настроен, поэтому базу знаний взять неоткуда. Путь к диску задаётся в настройках."
-            : $"Статей пока нет. Положите файлы .md или .txt в папку «{_folder}» — подпапки станут разделами, "
-              + "а числовой префикс в имени («10 Начало работы.md») задаст порядок.";
+            : "Статей пока нет. Нажмите «Новая статья» — она ляжет на общий диск и сразу станет видна всем.";
     }
 
     private void ArticleTree_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
     {
         if (e.NewValue is not TreeViewItem { Tag: KnowledgeArticle article })
         {
+            _current = null;
             ArticleViewer.Document = new FlowDocument();
+            UpdateButtons();
             return;
         }
 
+        _current = article;
         EmptyNote.Visibility = Visibility.Collapsed;
         ArticleViewer.Document = Render(KnowledgeBase.Read(article.Path));
+        UpdateButtons();
+    }
+
+    private void UpdateButtons()
+    {
+        EditButton.IsEnabled = !_editing && _current is not null;
+        DeleteButton.IsEnabled = !_editing && _current is not null;
+        NewButton.IsEnabled = !_editing && _folder is not null;
+        SaveButton.Visibility = _editing ? Visibility.Visible : Visibility.Collapsed;
+        CancelButton.Visibility = _editing ? Visibility.Visible : Visibility.Collapsed;
+        EditorPanel.Visibility = _editing ? Visibility.Visible : Visibility.Collapsed;
+        ArticleViewer.Visibility = _editing ? Visibility.Collapsed : Visibility.Visible;
+        ArticleTree.IsEnabled = !_editing;
+        SearchBox.IsEnabled = !_editing;
+    }
+
+    // ── Правка ────────────────────────────────────────────────────────────────
+
+    private void NewButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_folder is null)
+        {
+            AppMessageBox.Show("Общий диск не настроен, складывать статью некуда. Путь к диску задаётся в настройках.",
+                "База знаний", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        _creating = true;
+        _editing = true;
+        _stamp = 0;
+        FillSections(_current?.Section ?? "");
+        TitleBox.Text = "";
+        TextBox.Text = "";
+        EmptyNote.Visibility = Visibility.Collapsed;
+        UpdateButtons();
+        TitleBox.Focus();
+    }
+
+    private void EditButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_current is null) return;
+
+        _creating = false;
+        _editing = true;
+        _stamp = KnowledgeEditor.Stamp(_current.Path);
+        FillSections(_current.Section);
+        TitleBox.Text = _current.Title;
+        TextBox.Text = KnowledgeBase.Read(_current.Path);
+        UpdateButtons();
+        TextBox.Focus();
+    }
+
+    private void FillSections(string selected)
+    {
+        SectionBox.Items.Clear();
+        SectionBox.Items.Add("");
+        foreach (var section in KnowledgeEditor.Sections(_all)) SectionBox.Items.Add(section);
+        SectionBox.Text = selected;
+    }
+
+    private void CancelButton_Click(object sender, RoutedEventArgs e)
+    {
+        _editing = false;
+        _creating = false;
+        UpdateButtons();
+        RefreshIfActive();
+    }
+
+    private void SaveButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_folder is null) return;
+
+        var title = TitleBox.Text.Trim();
+        if (title.Length == 0)
+        {
+            AppMessageBox.Show("У статьи должно быть название — по нему её будут искать.",
+                "База знаний", MessageBoxButton.OK, MessageBoxImage.Information);
+            TitleBox.Focus();
+            return;
+        }
+
+        var section = SectionBox.Text.Trim();
+        var path = _current is not null && !_creating
+            ? _current.Path
+            : KnowledgeEditor.FreePath(KnowledgeEditor.PathFor(_folder, section, title));
+
+        // Переименование и переезд в другой раздел — это новый файл: старый остаётся, пока человек
+        // не удалит его сам. Молча переносить чужую статью по диску программа не станет.
+        if (!_creating && _current is not null
+            && (!string.Equals(_current.Title, title, StringComparison.Ordinal)
+                || !string.Equals(_current.Section, section, StringComparison.CurrentCultureIgnoreCase)))
+        {
+            var answer = AppMessageBox.Show(
+                "Название или раздел изменились. Статья будет сохранена как новая, старая останется на месте — удалить её можно отдельно.\n\nПродолжить?",
+                "База знаний", MessageBoxButton.OKCancel, MessageBoxImage.Question);
+            if (answer != MessageBoxResult.OK) return;
+
+            path = KnowledgeEditor.FreePath(KnowledgeEditor.PathFor(_folder, section, title));
+            _stamp = 0;
+        }
+
+        var text = TextBox.Text;
+        // Заголовок внутри файла — то, по чему статья потом называется в списке. Если человек его
+        // не написал, ставим сами: иначе название из поля потеряется при первом же переименовании
+        // файла.
+        if (!text.TrimStart().StartsWith("#", StringComparison.Ordinal))
+            text = "# " + title + Environment.NewLine + Environment.NewLine + text;
+
+        var result = KnowledgeEditor.Save(path, text, _stamp);
+        if (result.State == KnowledgeSaveState.Conflict)
+        {
+            var answer = AppMessageBox.Show(
+                result.Problem + "\n\nСохранить ваш текст рядом, отдельной статьёй?",
+                "База знаний", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
+            if (answer != MessageBoxResult.OK) return;
+
+            result = KnowledgeEditor.SaveBeside(path, text, _services.CurrentUserName);
+        }
+
+        if (!result.Ok)
+        {
+            AppMessageBox.Show("Сохранить не удалось: " + result.Problem,
+                "База знаний", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        _editing = false;
+        _creating = false;
+        UpdateButtons();
+        RefreshIfActive();
+        Select(result.Path);
+    }
+
+    private void DeleteButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_current is null) return;
+
+        var answer = AppMessageBox.Show(
+            $"Удалить статью «{_current.Title}»? Она пропадёт у всех.",
+            "База знаний", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
+        if (answer != MessageBoxResult.OK) return;
+
+        var result = KnowledgeEditor.Delete(_current.Path);
+        if (!result.Ok)
+        {
+            AppMessageBox.Show("Удалить не удалось: " + result.Problem,
+                "База знаний", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        _current = null;
+        ArticleViewer.Document = new FlowDocument();
+        RefreshIfActive();
+    }
+
+    /// <summary>Выделить статью по пути — чтобы после сохранения человек видел то, что написал, а
+    /// не пустой экран.</summary>
+    private void Select(string path)
+    {
+        foreach (var item in ArticleTree.Items.OfType<TreeViewItem>())
+        {
+            if (item.Tag is KnowledgeArticle leaf && string.Equals(leaf.Path, path, StringComparison.OrdinalIgnoreCase))
+            {
+                item.IsSelected = true;
+                return;
+            }
+
+            foreach (var child in item.Items.OfType<TreeViewItem>())
+            {
+                if (child.Tag is KnowledgeArticle article && string.Equals(article.Path, path, StringComparison.OrdinalIgnoreCase))
+                {
+                    item.IsExpanded = true;
+                    child.IsSelected = true;
+                    return;
+                }
+            }
+        }
     }
 
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
         => Show(KnowledgeBase.Search(_all, SearchBox.Text));
 
     private void RefreshButton_Click(object sender, RoutedEventArgs e) => RefreshIfActive();
-
-    private void OpenFolderButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (_folder is null || !Directory.Exists(_folder))
-        {
-            AppMessageBox.Show(_folder is null
-                    ? "Общий диск не настроен — открывать нечего."
-                    : $"Папки «{_folder}» нет или она недоступна.",
-                "База знаний", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-
-        try { Process.Start(new ProcessStartInfo(_folder) { UseShellExecute = true }); }
-        catch (Exception ex)
-        {
-            AppMessageBox.Show("Папку открыть не удалось: " + ex.Message,
-                "База знаний", MessageBoxButton.OK, MessageBoxImage.Warning);
-        }
-    }
 
     // ── Отрисовка ─────────────────────────────────────────────────────────────
 

@@ -37,6 +37,7 @@ public partial class NavItem : ObservableObject
     public string IconKey => PageId switch
     {
         "search" => "Icon.Search",
+        "knowledge" => "Icon.Book",
         "inspection" => "Icon.Camera",
         "params" => "Icon.Params",
         "newversions" => "Icon.Review",

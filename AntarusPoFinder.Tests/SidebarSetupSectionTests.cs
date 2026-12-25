@@ -88,7 +88,8 @@ public class SidebarSetupSectionTests
     [Fact]
     public void TheEverydayPages_StayInTheMainList()
     {
-        Assert.Equal(new[] { "search" },
+        // «База знаний» стоит рядом с поиском намеренно: читают её каждый день и все роли.
+        Assert.Equal(new[] { "search", "knowledge" },
             RolesConfig.NavItems.Where(n => n.Section == NavSection.Main).Select(n => n.PageId).ToArray());
 
         Assert.Equal(NavSection.Setup, SectionOf("inspection"));

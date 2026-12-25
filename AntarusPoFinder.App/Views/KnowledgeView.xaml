@@ -11,15 +11,23 @@
 
         <TextBlock Grid.Row="0" Text="База знаний" Style="{StaticResource TitleText}" Margin="0,0,0,4"/>
         <TextBlock Grid.Row="1" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,16"
-                   Text="Общая вики предприятия: где брать прошивки, как залить, что делать при аварии. Статьи — обычные файлы на общем диске, их может дописать любой, у кого есть доступ к папке."/>
+                   Text="Общая вики предприятия: где брать прошивки, как залить, что делать при аварии. Статьи пишутся и правятся прямо здесь, а лежат файлами на общем диске — значит видны всем сразу."/>
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,12">
-            <TextBox x:Name="SearchBox" Width="320" Padding="8,6" VerticalContentAlignment="Center"
+            <TextBox x:Name="SearchBox" Width="280" Padding="8,6" VerticalContentAlignment="Center"
                      TextChanged="SearchBox_TextChanged"/>
+            <Button x:Name="NewButton" Content="Новая статья" Padding="14,6" Margin="8,0,0,0"
+                    Click="NewButton_Click"/>
+            <Button x:Name="EditButton" Content="Править" Padding="14,6" Margin="8,0,0,0"
+                    Click="EditButton_Click" IsEnabled="False"/>
+            <Button x:Name="SaveButton" Content="Сохранить" Padding="14,6" Margin="8,0,0,0"
+                    Click="SaveButton_Click" Visibility="Collapsed"/>
+            <Button x:Name="CancelButton" Content="Отмена" Padding="14,6" Margin="8,0,0,0"
+                    Click="CancelButton_Click" Visibility="Collapsed"/>
+            <Button x:Name="DeleteButton" Content="Удалить" Padding="14,6" Margin="8,0,0,0"
+                    Click="DeleteButton_Click" IsEnabled="False"/>
             <Button x:Name="RefreshButton" Content="Обновить" Padding="14,6" Margin="8,0,0,0"
                     Click="RefreshButton_Click"/>
-            <Button x:Name="OpenFolderButton" Content="Открыть папку" Padding="14,6" Margin="8,0,0,0"
-                    Click="OpenFolderButton_Click"/>
             <TextBlock x:Name="CountText" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="12,0,0,0"/>
         </StackPanel>
 
@@ -39,6 +47,37 @@
                 <Grid>
                     <FlowDocumentScrollViewer x:Name="ArticleViewer" VerticalScrollBarVisibility="Auto"
                                               HorizontalScrollBarVisibility="Disabled" Padding="20,16"/>
+
+                    <!-- Правка: те же поля, что у статьи на диске — раздел, название, текст.
+                         Показывается поверх просмотра, чтобы не делить и без того узкое место. -->
+                    <Grid x:Name="EditorPanel" Visibility="Collapsed" Margin="20,16">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <Grid Grid.Row="0" Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition Width="220"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Название" Style="{StaticResource MutedText}" Margin="0,0,0,4"/>
+                                <TextBox x:Name="TitleBox" Padding="8,6"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Раздел" Style="{StaticResource MutedText}" Margin="0,0,0,4"/>
+                                <ComboBox x:Name="SectionBox" IsEditable="True" Padding="8,6"/>
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock Grid.Row="1" Style="{StaticResource MutedText}" Margin="0,0,0,8" TextWrapping="Wrap"
+                                   Text="Оформление — обычный Markdown: # заголовок, - список, **выделение**, `код`, [текст](адрес)."/>
+                        <TextBox Grid.Row="2" x:Name="TextBox" AcceptsReturn="True" AcceptsTab="True"
+                                 TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                 FontFamily="Consolas" FontSize="13" Padding="8"/>
+                    </Grid>
+
                     <TextBlock x:Name="EmptyNote" Style="{StaticResource MutedText}" TextWrapping="Wrap"
                                HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420"
                                TextAlignment="Center" Visibility="Collapsed"/>

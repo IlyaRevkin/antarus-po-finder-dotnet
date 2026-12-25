@@ -212,6 +212,7 @@ public partial class ViewsRenderTests
     public static IEnumerable<object[]> Pages() => new[]
     {
         new object[] { "search" },
+        new object[] { "knowledge" },
         new object[] { "inspection" },
         new object[] { "upload" },
         new object[] { "params" },
@@ -251,6 +252,7 @@ public partial class ViewsRenderTests
             UserControl page = pageId switch
             {
                 "search" => new SearchView(services, host),
+                "knowledge" => new KnowledgeView(services, host),
                 "inspection" => new InspectionView(services, host),
                 "upload" => new UploadView(services, host),
                 "params" => new ParamsView(services, host),
