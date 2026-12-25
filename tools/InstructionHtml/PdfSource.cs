@@ -40,6 +40,15 @@ internal static class PdfSource
         public int Bookmarks { get; set; }
     }
 
+    /// <summary>Сколько страниц в документе. Нужно ДО рендера: по числу страниц раскладывается
+    /// потолок веса (см. <see cref="InstructionBudget"/>), а узнать его иначе как открыв документ
+    /// нельзя.</summary>
+    public static int CountPages(string path)
+    {
+        using var pig = PdfDocument.Open(path);
+        return pig.NumberOfPages;
+    }
+
     public static Outcome Read(string path, Options options, Action<string> log)
     {
         var outcome = new Outcome();

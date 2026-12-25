@@ -29,7 +29,7 @@ static int Usage()
 {
     Console.Error.WriteLine("instruction-html --in <документ> --out <файл|папка> [--title T] [--subtitle S]"
         + " [--version V] [--panel <файл.json>] [--width 1600] [--page-bytes 300000]"
-        + " [--report <файл>] [--no-images] [--no-source-pdf]");
+        + " [--report <файл>] [--no-images] [--no-source-pdf] [--max-mb 25]");
     Console.Error.WriteLine("instruction-html --walk <корень ПО> [--go]   — обойти библиотеку;"
         + " без --go только показывает, что будет сделано");
     return 2;
@@ -42,6 +42,7 @@ var images = true;
 var embedPdf = true;
 string? walk = null;
 var dryRun = true;
+var maxBytes = InstructionBudget.DefaultMaxBytes;
 for (var i = 0; i < args.Length; i++)
 {
     switch (args[i])
@@ -49,6 +50,10 @@ for (var i = 0; i < args.Length; i++)
         case "--no-images": images = false; break;
         case "--go": dryRun = false; break;
         case "--no-source-pdf": embedPdf = false; break;
+        case "--max-mb":
+            if (++i == args.Length || !int.TryParse(args[i], out var maxMb) || maxMb is < 2 or > 500) return Usage();
+            maxBytes = maxMb * 1024L * 1024;
+            break;
         case "--walk": case "--in": case "--out": case "--title": case "--subtitle": case "--version":
         case "--panel": case "--report": case "--width": case "--page-bytes":
             if (++i == args.Length || string.IsNullOrWhiteSpace(args[i])) return Usage();
@@ -95,7 +100,7 @@ if (!string.IsNullOrWhiteSpace(walk))
     {
         try
         {
-            var page = BuildFromPdf(item.Pdf, width, pageBytes, embedPdf, images, title: null, subtitle: null,
+            var page = BuildFromPdf(item.Pdf, width, pageBytes, maxBytes, embedPdf, images, title: null, subtitle: null,
                 version: null, panelPath: null, say: _ => { });
             // Пишем через временный файл: оборванная запись прямо в слот оставила бы в библиотеке
             // половину страницы, и выглядела бы она как готовая.
@@ -130,7 +135,7 @@ try
     switch (extension)
     {
         case ".pdf":
-            html = BuildFromPdf(input, width, pageBytes, embedPdf, images, title, subtitle, version4, panelPath, Say);
+            html = BuildFromPdf(input, width, pageBytes, maxBytes, embedPdf, images, title, subtitle, version4, panelPath, Say);
             break;
         case ".docx":
         {
@@ -196,10 +201,20 @@ static void Write(string? path, IEnumerable<string> lines)
 /// <summary>Собрать страницу из PDF. Вынесено отдельно, потому что этим занимается и обход
 /// библиотеки (--walk), а повторять такой кусок дважды — верный способ починить его в одном месте
 /// и забыть про другое.</summary>
-static string BuildFromPdf(string input, int width, int pageBytes, bool embedPdf, bool images,
+static string BuildFromPdf(string input, int width, int pageBytes, long maxBytes, bool embedPdf, bool images,
     string? title, string? subtitle, string? version, string? panelPath, Action<string> say)
 {
-    var source = PdfSource.Read(input, new PdfSource.Options { Width = width, TargetBytes = pageBytes }, say);
+    // Потолок на документ: вес страницы не то, что получится, а то, что задано. На живой
+    // библиотеке без потолка выходило по сто восемьдесят мегабайт на документ, а открывать его
+    // будут с телефона у шкафа по QR с наклейки.
+    var budget = InstructionBudget.For(PdfSource.CountPages(input), pageBytes, width, maxBytes);
+    if (budget.Width != width || budget.PerPageBytes != pageBytes)
+        say($"Чтобы уложиться в {maxBytes / 1024 / 1024} МБ: ширина {budget.Width}, на страницу {budget.PerPageBytes / 1024} КБ");
+    if (budget.TooBig)
+        say("Внимание: документ не укладывается в потолок даже на самом низком пределе — "
+            + "страница выйдет тяжелее заданного, зато читаемой");
+
+    var source = PdfSource.Read(input, new PdfSource.Options { Width = budget.Width, TargetBytes = budget.PerPageBytes }, say);
     var doc = new InstructionReaderPage.Document
     {
         Title = title ?? (source.Title.Length > 0 ? source.Title : Path.GetFileNameWithoutExtension(input)),
