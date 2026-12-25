@@ -4,7 +4,7 @@ using AntarusPoFinder.Core.Services;
 
 // КАТАЛОГ ПРОШИВОК НАРУЖУ, ПО STDIO. ТОЛЬКО ЧТЕНИЕ.
 //
-//   catalog-host --root <корень ПО> [--db <база>]
+//   catalog-host [--root <корень ПО>] [--db <база>]
 //
 // Первый шаг интеграции с «Амперус Лаб»: Лаб читает каталог Finder через этот процесс, а не лезет
 // в базу напрямую. Одна входная строка — один запрос JSON, одна выходная — один ответ (JSON Lines,
@@ -27,7 +27,7 @@ Console.SetError(new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(
 
 static int Usage()
 {
-    Console.Error.WriteLine("catalog-host --root <корень ПО> [--db <база>]");
+    Console.Error.WriteLine("catalog-host [--root <корень ПО>] [--db <база>]");
     return 2;
 }
 
@@ -44,7 +44,17 @@ for (var i = 0; i < args.Length; i++)
     }
 }
 
-if (string.IsNullOrWhiteSpace(root)) return Usage();
+// Корень не задан — берём тот же, которым пользуется сам Финдер на этой машине. Раньше ключ был
+// обязательным, и рама, не знающая чужой раскладки дисков, запустить службу не могла вовсе:
+// у каждой машины корень свой, а знает его база Финдера. Читаем её тем же способом, что и прочие
+// службы (SettingsPeek) — своим соединением и без переноса схемы вперёд.
+root ??= SettingsPeek.Read(Path.GetFullPath(dbPath ?? ConfigService.DbPath), "root_path")?["root_path"];
+
+if (string.IsNullOrWhiteSpace(root))
+{
+    Console.Error.WriteLine("Корень не задан и в настройках Финдера его нет.");
+    return 2;
+}
 if (!Directory.Exists(root))
 {
     Console.Error.WriteLine($"Корня нет или он недоступен: {root}");
