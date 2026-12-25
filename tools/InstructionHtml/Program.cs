@@ -82,7 +82,7 @@ if (!string.IsNullOrWhiteSpace(walk))
 
     var plan = InstructionWalk.Plan(walk, output);
     var todo = plan.Where(x => x.Planned).ToArray();
-    var guess = todo.Sum(x => InstructionWalk.GuessHtmlBytes(x.PdfBytes));
+    var guess = todo.Sum(x => InstructionWalk.GuessHtmlBytes(x.PdfBytes, maxBytes));
 
     Console.WriteLine($"Найдено PDF в слотах «{InstructionWalk.SlotName}»: {plan.Count}");
     foreach (var group in plan.Where(x => !x.Planned).GroupBy(x => x.Skip))

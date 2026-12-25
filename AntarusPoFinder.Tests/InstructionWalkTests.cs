@@ -69,6 +69,10 @@ public class InstructionWalkTests : IDisposable
         var guess = InstructionWalk.GuessHtmlBytes(217_623);
 
         Assert.InRange(guess / 1024 / 1024, 10, 14);
+
+        // И главное: прикидка обязана знать про потолок. Без этого на живой библиотеке она
+        // показала пять гигабайт там, где выйдет меньше двух.
+        Assert.Equal(15L * 1024 * 1024, InstructionWalk.GuessHtmlBytes(3_471_000, 15L * 1024 * 1024));
     }
 
     [Fact]
