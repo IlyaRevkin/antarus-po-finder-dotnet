@@ -70,4 +70,35 @@ public class InstructionWalkTests : IDisposable
 
         Assert.InRange(guess / 1024 / 1024, 10, 14);
     }
+
+    [Fact]
+    public void Вывод_в_отдельное_дерево_повторяет_раскладку()
+    {
+        // Так результат можно показать целиком, прежде чем он попадёт в рабочую библиотеку: по
+        // пути видно, какой версии какого контроллера принадлежит страница.
+        Put(@"ПЖ\2.0\SMH5\1.0\Инструкция", "руководство.pdf");
+        var outRoot = Path.Combine(Path.GetTempPath(), "walk-out-" + Guid.NewGuid().ToString("N")[..8]);
+
+        var item = Assert.Single(InstructionWalk.Plan(_root, outRoot));
+
+        Assert.StartsWith(outRoot, item.Html);
+        Assert.Contains(Path.Combine("SMH5", "1.0", "Инструкция"), item.Html);
+        Assert.EndsWith("руководство.html", item.Html);
+        Assert.True(item.Planned);
+    }
+
+    [Fact]
+    public void Готовая_страница_в_отдельном_дереве_тоже_не_перезаписывается()
+    {
+        Put(@"ПЖ\2.0\SMH5\1.0\Инструкция", "руководство.pdf");
+        var outRoot = Path.Combine(Path.GetTempPath(), "walk-out-" + Guid.NewGuid().ToString("N")[..8]);
+        var made = Path.Combine(outRoot, "ПЖ", "2.0", "SMH5", "1.0", "Инструкция", "руководство.html");
+        Directory.CreateDirectory(Path.GetDirectoryName(made)!);
+        File.WriteAllText(made, "собрано раньше");
+
+        var item = Assert.Single(InstructionWalk.Plan(_root, outRoot));
+
+        Assert.Equal("страница уже есть", item.Skip);
+        Directory.Delete(outRoot, recursive: true);
+    }
 }

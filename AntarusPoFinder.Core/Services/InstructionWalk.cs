@@ -38,7 +38,12 @@ public static class InstructionWalk
     /// расширения, регистр не важен: содержимое у них одинаковое, но и имя тоже.</summary>
     private static readonly string[] Placeholders = { "инструкция в разработке", "в разработке", "заглушка" };
 
-    public static IReadOnlyList<Item> Plan(string root)
+    /// <summary>План обхода.</summary>
+    /// <param name="root">Корень дерева «ПО».</param>
+    /// <param name="outRoot">Куда класть страницы. Пусто — рядом с PDF, в тот же слот. Задано —
+    /// в отдельное дерево с той же раскладкой: так результат можно показать человеку целиком,
+    /// прежде чем он попадёт в рабочую библиотеку конторы.</param>
+    public static IReadOnlyList<Item> Plan(string root, string? outRoot = null)
     {
         var items = new List<Item>();
         foreach (var pdf in Directory.EnumerateFiles(root, "*.pdf", SearchOption.AllDirectories))
@@ -48,6 +53,13 @@ public static class InstructionWalk
                 continue;
 
             var html = Path.ChangeExtension(pdf, ".html");
+            if (!string.IsNullOrWhiteSpace(outRoot))
+            {
+                // Та же раскладка в другом дереве: по пути видно, какой версии какого контроллера
+                // принадлежит страница, и перенести её потом можно простым копированием.
+                var relative = Path.GetRelativePath(root, html);
+                html = Path.Combine(outRoot, relative);
+            }
             var name = Path.GetFileNameWithoutExtension(pdf).Trim().ToLowerInvariant();
             var skip =
                 Placeholders.Any(p => name.Contains(p, StringComparison.Ordinal)) ? "заглушка"

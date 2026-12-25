@@ -30,8 +30,9 @@ static int Usage()
     Console.Error.WriteLine("instruction-html --in <документ> --out <файл|папка> [--title T] [--subtitle S]"
         + " [--version V] [--panel <файл.json>] [--width 1600] [--page-bytes 300000]"
         + " [--report <файл>] [--no-images] [--no-source-pdf] [--max-mb 25]");
-    Console.Error.WriteLine("instruction-html --walk <корень ПО> [--go]   — обойти библиотеку;"
-        + " без --go только показывает, что будет сделано");
+    Console.Error.WriteLine("instruction-html --walk <корень ПО> [--out <папка>] [--max-mb 15] [--go]"
+        + "   — обойти библиотеку; без --go только показывает, что будет сделано,"
+        + " без --out страницы ложатся рядом с PDF");
     return 2;
 }
 
@@ -79,7 +80,7 @@ if (!string.IsNullOrWhiteSpace(walk))
 {
     if (!Directory.Exists(walk)) { Console.Error.WriteLine($"Корня нет или он недоступен: {walk}"); return 2; }
 
-    var plan = InstructionWalk.Plan(walk);
+    var plan = InstructionWalk.Plan(walk, output);
     var todo = plan.Where(x => x.Planned).ToArray();
     var guess = todo.Sum(x => InstructionWalk.GuessHtmlBytes(x.PdfBytes));
 
@@ -104,6 +105,7 @@ if (!string.IsNullOrWhiteSpace(walk))
                 version: null, panelPath: null, say: _ => { });
             // Пишем через временный файл: оборванная запись прямо в слот оставила бы в библиотеке
             // половину страницы, и выглядела бы она как готовая.
+            Directory.CreateDirectory(Path.GetDirectoryName(item.Html)!);
             var temp = item.Html + ".tmp";
             File.WriteAllText(temp, page, new UTF8Encoding(false));
             File.Move(temp, item.Html);
