@@ -17,6 +17,13 @@ public interface ICatalogFiles
     /// <summary>Пересчитать SHA-256 файлов версии. <paramref name="expected"/> пуст — просто
     /// прочитать всё и отчитаться; непуст — сверить с тем, что спрашивающий получил раньше.</summary>
     CatalogVerifyResult Verify(FwVersionRecord record, IReadOnlyList<CatalogFileEntry> expected);
+
+    /// <summary>Содержимое ОДНОГО файла версии, выбранного по роли и имени из её же манифеста.
+    ///
+    /// Роль и имя — это КЛЮЧ ПОИСКА по уже перечисленным файлам, а не часть пути. Склей мы путь из
+    /// пришедшего имени — и «..\..\windows\system32» читался бы с тем же успехом, что и прошивка.
+    /// Поэтому файл, которого нет в манифесте, не выдаётся, даже если он существует на диске.</summary>
+    CatalogFileContent Fetch(FwVersionRecord record, string role, string name, long maxBytes);
 }
 
 /// <summary>Файлы версии на диске.
@@ -48,9 +55,39 @@ public sealed class CatalogFiles : ICatalogFiles
 
     public CatalogManifest Manifest(FwVersionRecord record) => Build(record, hash: true).Manifest;
 
+    public CatalogFileContent Fetch(FwVersionRecord record, string role, string name, long maxBytes)
+    {
+        var built = Build(record, hash: false);
+        var entry = built.Manifest.Files.FirstOrDefault(f =>
+            string.Equals(f.Role, role, StringComparison.Ordinal) &&
+            string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase));
+
+        if (entry is null || !built.Paths.TryGetValue((entry.Role, entry.Name), out var path))
+            throw new CatalogException(ServiceErrorCode.NotFound,
+                "Такого файла у этой версии нет.");
+
+        if (entry.Bytes > maxBytes)
+            throw new CatalogException(ServiceErrorCode.TooLarge,
+                $"Файл весит {entry.Bytes / 1024 / 1024} МБ, а выдать можно не больше {maxBytes / 1024 / 1024} МБ.");
+
+        byte[] bytes;
+        try { bytes = File.ReadAllBytes(path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Текст чужого исключения почти всегда содержит путь, а наружу пути не уходят.
+            throw new CatalogException(ServiceErrorCode.FilesUnavailable, "Файл не читается.");
+        }
+
+        // Хэш считается по ТОМУ ЖЕ массиву, который уходит наружу, а не по файлу на диске: иначе
+        // между чтением и подсчётом остаётся щель, и получатель сверил бы свою копию с хэшем
+        // чего-то другого.
+        var sha = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        return new CatalogFileContent(entry.Role, entry.Name, bytes.LongLength, sha, bytes);
+    }
+
     public CatalogVerifyResult Verify(FwVersionRecord record, IReadOnlyList<CatalogFileEntry> expected)
     {
-        var (manifest, bytes) = Build(record, hash: true);
+        var (manifest, bytes, _) = Build(record, hash: true);
         if (expected.Count == 0) return new CatalogVerifyResult(manifest.Files.Count, bytes);
 
         // Сверка идёт по имени И роли: один и тот же файл в «Прошивка\» и в «Инструкция\» — разные
@@ -73,10 +110,14 @@ public sealed class CatalogFiles : ICatalogFiles
         return new CatalogVerifyResult(expected.Count, verifiedBytes);
     }
 
-    private (CatalogManifest Manifest, long Bytes) Build(FwVersionRecord record, bool hash)
+    private (CatalogManifest Manifest, long Bytes, IReadOnlyDictionary<(string Role, string Name), string> Paths)
+        Build(FwVersionRecord record, bool hash)
     {
         var versionDir = VersionFolder(record);
         var files = new List<CatalogFileEntry>();
+        // Пути собираются ЗДЕСЬ и наружу не отдаются: они нужны только затем, чтобы выдача файла
+        // брала его там же, где его нашёл обход, а не по склеенному из чужого имени адресу.
+        var paths = new Dictionary<(string, string), string>();
         var unknown = 0;
         var nested = 0;
         long bytes = 0;
@@ -95,6 +136,7 @@ public sealed class CatalogFiles : ICatalogFiles
                 var (length, sha) = Measure(entry, hash);
                 bytes += length;
                 files.Add(new CatalogFileEntry(role, name, length, sha));
+                paths[(role, name)] = entry;
             }
             // Папки самой раскладки («Инструкция» и соседи) подпапками версии не считаются: у
             // неперестроенной версии папка прошивки — это сама папка версии, и без этого отбора
@@ -124,7 +166,7 @@ public sealed class CatalogFiles : ICatalogFiles
         files.Sort((a, b) => string.CompareOrdinal(a.Role, b.Role) is var byRole and not 0
             ? byRole
             : string.CompareOrdinal(a.Name, b.Name));
-        return (new CatalogManifest(files, unknown, nested), bytes);
+        return (new CatalogManifest(files, unknown, nested), bytes, paths);
     }
 
     /// <summary>Папка версии под НАШИМ корнем. Ошибка здесь не содержит ни пути из базы, ни корня:

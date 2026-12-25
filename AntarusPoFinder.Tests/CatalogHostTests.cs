@@ -61,6 +61,9 @@ public class CatalogHostTests
 
         public CatalogVerifyResult Verify(FwVersionRecord record, IReadOnlyList<CatalogFileEntry> expected) =>
             new(0, 0);
+
+        public CatalogFileContent Fetch(FwVersionRecord record, string role, string name, long maxBytes) =>
+            throw new CatalogException(ServiceErrorCode.NotFound, "Такого файла у этой версии нет.");
     }
 
     private static CatalogService Service(params FwVersionRecord[] records) =>

@@ -59,3 +59,11 @@ public sealed record CatalogManifest(
 
 /// <summary>Итог <c>catalog.verify</c>: сколько файлов сверено и сколько всего в них байт.</summary>
 public sealed record CatalogVerifyResult(int Verified, long Bytes);
+
+/// <summary>Содержимое одного файла версии.
+///
+/// <see cref="Bytes"/> и <see cref="Sha256"/> относятся к ТОМУ ЖЕ массиву, что лежит в
+/// <see cref="Content"/>: получатель должен иметь возможность проверить, что до него доехало
+/// ровно то, что отправляли, — и проверить это по своей копии, а не по состоянию чужого диска.
+/// Путь здесь отсутствует намеренно, как и везде в ответах каталога.</summary>
+public sealed record CatalogFileContent(string Role, string Name, long Bytes, string Sha256, byte[] Content);

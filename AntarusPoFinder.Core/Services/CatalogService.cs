@@ -17,6 +17,10 @@ namespace AntarusPoFinder.Core.Services;
 /// неизменен, а перечитывать его на каждый запрос значило бы ходить к файлу базы в цикле.</summary>
 public sealed class CatalogService
 {
+    /// <summary>Потолок на выдачу одного файла. Прошивки и документы в него укладываются с
+    /// запасом; проект ПЛК — нет, и это осознанно: он берётся с общего диска, а не строкой JSON.</summary>
+    public const long MaxFetchBytes = 32L * 1024 * 1024;
+
     private readonly Func<IReadOnlyList<FwVersionRecord>> _load;
     private readonly ICatalogFiles _files;
     private IReadOnlyList<FwVersionRecord>? _records;
@@ -48,6 +52,7 @@ public sealed class CatalogService
                 "catalog.list" => ServiceProtocol.Result(request.RequestId, List(request.Params)),
                 "catalog.get" => ServiceProtocol.Result(request.RequestId, Get(request.Params)),
                 "catalog.verify" => ServiceProtocol.Result(request.RequestId, VerifyFiles(request.Params)),
+                "catalog.fetch" => ServiceProtocol.Result(request.RequestId, Fetch(request.Params)),
                 _ => ServiceProtocol.Error(request.RequestId, ServiceErrorCode.UnknownMethod,
                     $"Метод «{request.Method}» не поддерживается."),
             };
@@ -73,7 +78,7 @@ public sealed class CatalogService
     {
         ServiceProtocol.RejectUnknownParams(parameters);
         return new ServiceHello("finder.catalog", "Каталог прошивок Финдера",
-            new[] { "service.hello", "catalog.list", "catalog.get", "catalog.verify" });
+            new[] { "service.hello", "catalog.list", "catalog.get", "catalog.verify", "catalog.fetch" });
     }
 
     private object List(JsonElement parameters)
@@ -106,6 +111,41 @@ public sealed class CatalogService
             Description = record.Description,
             Changelog = record.Changelog,
             Files = includeFiles ? _files.Manifest(record) : null,
+        };
+    }
+
+    /// <summary>
+    /// Выдать ОДИН файл версии. Это первое, что каталог не просто рассказывает, а делает, — и
+    /// границы у этого действия жёсткие.
+    ///
+    /// Файл выбирается ролью и именем ИЗ МАНИФЕСТА той же версии: это ключ поиска, а не часть
+    /// пути. Файла нет в манифесте — ответа не будет, даже если он лежит на диске рядом.
+    ///
+    /// Размер ограничен <see cref="MaxFetchBytes"/>. Предел нужен не из экономии: ответ — одна
+    /// строка JSON, и строка на сотни мегабайт кладёт и отправителя, и получателя. Проект ПЛК
+    /// целиком через эту дверь не проходит и не должен — для него есть общий диск.
+    ///
+    /// Содержимое едет в base64. Расточительно на треть, но это единственный способ провести
+    /// двоичные данные по строчному договору, не заводя второго канала.
+    /// </summary>
+    private object Fetch(JsonElement parameters)
+    {
+        ServiceProtocol.RejectUnknownParams(parameters, "firmwareId", "executionId", "role", "name");
+        var record = Find(parameters);
+
+        var role = OptionalString(parameters, "role")
+            ?? throw new CatalogException(ServiceErrorCode.BadRequest, "Нужен параметр role.");
+        var name = OptionalString(parameters, "name")
+            ?? throw new CatalogException(ServiceErrorCode.BadRequest, "Нужен параметр name.");
+
+        var file = _files.Fetch(record, role, name, MaxFetchBytes);
+        return new
+        {
+            role = file.Role,
+            name = file.Name,
+            bytes = file.Bytes,
+            sha256 = file.Sha256,
+            content = Convert.ToBase64String(file.Content),
         };
     }
 

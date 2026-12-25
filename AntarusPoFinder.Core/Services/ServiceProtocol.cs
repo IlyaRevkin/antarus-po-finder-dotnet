@@ -22,6 +22,11 @@ public static class ServiceErrorCode
     public const string NotFound = "not_found";
     public const string FilesUnavailable = "files_unavailable";
     public const string VerifyFailed = "verify_failed";
+
+    /// <summary>Просьба законная, но отвечать на неё таким объёмом нельзя. Отдельно от
+    /// <see cref="BadRequest"/>: запрос правильный, и повторять его в другом виде бессмысленно —
+    /// файл надо брать другим способом.</summary>
+    public const string TooLarge = "too_large";
     public const string Internal = "internal_error";
 }
 
