@@ -21,6 +21,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "StorageHost", "tools\Storag
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RemoteHost", "tools\RemoteHost\RemoteHost.csproj", "{8A643B29-A8F9-482E-B6AC-D10B9AC0F998}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "KnowledgeHost", "tools\KnowledgeHost\KnowledgeHost.csproj", "{EAF264CF-448E-4EED-A2B5-A4134080A2B6}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Beta|Any CPU = Beta|Any CPU
@@ -154,6 +156,24 @@ Global
 		{8A643B29-A8F9-482E-B6AC-D10B9AC0F998}.Release|x64.Build.0 = Release|Any CPU
 		{8A643B29-A8F9-482E-B6AC-D10B9AC0F998}.Release|x86.ActiveCfg = Release|Any CPU
 		{8A643B29-A8F9-482E-B6AC-D10B9AC0F998}.Release|x86.Build.0 = Release|Any CPU
+		{EAF264CF-448E-4EED-A2B5-A4134080A2B6}.Beta|Any CPU.ActiveCfg = Debug|Any CPU
+		{EAF264CF-448E-4EED-A2B5-A4134080A2B6}.Beta|Any CPU.Build.0 = Debug|Any CPU
+		{EAF264CF-448E-4EED-A2B5-A4134080A2B6}.Beta|x64.ActiveCfg = Debug|Any CPU
+		{EAF264CF-448E-4EED-A2B5-A4134080A2B6}.Beta|x64.Build.0 = Debug|Any CPU
+		{EAF264CF-448E-4EED-A2B5-A4134080A2B6}.Beta|x86.ActiveCfg = Debug|Any CPU
+		{EAF264CF-448E-4EED-A2B5-A4134080A2B6}.Beta|x86.Build.0 = Debug|Any CPU
+		{EAF264CF-448E-4EED-A2B5-A4134080A2B6}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{EAF264CF-448E-4EED-A2B5-A4134080A2B6}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{EAF264CF-448E-4EED-A2B5-A4134080A2B6}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{EAF264CF-448E-4EED-A2B5-A4134080A2B6}.Debug|x64.Build.0 = Debug|Any CPU
+		{EAF264CF-448E-4EED-A2B5-A4134080A2B6}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{EAF264CF-448E-4EED-A2B5-A4134080A2B6}.Debug|x86.Build.0 = Debug|Any CPU
+		{EAF264CF-448E-4EED-A2B5-A4134080A2B6}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{EAF264CF-448E-4EED-A2B5-A4134080A2B6}.Release|Any CPU.Build.0 = Release|Any CPU
+		{EAF264CF-448E-4EED-A2B5-A4134080A2B6}.Release|x64.ActiveCfg = Release|Any CPU
+		{EAF264CF-448E-4EED-A2B5-A4134080A2B6}.Release|x64.Build.0 = Release|Any CPU
+		{EAF264CF-448E-4EED-A2B5-A4134080A2B6}.Release|x86.ActiveCfg = Release|Any CPU
+		{EAF264CF-448E-4EED-A2B5-A4134080A2B6}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -161,5 +181,6 @@ Global
 	GlobalSection(NestedProjects) = preSolution
 		{E3DF6DF2-B9AA-4CE9-A2B2-BC90CDA8FEB0} = {07C2787E-EAC7-C090-1BA3-A61EC2A24D84}
 		{8A643B29-A8F9-482E-B6AC-D10B9AC0F998} = {07C2787E-EAC7-C090-1BA3-A61EC2A24D84}
+		{EAF264CF-448E-4EED-A2B5-A4134080A2B6} = {07C2787E-EAC7-C090-1BA3-A61EC2A24D84}
 	EndGlobalSection
 EndGlobal
