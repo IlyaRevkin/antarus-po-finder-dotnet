@@ -4,7 +4,7 @@
     <TargetFramework>net8.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>storage-host</AssemblyName>
+    <AssemblyName>finder-host</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>
