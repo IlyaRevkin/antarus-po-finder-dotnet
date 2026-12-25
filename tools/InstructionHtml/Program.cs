@@ -30,6 +30,8 @@ static int Usage()
     Console.Error.WriteLine("instruction-html --in <документ> --out <файл|папка> [--title T] [--subtitle S]"
         + " [--version V] [--panel <файл.json>] [--width 1600] [--page-bytes 300000]"
         + " [--report <файл>] [--no-images] [--no-source-pdf]");
+    Console.Error.WriteLine("instruction-html --walk <корень ПО> [--go]   — обойти библиотеку;"
+        + " без --go только показывает, что будет сделано");
     return 2;
 }
 
@@ -38,17 +40,21 @@ var width = 1600;
 var pageBytes = 300_000;
 var images = true;
 var embedPdf = true;
+string? walk = null;
+var dryRun = true;
 for (var i = 0; i < args.Length; i++)
 {
     switch (args[i])
     {
         case "--no-images": images = false; break;
+        case "--go": dryRun = false; break;
         case "--no-source-pdf": embedPdf = false; break;
-        case "--in": case "--out": case "--title": case "--subtitle": case "--version":
+        case "--walk": case "--in": case "--out": case "--title": case "--subtitle": case "--version":
         case "--panel": case "--report": case "--width": case "--page-bytes":
             if (++i == args.Length || string.IsNullOrWhiteSpace(args[i])) return Usage();
             switch (args[i - 1])
             {
+                case "--walk": walk = args[i]; break;
                 case "--in": input = args[i]; break;
                 case "--out": output = args[i]; break;
                 case "--title": title = args[i]; break;
@@ -62,6 +68,51 @@ for (var i = 0; i < args.Length; i++)
             break;
         default: return Usage();
     }
+}
+
+if (!string.IsNullOrWhiteSpace(walk))
+{
+    if (!Directory.Exists(walk)) { Console.Error.WriteLine($"Корня нет или он недоступен: {walk}"); return 2; }
+
+    var plan = InstructionWalk.Plan(walk);
+    var todo = plan.Where(x => x.Planned).ToArray();
+    var guess = todo.Sum(x => InstructionWalk.GuessHtmlBytes(x.PdfBytes));
+
+    Console.WriteLine($"Найдено PDF в слотах «{InstructionWalk.SlotName}»: {plan.Count}");
+    foreach (var group in plan.Where(x => !x.Planned).GroupBy(x => x.Skip))
+        Console.WriteLine($"  пропускаю ({group.Key}): {group.Count()}");
+    Console.WriteLine($"Собрать страниц: {todo.Length}, выйдет примерно {guess / 1024 / 1024} МБ");
+
+    if (dryRun)
+    {
+        Console.WriteLine("Это показ без действий. Чтобы собрать на самом деле, добавьте --go.");
+        return 0;
+    }
+
+    var made = 0;
+    var failed = 0;
+    foreach (var item in todo)
+    {
+        try
+        {
+            var page = BuildFromPdf(item.Pdf, width, pageBytes, embedPdf, images, title: null, subtitle: null,
+                version: null, panelPath: null, say: _ => { });
+            // Пишем через временный файл: оборванная запись прямо в слот оставила бы в библиотеке
+            // половину страницы, и выглядела бы она как готовая.
+            var temp = item.Html + ".tmp";
+            File.WriteAllText(temp, page, new UTF8Encoding(false));
+            File.Move(temp, item.Html);
+            made++;
+            Console.WriteLine($"  готово: {Path.GetFileName(item.Html)} ({new FileInfo(item.Html).Length / 1024 / 1024} МБ)");
+        }
+        catch (Exception ex)
+        {
+            failed++;
+            Console.Error.WriteLine($"  не вышло: {Path.GetFileName(item.Pdf)} — {ex.Message}");
+        }
+    }
+    Console.WriteLine($"Собрано {made}, не вышло {failed}.");
+    return failed > 0 ? 1 : 0;
 }
 
 if (string.IsNullOrWhiteSpace(input) || string.IsNullOrWhiteSpace(output)) return Usage();
@@ -79,62 +130,8 @@ try
     switch (extension)
     {
         case ".pdf":
-        {
-            var source = PdfSource.Read(input, new PdfSource.Options { Width = width, TargetBytes = pageBytes }, Say);
-            var doc = new InstructionReaderPage.Document
-            {
-                Title = title ?? (source.Title.Length > 0 ? source.Title : Path.GetFileNameWithoutExtension(input)),
-                Subtitle = subtitle ?? "",
-                Version = version4,
-                SourceName = Path.GetFileName(input),
-                SourceHash = InstructionPage.Sha256(File.ReadAllBytes(input)),
-                Tool = "Собрано instruction-html",
-            };
-            doc.Pages.AddRange(source.Pages);
-
-            // Исходный PDF ссылкой «скачать»: человеку у шкафа без сети нужно уметь отдать файл
-            // дальше. Вшивается только то, что само проходит допуск для PDF — иначе страница
-            // целиком перестала бы его проходить, и причина была бы неочевидной.
-            if (embedPdf)
-            {
-                var pdfBytes = File.ReadAllBytes(input);
-                if (InstructionPdfPolicy.IsAllowed(pdfBytes))
-                {
-                    doc.SourcePdf = pdfBytes;
-                    Say($"Исходный PDF вшит для скачивания: {pdfBytes.Length / 1024} КБ");
-                }
-                else Say("Внимание: исходный PDF не проходит допуск и не вшит — страница собрана без ссылки «скачать»");
-            }
-
-            // Готовые имена страниц рядом с документом — «<имя>.names.txt», по строке на
-            // страницу. Закладок в наших PDF нет, и без такого списка оглавление собирается из
-            // шапок таблиц.
-            var namesPath = Path.ChangeExtension(input, null) + ".names.txt";
-            if (File.Exists(namesPath))
-            {
-                var nameLines = File.ReadAllLines(namesPath);
-                if (!InstructionReaderPage.ApplyNames(doc.Pages, nameLines, out var namesProblem))
-                { Console.Error.WriteLine(namesProblem); return 2; }
-                Say($"Имена страниц взяты из списка: {nameLines.Count(x => x.Trim().Length > 0)} из {doc.Pages.Count}");
-            }
-
-            // Макет панели рядом с документом — «<имя>.panel.json». Явный --panel важнее.
-            panelPath ??= Path.ChangeExtension(input, null) + ".panel.json";
-            doc.Panel = InstructionReaderPage.ReadPanel(panelPath, out var panelProblem);
-            if (doc.Panel is not null)
-            {
-                if (doc.Panel.SourcePage > doc.Pages.Count)
-                { Console.Error.WriteLine($"В panel.json указана страница {doc.Panel.SourcePage}, а их всего {doc.Pages.Count}"); return 2; }
-                Say($"Макет панели: {doc.Panel.Zones.Count} зон со страницы {doc.Panel.SourcePage}");
-            }
-            else if (panelProblem.Length > 0) { Console.Error.WriteLine(panelProblem); return 2; }
-            else Say("Макета панели нет (panel.json не найден) — собрана одна читалка");
-
-            Say($"Страниц {doc.Pages.Count}, закладок {source.Bookmarks}, имена без закладок взяты из текста");
-            foreach (var warning in source.Warnings.Distinct()) Say("Внимание: " + warning);
-            html = InstructionReaderPage.Build(doc);
+            html = BuildFromPdf(input, width, pageBytes, embedPdf, images, title, subtitle, version4, panelPath, Say);
             break;
-        }
         case ".docx":
         {
             // Вторичный путь: текст с таблицами, без картинок страниц. Не развивается.
@@ -194,4 +191,64 @@ static void Write(string? path, IEnumerable<string> lines)
     try { File.WriteAllText(path, string.Join(Environment.NewLine, lines) + Environment.NewLine, new UTF8Encoding(false)); }
     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
     { Console.Error.WriteLine($"Отчёт не записан: {ex.Message}"); }
+}
+
+/// <summary>Собрать страницу из PDF. Вынесено отдельно, потому что этим занимается и обход
+/// библиотеки (--walk), а повторять такой кусок дважды — верный способ починить его в одном месте
+/// и забыть про другое.</summary>
+static string BuildFromPdf(string input, int width, int pageBytes, bool embedPdf, bool images,
+    string? title, string? subtitle, string? version, string? panelPath, Action<string> say)
+{
+    var source = PdfSource.Read(input, new PdfSource.Options { Width = width, TargetBytes = pageBytes }, say);
+    var doc = new InstructionReaderPage.Document
+    {
+        Title = title ?? (source.Title.Length > 0 ? source.Title : Path.GetFileNameWithoutExtension(input)),
+        Subtitle = subtitle ?? "",
+        Version = version ?? "",
+        SourceName = Path.GetFileName(input),
+        SourceHash = InstructionPage.Sha256(File.ReadAllBytes(input)),
+        Tool = "Собрано instruction-html",
+    };
+    doc.Pages.AddRange(source.Pages);
+
+    // Исходный PDF ссылкой «скачать»: человеку у шкафа без сети нужно уметь отдать файл дальше.
+    // Вшивается только то, что само проходит допуск для PDF — иначе страница целиком перестала бы
+    // его проходить, и причина была бы неочевидной.
+    if (embedPdf)
+    {
+        var pdfBytes = File.ReadAllBytes(input);
+        if (InstructionPdfPolicy.IsAllowed(pdfBytes))
+        {
+            doc.SourcePdf = pdfBytes;
+            say($"Исходный PDF вшит для скачивания: {pdfBytes.Length / 1024} КБ");
+        }
+        else say("Внимание: исходный PDF не проходит допуск и не вшит — страница собрана без ссылки «скачать»");
+    }
+
+    // Готовые имена страниц рядом с документом — «<имя>.names.txt», по строке на страницу.
+    // Закладок в наших PDF нет, и без такого списка оглавление собирается из шапок таблиц.
+    var namesPath = Path.ChangeExtension(input, null) + ".names.txt";
+    if (File.Exists(namesPath))
+    {
+        var nameLines = File.ReadAllLines(namesPath);
+        if (!InstructionReaderPage.ApplyNames(doc.Pages, nameLines, out var namesProblem))
+            throw new InvalidOperationException(namesProblem);
+        say($"Имена страниц взяты из списка: {nameLines.Count(x => x.Trim().Length > 0)} из {doc.Pages.Count}");
+    }
+
+    // Макет панели рядом с документом — «<имя>.panel.json». Явный --panel важнее.
+    var panel = panelPath ?? Path.ChangeExtension(input, null) + ".panel.json";
+    doc.Panel = InstructionReaderPage.ReadPanel(panel, out var panelProblem);
+    if (doc.Panel is not null)
+    {
+        if (doc.Panel.SourcePage > doc.Pages.Count)
+            throw new InvalidOperationException($"В panel.json указана страница {doc.Panel.SourcePage}, а их всего {doc.Pages.Count}");
+        say($"Макет панели: {doc.Panel.Zones.Count} зон со страницы {doc.Panel.SourcePage}");
+    }
+    else if (panelProblem.Length > 0) throw new InvalidOperationException(panelProblem);
+    else say("Макета панели нет (panel.json не найден) — собрана одна читалка");
+
+    say($"Страниц {doc.Pages.Count}, закладок {source.Bookmarks}, имена без закладок взяты из текста");
+    foreach (var warning in source.Warnings.Distinct()) say("Внимание: " + warning);
+    return InstructionReaderPage.Build(doc);
 }
