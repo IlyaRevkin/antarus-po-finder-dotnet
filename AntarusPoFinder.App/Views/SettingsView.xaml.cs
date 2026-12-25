@@ -66,6 +66,10 @@ public partial class SettingsView : UserControl
         public int HwVersion { get; init; }
         public string Description { get; init; } = "";
         public string HwVersionText => ModificationId.HasValue ? HwVersion.ToString() : "—";
+
+        /// <summary>Чей это контроллер. Считается по имени, в базе не хранится: это подсказка
+        /// глазам, а не ещё одно поле справочника, которое пришлось бы синхронизировать.</summary>
+        public string Vendor => Core.Services.ControllerVendor.Of(ControllerName);
     }
 
     private class FwRow
@@ -3733,6 +3737,18 @@ public partial class SettingsView : UserControl
                 }
             }
         }
+        // Группируем показ по производителю: ОВЕНы встают подряд, «ПЛК110-60 v2» перестаёт стоять
+        // в стороне от своих. Порядок внутри производителя остаётся справочным (sort_order), а сам
+        // справочник не трогается — ни одна строка в базе от этого не меняется.
+        ctrlRows = ctrlRows
+            .OrderBy(r => Array.IndexOf(Core.Services.ControllerVendor.Order, r.Vendor) is var i && i >= 0
+                ? i
+                : Core.Services.ControllerVendor.Order.Length)
+            .ThenBy(r => r.SortOrder)
+            .ThenBy(r => r.ControllerName, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(r => r.ModificationId ?? int.MaxValue)
+            .ToList();
+
         ControllersGrid.ItemsSource = ctrlRows;
         if (prevSelection is not null)
         {

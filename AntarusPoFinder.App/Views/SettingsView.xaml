@@ -793,6 +793,11 @@
                               PreviewMouseWheel="ScrollableChild_PreviewMouseWheel"
                               MouseDoubleClick="ControllersGrid_MouseDoubleClick">
                         <DataGrid.Columns>
+                            <!-- «Производитель» завели 25.12.2026: четыре ОВЕНа и «ПЛК110-60 v2»
+                                 стояли в списке вразнобой, и что это одна семья, было неоткуда
+                                 понять. Колонка только показывает — ни иерархия, ни папки на диске
+                                 от неё не меняются (см. ControllerVendor). -->
+                            <DataGridTextColumn Header="Производитель" Binding="{Binding Vendor}" Width="Auto" MinWidth="110" ElementStyle="{StaticResource DataGridCellTextCentered}" HeaderStyle="{StaticResource CenteredColumnHeader}"/>
                             <DataGridTextColumn Header="Тип" Binding="{Binding ControllerName}" Width="Auto" MinWidth="70" ElementStyle="{StaticResource DataGridCellTextCentered}" HeaderStyle="{StaticResource CenteredColumnHeader}"/>
                             <DataGridTextColumn Header="Модификация" Binding="{Binding DisplayName}" Width="Auto" MinWidth="130" ElementStyle="{StaticResource DataGridCellTextCentered}" HeaderStyle="{StaticResource CenteredColumnHeader}"/>
                             <DataGridTextColumn Header="hw_version" Binding="{Binding HwVersionText}" Width="Auto" MinWidth="100" ElementStyle="{StaticResource DataGridCellTextCentered}" HeaderStyle="{StaticResource CenteredColumnHeader}"/>

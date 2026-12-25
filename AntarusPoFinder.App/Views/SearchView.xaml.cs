@@ -265,8 +265,14 @@ public partial class SearchView : UserControl
         FillFilter(FilterGroupCombo, "Тип шкафа: любой",
             groups.Where(g => g.Id is not null).Select(g => new FilterOption(g.Name, g.Id, Order: g.SortOrder)));
         ReloadSubtypeFilter();
+        // Контроллеры подписываются производителем и идут его группами: «Segnetics · SMH4»,
+        // «ОВЕН · ПЛК210», «ОВЕН · ПЛК110-60 v2». Это ответ на жалобу 25.12.2026 — ОВЕНы стояли
+        // в списке вразнобой, а «ПЛК110-60 v2» вообще в стороне от своих, и понять, что это один
+        // производитель, было неоткуда. Иерархия при этом не меняется: модели остаются разными,
+        // ровно как SMH4 и SMH5 внутри Segnetics (см. ControllerVendor).
         FillFilter(FilterControllerCombo, "Контроллер: любой",
-            controllers.Where(c => c.Id is not null).Select(c => new FilterOption(c.Name, c.Id, Order: c.SortOrder)));
+            controllers.Where(c => c.Id is not null).Select(c => new FilterOption(
+                ControllerLabel(c.Name), c.Id, Order: VendorOrder(c.Name) * 1000 + c.SortOrder)));
         // Типы пуска порядка в справочнике не имеют, но сам список ConfigService.LaunchTypes
         // перечислен осмысленно — его и сохраняем, вместо алфавита.
         FillFilter(FilterLaunchCombo, "Тип пуска: любой",
@@ -414,6 +420,21 @@ public partial class SearchView : UserControl
     /// <summary>Наполнение идёт под флагом _fillingFilters: смена ItemsSource/SelectedIndex поднимает
     /// SelectionChanged, и без флага перезаполнение подтипов после смены типа шкафа запускало бы
     /// поиск ещё раз (а по схемам — ещё один обход диска).</summary>
+    /// <summary>Подпись контроллера в фильтре: производитель, затем модель. Имя самого
+    /// контроллера при этом не трогается — оно совпадает с именем папки на диске, и менять его
+    /// значило бы переносить файлы.</summary>
+    private static string ControllerLabel(string name)
+    {
+        var vendor = ControllerVendor.Of(name);
+        return vendor == ControllerVendor.Unknown ? name : vendor + " · " + ControllerVendor.ShortName(name);
+    }
+
+    private static int VendorOrder(string name)
+    {
+        var index = Array.IndexOf(ControllerVendor.Order, ControllerVendor.Of(name));
+        return index < 0 ? ControllerVendor.Order.Length : index;
+    }
+
     private void FillFilter(ComboBox combo, string anyLabel, IEnumerable<FilterOption> options)
     {
         var previous = combo.SelectedItem as FilterOption;
