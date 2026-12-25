@@ -37,24 +37,24 @@ public sealed class CatalogService
     /// на одном запросе процесс оставил бы внешнюю сторону без ответа и на все следующие.</summary>
     public string Handle(string line)
     {
-        if (!CatalogProtocol.TryParse(line, out var request, out var errorLine)) return errorLine;
+        if (!ServiceProtocol.TryParse(line, out var request, out var errorLine)) return errorLine;
         try
         {
             return request.Method switch
             {
                 // Общее приветствие платформы: его обязана понимать каждая служба, иначе раме
                 // пришлось бы держать отдельное знание о каждой и править себя при добавлении новой.
-                "service.hello" => CatalogProtocol.Result(request.RequestId, Hello(request.Params)),
-                "catalog.list" => CatalogProtocol.Result(request.RequestId, List(request.Params)),
-                "catalog.get" => CatalogProtocol.Result(request.RequestId, Get(request.Params)),
-                "catalog.verify" => CatalogProtocol.Result(request.RequestId, VerifyFiles(request.Params)),
-                _ => CatalogProtocol.Error(request.RequestId, CatalogErrorCode.UnknownMethod,
+                "service.hello" => ServiceProtocol.Result(request.RequestId, Hello(request.Params)),
+                "catalog.list" => ServiceProtocol.Result(request.RequestId, List(request.Params)),
+                "catalog.get" => ServiceProtocol.Result(request.RequestId, Get(request.Params)),
+                "catalog.verify" => ServiceProtocol.Result(request.RequestId, VerifyFiles(request.Params)),
+                _ => ServiceProtocol.Error(request.RequestId, ServiceErrorCode.UnknownMethod,
                     $"Метод «{request.Method}» не поддерживается."),
             };
         }
         catch (CatalogException ex)
         {
-            return CatalogProtocol.Error(request.RequestId, ex.Code, ex.Message);
+            return ServiceProtocol.Error(request.RequestId, ex.Code, ex.Message);
         }
         catch (Exception ex)
         {
@@ -62,7 +62,7 @@ public sealed class CatalogService
             // а наружу пути не уходят. Поэтому только тип — его достаточно, чтобы понять, куда
             // смотреть в своих журналах, и недостаточно, чтобы узнать раскладку чужого диска.
             OnInternalError?.Invoke(ex);
-            return CatalogProtocol.Error(request.RequestId, CatalogErrorCode.Internal,
+            return ServiceProtocol.Error(request.RequestId, ServiceErrorCode.Internal,
                 $"Внутренняя ошибка каталога ({ex.GetType().Name}).");
         }
     }
@@ -71,14 +71,14 @@ public sealed class CatalogService
 
     private static object Hello(JsonElement parameters)
     {
-        CatalogProtocol.RejectUnknownParams(parameters);
+        ServiceProtocol.RejectUnknownParams(parameters);
         return new ServiceHello("finder.catalog", "Каталог прошивок Финдера",
             new[] { "service.hello", "catalog.list", "catalog.get", "catalog.verify" });
     }
 
     private object List(JsonElement parameters)
     {
-        CatalogProtocol.RejectUnknownParams(parameters, "executionId", "familyId", "includeArchived", "limit");
+        ServiceProtocol.RejectUnknownParams(parameters, "executionId", "familyId", "includeArchived", "limit");
         var executionId = OptionalString(parameters, "executionId");
         var familyId = OptionalString(parameters, "familyId");
         var includeArchived = OptionalBool(parameters, "includeArchived");
@@ -97,7 +97,7 @@ public sealed class CatalogService
 
     private object Get(JsonElement parameters)
     {
-        CatalogProtocol.RejectUnknownParams(parameters, "firmwareId", "executionId", "includeFiles");
+        ServiceProtocol.RejectUnknownParams(parameters, "firmwareId", "executionId", "includeFiles");
         var record = Find(parameters);
         var includeFiles = parameters.ValueKind != JsonValueKind.Object ||
                            !parameters.TryGetProperty("includeFiles", out _) || OptionalBool(parameters, "includeFiles");
@@ -111,7 +111,7 @@ public sealed class CatalogService
 
     private object VerifyFiles(JsonElement parameters)
     {
-        CatalogProtocol.RejectUnknownParams(parameters, "firmwareId", "executionId", "files");
+        ServiceProtocol.RejectUnknownParams(parameters, "firmwareId", "executionId", "files");
         var record = Find(parameters);
         return _files.Verify(record, ExpectedFiles(parameters));
     }
@@ -132,12 +132,12 @@ public sealed class CatalogService
     private FwVersionRecord Find(JsonElement parameters)
     {
         var firmwareId = OptionalString(parameters, "firmwareId")
-            ?? throw new CatalogException(CatalogErrorCode.BadRequest, "Нужен параметр firmwareId.");
+            ?? throw new CatalogException(ServiceErrorCode.BadRequest, "Нужен параметр firmwareId.");
         var found = Addressable().Where(r => string.Equals(r.SyncId, firmwareId, StringComparison.Ordinal)).ToList();
         if (found.Count == 0)
-            throw new CatalogException(CatalogErrorCode.NotFound, "Прошивки с таким firmwareId в каталоге нет.");
+            throw new CatalogException(ServiceErrorCode.NotFound, "Прошивки с таким firmwareId в каталоге нет.");
         if (found.Count > 1)
-            throw new CatalogException(CatalogErrorCode.Internal,
+            throw new CatalogException(ServiceErrorCode.Internal,
                 "В базе несколько записей с этим firmwareId — каталог отдать однозначный ответ не может.");
 
         var record = found[0];
@@ -147,7 +147,7 @@ public sealed class CatalogService
         var executionId = OptionalString(parameters, "executionId");
         if (executionId is not null &&
             FwExecution.Normalize(executionId) != CatalogSubject.From(record).ExecutionId)
-            throw new CatalogException(CatalogErrorCode.NotFound,
+            throw new CatalogException(ServiceErrorCode.NotFound,
                 "У прошивки с этим firmwareId другое исполнение.");
         return record;
     }
@@ -176,16 +176,16 @@ public sealed class CatalogService
         if (parameters.ValueKind != JsonValueKind.Object || !parameters.TryGetProperty("files", out var files))
             return Array.Empty<CatalogFileEntry>();
         if (files.ValueKind != JsonValueKind.Array)
-            throw new CatalogException(CatalogErrorCode.BadRequest, "Параметр files должен быть массивом.");
+            throw new CatalogException(ServiceErrorCode.BadRequest, "Параметр files должен быть массивом.");
 
         var result = new List<CatalogFileEntry>();
         foreach (var item in files.EnumerateArray())
         {
             if (item.ValueKind != JsonValueKind.Object ||
-                !CatalogProtocol.TryString(item, "role", out var role) ||
-                !CatalogProtocol.TryString(item, "name", out var name) ||
-                !CatalogProtocol.TryString(item, "sha256", out var sha))
-                throw new CatalogException(CatalogErrorCode.BadRequest,
+                !ServiceProtocol.TryString(item, "role", out var role) ||
+                !ServiceProtocol.TryString(item, "name", out var name) ||
+                !ServiceProtocol.TryString(item, "sha256", out var sha))
+                throw new CatalogException(ServiceErrorCode.BadRequest,
                     "Каждый элемент files — объект с полями role, name, sha256.");
             var bytes = item.TryGetProperty("bytes", out var size) && size.ValueKind == JsonValueKind.Number
                 ? size.GetInt64()
@@ -196,7 +196,7 @@ public sealed class CatalogService
     }
 
     private static string? OptionalString(JsonElement parameters, string name) =>
-        CatalogProtocol.TryString(parameters, name, out var value) ? value : null;
+        ServiceProtocol.TryString(parameters, name, out var value) ? value : null;
 
     private static bool OptionalBool(JsonElement parameters, string name)
     {
@@ -206,7 +206,7 @@ public sealed class CatalogService
         {
             JsonValueKind.True => true,
             JsonValueKind.False => false,
-            _ => throw new CatalogException(CatalogErrorCode.BadRequest, $"Параметр {name} должен быть true или false."),
+            _ => throw new CatalogException(ServiceErrorCode.BadRequest, $"Параметр {name} должен быть true или false."),
         };
     }
 
@@ -215,7 +215,7 @@ public sealed class CatalogService
         if (parameters.ValueKind != JsonValueKind.Object || !parameters.TryGetProperty(name, out var property))
             return null;
         if (property.ValueKind != JsonValueKind.Number || !property.TryGetInt32(out var value) || value <= 0)
-            throw new CatalogException(CatalogErrorCode.BadRequest, $"Параметр {name} должен быть целым больше нуля.");
+            throw new CatalogException(ServiceErrorCode.BadRequest, $"Параметр {name} должен быть целым больше нуля.");
         return value;
     }
 }

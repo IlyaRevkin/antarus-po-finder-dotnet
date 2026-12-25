@@ -174,14 +174,14 @@ public class CatalogHostTests
     public void BrokenJsonIsAnError()
     {
         var response = Ask(Service(), "{это не json");
-        Assert.Equal(CatalogErrorCode.BadJson, ErrorCode(response));
+        Assert.Equal(ServiceErrorCode.BadJson, ErrorCode(response));
     }
 
     [Fact]
     public void UnknownSchemaIsAnError()
     {
         var response = Ask(Service(), Request("catalog.list", schema: 99));
-        Assert.Equal(CatalogErrorCode.UnsupportedSchema, ErrorCode(response));
+        Assert.Equal(ServiceErrorCode.UnsupportedSchema, ErrorCode(response));
         // requestId в отказе обязателен: иначе отказ не с чем сопоставить в журнале.
         Assert.Equal("r1", response.GetProperty("requestId").GetString());
     }
@@ -190,7 +190,7 @@ public class CatalogHostTests
     public void UnknownMethodIsAnError()
     {
         var response = Ask(Service(), Request("catalog.drop"));
-        Assert.Equal(CatalogErrorCode.UnknownMethod, ErrorCode(response));
+        Assert.Equal(ServiceErrorCode.UnknownMethod, ErrorCode(response));
     }
 
     /// <summary>Поле с путём — отказ, и неважно, где оно лежит и что в нём: корень задаётся один раз
@@ -203,7 +203,7 @@ public class CatalogHostTests
     public void PathInRequestIsRejected(string parameters)
     {
         var response = Ask(Service(Version("fw-1")), Request("catalog.get", parameters));
-        Assert.Equal(CatalogErrorCode.PathRejected, ErrorCode(response));
+        Assert.Equal(ServiceErrorCode.PathRejected, ErrorCode(response));
     }
 
     /// <summary>Опечатка в имени фильтра не должна возвращать полный список молча: внешняя сторона
@@ -212,14 +212,14 @@ public class CatalogHostTests
     public void UnknownParameterIsAnError()
     {
         var response = Ask(Service(Version("fw-1")), Request("catalog.list", """{"executionid":"3 насоса"}"""));
-        Assert.Equal(CatalogErrorCode.BadRequest, ErrorCode(response));
+        Assert.Equal(ServiceErrorCode.BadRequest, ErrorCode(response));
     }
 
     [Fact]
     public void MissingFirmwareIsNotFound()
     {
         var response = Ask(Service(Version("fw-1")), Request("catalog.get", """{"firmwareId":"fw-9"}"""));
-        Assert.Equal(CatalogErrorCode.NotFound, ErrorCode(response));
+        Assert.Equal(ServiceErrorCode.NotFound, ErrorCode(response));
     }
 
     /// <summary>Исполнение в запросе необязательно, но если оно пришло и не совпало — отказ, а не
@@ -228,7 +228,7 @@ public class CatalogHostTests
     public void ExecutionMismatchIsNotFound()
     {
         var service = Service(Version("fw-1", execution: "3 насоса"));
-        Assert.Equal(CatalogErrorCode.NotFound,
+        Assert.Equal(ServiceErrorCode.NotFound,
             ErrorCode(Ask(service, Request("catalog.get", """{"firmwareId":"fw-1","executionId":"ПЧ Danfoss"}"""))));
         Assert.True(Ask(service, Request("catalog.get", """{"firmwareId":"fw-1","executionId":"3 насоса"}"""))
             .TryGetProperty("result", out _));
@@ -240,8 +240,8 @@ public class CatalogHostTests
     public void ErrorDoesNotPoisonTheNextRequest()
     {
         var service = Service(Version("fw-1"));
-        Assert.Equal(CatalogErrorCode.BadJson, ErrorCode(Ask(service, "мусор")));
-        Assert.Equal(CatalogErrorCode.UnknownMethod, ErrorCode(Ask(service, Request("catalog.nope"))));
+        Assert.Equal(ServiceErrorCode.BadJson, ErrorCode(Ask(service, "мусор")));
+        Assert.Equal(ServiceErrorCode.UnknownMethod, ErrorCode(Ask(service, Request("catalog.nope"))));
         Assert.Equal(1, Ask(service, Request("catalog.list")).GetProperty("result").GetProperty("count").GetInt32());
     }
 
@@ -323,7 +323,7 @@ public class CatalogHostTests
         File.WriteAllText(Path.Combine(root.Path, "ПО", "версия", VersionLayout.FirmwareFolderName, "fw.psl"), "ДРУГОЕ");
         var broken = Ask(service, Request("catalog.verify",
             $$"""{"firmwareId":"{{record.SyncId}}","files":{{files}}}"""));
-        Assert.Equal(CatalogErrorCode.VerifyFailed, ErrorCode(broken));
+        Assert.Equal(ServiceErrorCode.VerifyFailed, ErrorCode(broken));
     }
 
     /// <summary>Папка версии под НАШИМ корнем, а не по пути из базы: в базе лежит абсолютный путь
@@ -338,7 +338,7 @@ public class CatalogHostTests
             new CatalogFiles(root.Path, @"Z:\Software"));
 
         var response = Ask(service, Request("catalog.get", """{"firmwareId":"fw-1"}"""));
-        Assert.Equal(CatalogErrorCode.FilesUnavailable, ErrorCode(response));
+        Assert.Equal(ServiceErrorCode.FilesUnavailable, ErrorCode(response));
         Assert.DoesNotContain("Q:", response.GetProperty("error").GetProperty("message").GetString()!,
             StringComparison.Ordinal);
     }

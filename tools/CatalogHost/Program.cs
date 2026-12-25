@@ -11,7 +11,7 @@ using AntarusPoFinder.Core.Services;
 // UTF-8). Конец входного потока завершает процесс.
 //
 // Методы: catalog.list, catalog.get, catalog.verify. Протокол, коды ошибок и то, почему наружу не
-// уходит ни одного пути, — в AntarusPoFinder.Core/Services/CatalogProtocol.cs и CatalogSubject.cs.
+// уходит ни одного пути, — в AntarusPoFinder.Core/Services/ServiceProtocol.cs и CatalogSubject.cs.
 //
 // Здесь НАМЕРЕННО нет никакой логики, кроме чтения stdin и записи stdout: всё остальное живёт в
 // Core и проверяется тестами (тестовый проект ссылается на Core и не ссылается на tools).

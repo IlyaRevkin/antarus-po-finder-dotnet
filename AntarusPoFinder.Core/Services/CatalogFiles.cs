@@ -55,7 +55,7 @@ public sealed class CatalogFiles : ICatalogFiles
 
         // Сверка идёт по имени И роли: один и тот же файл в «Прошивка\» и в «Инструкция\» — разные
         // артефакты, и совпадение хэшей их не делает одним. Любое расхождение — ошибка целиком, без
-        // «сверено 3 из 5»: частичный успех здесь ровно то, что нельзя (см. CatalogProtocol).
+        // «сверено 3 из 5»: частичный успех здесь ровно то, что нельзя (см. ServiceProtocol).
         var actual = manifest.Files.ToDictionary(f => (f.Role, f.Name));
         var mismatched = 0;
         var missing = 0;
@@ -66,7 +66,7 @@ public sealed class CatalogFiles : ICatalogFiles
                 have.Bytes != want.Bytes) mismatched++;
         }
         if (missing > 0 || mismatched > 0)
-            throw new CatalogException(CatalogErrorCode.VerifyFailed,
+            throw new CatalogException(ServiceErrorCode.VerifyFailed,
                 $"Файлы версии не совпали с манифестом: нет {missing}, изменено {mismatched}.");
 
         var verifiedBytes = expected.Sum(e => actual[(e.Role, e.Name)].Bytes);
@@ -133,11 +133,11 @@ public sealed class CatalogFiles : ICatalogFiles
     {
         var tail = RelativeTail(_configuredRoot, record.DiskPath);
         if (tail is null)
-            throw new CatalogException(CatalogErrorCode.FilesUnavailable,
+            throw new CatalogException(ServiceErrorCode.FilesUnavailable,
                 "Файлы этой версии не лежат под корнем, с которым запущен каталог.");
         var dir = Path.Combine(_root, tail);
         if (!SafeDirExists(dir))
-            throw new CatalogException(CatalogErrorCode.FilesUnavailable, "Папка версии недоступна.");
+            throw new CatalogException(ServiceErrorCode.FilesUnavailable, "Папка версии недоступна.");
         return dir;
     }
 
@@ -166,7 +166,7 @@ public sealed class CatalogFiles : ICatalogFiles
         {
             // Нечитаемый файл — не повод отдать манифест без него: «неполный манифест» внешняя
             // сторона отличить от полного не может, и забрала бы прошивку кусками.
-            throw new CatalogException(CatalogErrorCode.FilesUnavailable, "Файл версии не читается.");
+            throw new CatalogException(ServiceErrorCode.FilesUnavailable, "Файл версии не читается.");
         }
     }
 
@@ -179,7 +179,7 @@ public sealed class CatalogFiles : ICatalogFiles
     private static IReadOnlyList<string> SafeFiles(string folder)
     {
         try { return Directory.GetFiles(folder); }
-        catch (Exception) { throw new CatalogException(CatalogErrorCode.FilesUnavailable, "Папка версии не читается."); }
+        catch (Exception) { throw new CatalogException(ServiceErrorCode.FilesUnavailable, "Папка версии не читается."); }
     }
 
     /// <summary>Папка контроллера — родитель папки версии. Отдельным методом ради того, что

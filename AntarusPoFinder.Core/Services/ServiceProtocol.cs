@@ -7,10 +7,12 @@ using System.Text.Json.Serialization;
 
 namespace AntarusPoFinder.Core.Services;
 
-/// <summary>Коды ошибок каталога. Код — машинный, по нему внешняя сторона и принимает решение;
+/// <summary>Коды ошибок служб платформы — общие для каталога, Лоадера и всех, кто подключится
+/// позже. Прежде это звалось «кодами каталога», потому что служба была одна; имя исправлено,
+/// когда их стало больше. Код — машинный, по нему внешняя сторона и принимает решение;
 /// сообщение — человеку в журнал. Ни в коде, ни в сообщении не бывает ни путей, ни содержимого
 /// настроек: ответ уходит наружу, в чужую программу.</summary>
-public static class CatalogErrorCode
+public static class ServiceErrorCode
 {
     public const string BadJson = "bad_json";
     public const string BadRequest = "bad_request";
@@ -24,7 +26,7 @@ public static class CatalogErrorCode
 }
 
 /// <summary>Отказ с кодом. Бросается там, где отвечать частично нельзя (см.
-/// <see cref="CatalogProtocol"/>), и превращается в <c>error</c> ответа одним местом.</summary>
+/// <see cref="ServiceProtocol"/>), и превращается в <c>error</c> ответа одним местом.</summary>
 public sealed class CatalogException : Exception
 {
     public CatalogException(string code, string message) : base(message) => Code = code;
@@ -45,7 +47,7 @@ public sealed record CatalogRequest(int SchemaVersion, string RequestId, string 
 ///
 /// Ошибка одного запроса не роняет процесс: следующая строка обрабатывается как обычно. Это и есть
 /// разница между «у Лаб не прочиталась одна прошивка» и «интеграция отвалилась целиком».</summary>
-public static class CatalogProtocol
+public static class ServiceProtocol
 {
     /// <summary>Версия схемы. Растёт, когда меняется СМЫСЛ полей; добавление нового поля в ответ
     /// версию не меняет — читающая сторона обязана игнорировать незнакомые поля ответа.</summary>
@@ -91,7 +93,7 @@ public static class CatalogProtocol
         }
         catch (JsonException)
         {
-            errorLine = Error("", CatalogErrorCode.BadJson, "Строка не является корректным JSON.");
+            errorLine = Error("", ServiceErrorCode.BadJson, "Строка не является корректным JSON.");
             return false;
         }
 
@@ -100,46 +102,46 @@ public static class CatalogProtocol
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
             {
-                errorLine = Error("", CatalogErrorCode.BadRequest, "Запрос должен быть объектом JSON.");
+                errorLine = Error("", ServiceErrorCode.BadRequest, "Запрос должен быть объектом JSON.");
                 return false;
             }
 
             if (!TryString(root, "requestId", out var requestId) || requestId.Length == 0)
             {
-                errorLine = Error("", CatalogErrorCode.BadRequest, "Нет обязательного поля requestId.");
+                errorLine = Error("", ServiceErrorCode.BadRequest, "Нет обязательного поля requestId.");
                 return false;
             }
 
             if (!root.TryGetProperty("schemaVersion", out var schema) ||
                 schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out var schemaVersion))
             {
-                errorLine = Error(requestId, CatalogErrorCode.BadRequest, "Нет обязательного поля schemaVersion.");
+                errorLine = Error(requestId, ServiceErrorCode.BadRequest, "Нет обязательного поля schemaVersion.");
                 return false;
             }
             if (schemaVersion != SchemaVersion)
             {
-                errorLine = Error(requestId, CatalogErrorCode.UnsupportedSchema,
+                errorLine = Error(requestId, ServiceErrorCode.UnsupportedSchema,
                     $"Поддерживается только schemaVersion {SchemaVersion}.");
                 return false;
             }
 
             if (FindPathLike(root) is { } offending)
             {
-                errorLine = Error(requestId, CatalogErrorCode.PathRejected,
+                errorLine = Error(requestId, ServiceErrorCode.PathRejected,
                     $"Пути в запросах не принимаются (поле «{offending}»).");
                 return false;
             }
 
             if (!TryString(root, "method", out var method) || method.Length == 0)
             {
-                errorLine = Error(requestId, CatalogErrorCode.BadRequest, "Нет обязательного поля method.");
+                errorLine = Error(requestId, ServiceErrorCode.BadRequest, "Нет обязательного поля method.");
                 return false;
             }
 
             var parameters = root.TryGetProperty("params", out var p) ? p.Clone() : default;
             if (parameters.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null or JsonValueKind.Object))
             {
-                errorLine = Error(requestId, CatalogErrorCode.BadRequest, "Поле params должно быть объектом.");
+                errorLine = Error(requestId, ServiceErrorCode.BadRequest, "Поле params должно быть объектом.");
                 return false;
             }
 
@@ -199,7 +201,7 @@ public static class CatalogProtocol
         if (parameters.ValueKind != JsonValueKind.Object) return;
         foreach (var property in parameters.EnumerateObject())
             if (!allowed.Contains(property.Name, StringComparer.Ordinal))
-                throw new CatalogException(CatalogErrorCode.BadRequest,
+                throw new CatalogException(ServiceErrorCode.BadRequest,
                     $"Неизвестный параметр «{property.Name}».");
     }
 
