@@ -3,7 +3,7 @@ using AntarusPoFinder.Core.Services;
 
 // ПОЧЕМУ ЭТА ВЕРСИЯ НЕ НАХОДИТСЯ.
 //
-//   search-peek "ПЖ 2.0" [--db <база>] [--all] [--exact] [--rolled-back]
+//   search-peek "ПЖ 2.0" [--db <база>] [--all] [--exact] [--rolled-back] [--opc|--no-opc]
 //
 // Жалоба «залил прошивку, а она не ищется» повторяется месяцами, и разбирается она всегда одним и
 // тем же способом: сесть за машину человека, открыть программу, пощёлкать. Здесь то же самое
@@ -18,12 +18,13 @@ using AntarusPoFinder.Core.Services;
 
 static int Usage()
 {
-    Console.Error.WriteLine("search-peek \"запрос\" [--db <база>] [--all] [--exact] [--rolled-back]");
+    Console.Error.WriteLine("search-peek \"запрос\" [--db <база>] [--all] [--exact] [--rolled-back] [--opc|--no-opc]");
     return 2;
 }
 
 string? query = null, dbPath = null;
 bool showAll = false, exact = false, rolledBack = false;
+bool? opcOnly = null;
 for (var i = 0; i < args.Length; i++)
 {
     switch (args[i])
@@ -35,6 +36,8 @@ for (var i = 0; i < args.Length; i++)
         case "--all": showAll = true; break;
         case "--exact": exact = true; break;
         case "--rolled-back": rolledBack = true; break;
+        case "--opc": opcOnly = true; break;
+        case "--no-opc": opcOnly = false; break;
         default:
             if (query is not null) return Usage();
             query = args[i];
@@ -54,10 +57,11 @@ if (!File.Exists(path))
 try
 {
     using var db = Database.OpenMemorySnapshot(path);
-    var filters = new FirmwareSearchFilters { ShowRolledBack = rolledBack };
+    var filters = new FirmwareSearchFilters { ShowRolledBack = rolledBack, Opc = opcOnly };
     var found = SearchService.Search(db, query, exact, filters, showAllVersions: showAll);
 
-    Console.WriteLine($"Запрос: «{query}»   точный={exact}  все версии={showAll}  откатанные={rolledBack}");
+    Console.WriteLine($"Запрос: «{query}»   точный={exact}  все версии={showAll}  откатанные={rolledBack}" +
+                      $"  сборки под шкаф={opcOnly switch { true => "только они", false => "скрыты", _ => "показаны" }}");
     Console.WriteLine($"Нашлось строк: {found.Count}");
     Console.WriteLine();
 

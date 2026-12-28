@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -80,7 +80,11 @@ public sealed class SearchTrace
     /// внутри своей hw-линейки и между линейками несравнимы, а «залита позже» — факт общий.</summary>
     [JsonPropertyName("fresherLost")] public bool FresherLost { get; set; }
 
-    public bool AnythingHidden => HiddenByWordCount > 0 || FresherLost;
+    /// <summary>Номер версии с ручной отметкой «текущая», которая закрыла собой более свежие.
+    /// Именно НОМЕР, а не «да/нет»: человеку надо знать, какую строку идти разотмечать.</summary>
+    [JsonPropertyName("manualCurrentVersion")] public string? ManualCurrentVersion { get; set; }
+
+    public bool AnythingHidden => HiddenByWordCount > 0 || FresherLost || ManualCurrentVersion is not null;
 
     public void NoteHiddenByWord(SearchTraceRow row)
     {
@@ -156,6 +160,11 @@ public static class SearchDropReasons
     public const string OnDemandWord = "слово по запросу";
     public const string Superseded = "заменена более свежей";
     public const string LostByRank = "проиграла по рангу";
+
+    /// <summary>Выдачу держит не свежесть, а ручная отметка «текущая» на другой версии
+    /// (Database.SetFwVersionManualCurrent). Отдельно от «заменена более свежей» потому, что
+    /// чинится противоположным действием: там ищут свежую версию, здесь снимают отметку со старой.</summary>
+    public const string ManualCurrent = "вручную выбрана другая";
     public const string DuplicateConfig = "дубль конфигурации";
 }
 

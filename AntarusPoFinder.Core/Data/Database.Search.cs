@@ -17,6 +17,17 @@ public record FirmwareSearchFilters
     public int? ControllerId { get; init; }
     public string? LaunchType { get; init; }
 
+    /// <summary>Показывать ли сборки под конкретный шкаф (ОПЦ).
+    ///
+    /// Зачем отдельный фильтр, если ОПЦ и так видны значком. У ходовых подтипов ОПЦ-сборок десятки:
+    /// на запрос «ПЖ 2.0» выдача — три обычные версии и сорок с лишним ОПЦ следом. Обычная версия в
+    /// таком списке не «не нашлась», а утонула, и человек читает это как «прошивка пропала»
+    /// (жалоба Ильи 28.12.2026). Обратное тоже нужно: когда едешь на конкретный шкаф, общие версии
+    /// только мешают.
+    ///
+    /// <c>null</c> — показывать и те и другие, как было всегда.</summary>
+    public bool? Opc { get; init; }
+
     // Расширяет выдачу, но сам по себе не задаёт запрос.
     public bool ShowRolledBack { get; init; }
 
@@ -24,7 +35,7 @@ public record FirmwareSearchFilters
 
     public bool IsEmpty =>
         GroupId is null && SubtypeId is null && ControllerId is null &&
-        string.IsNullOrWhiteSpace(LaunchType);
+        Opc is null && string.IsNullOrWhiteSpace(LaunchType);
 }
 
 /// <summary>Строка выдачи вместе с тем, чем она заслужила своё место: очки релевантности, сколько
@@ -934,7 +945,18 @@ public partial class Database
             if (ReferenceEquals(entry, best)) continue;
 
             string reason;
-            if (!considered.Contains(entry)) reason = SearchDropReasons.Superseded;
+            // «Заменена более свежей» и «вручную выбрана другая» со стороны выглядят одинаково, а
+            // чинятся противоположным образом: в первом случае надо искать свежую версию, во втором —
+            // снять отметку «текущая» со старой. Разбирать их по отдельности стоило трёх дней
+            // разбора 28.12.2026 («пропала прошивка ПЖ 2.0»): версии 0003…0007 заливались месяц,
+            // а выдача показывала 0002, потому что на ней с 6 ноября стояла ручная отметка.
+            if (!considered.Contains(entry) && ManualCurrentOf(group, entry) is { } marked)
+            {
+                trace.ManualCurrentVersion ??= FirmwareNaming.CopyableVersionName(
+                    marked.Row.VersionRaw, marked.Row.IsOpc, marked.Row.RequestNum, marked.Row.CabinetSn);
+                reason = SearchDropReasons.ManualCurrent;
+            }
+            else if (!considered.Contains(entry)) reason = SearchDropReasons.Superseded;
             else if (entry.Row.SwVersion == best.Row.SwVersion &&
                      string.Equals(entry.Row.DtStr, best.Row.DtStr, StringComparison.Ordinal))
                 reason = SearchDropReasons.DuplicateConfig;
@@ -946,6 +968,16 @@ public partial class Database
                 trace.FresherLost = true;
         }
     }
+
+    /// <summary>Та самая версия с ручной отметкой «текущая», из-за которой выбыла
+    /// <paramref name="entry"/> — или <c>null</c>, если отметка ни при чём.
+    ///
+    /// Линейка железа своя у каждой hw-группы (см. <see cref="StillCurrent"/>), поэтому отметка под
+    /// SMH4 ничего не объясняет про версию под SMH5. И отметку на САМОЙ выбывшей строке не считаем:
+    /// отмеченная вручную версия выбыть по этой причине не может.</summary>
+    private static ScoredFwVersion? ManualCurrentOf(List<ScoredFwVersion> group, ScoredFwVersion entry) =>
+        entry.Row.ManualCurrent ? null
+            : group.FirstOrDefault(e => e.Row.ManualCurrent && e.Row.HwVersion == entry.Row.HwVersion);
 
     /// <summary>Версии шкафа, которые ещё актуальны, — то же правило «эту версию уже сменила более
     /// свежая», что и в SQL (<see cref="NotSuperseded"/>) и в метках истории
@@ -1059,6 +1091,7 @@ public partial class Database
         if (f.GroupId is int g && row.GroupId != g) return false;
         if (f.SubtypeId is int s && row.SubtypeId != s) return false;
         if (f.ControllerId is int c && row.ControllerId != c) return false;
+        if (f.Opc is bool opc && row.IsOpc != opc) return false;
         if (!string.IsNullOrWhiteSpace(f.LaunchType) &&
             !(row.LaunchTypes ?? new List<string>()).Any(lt => string.Equals(lt, f.LaunchType, StringComparison.OrdinalIgnoreCase)))
             return false;
