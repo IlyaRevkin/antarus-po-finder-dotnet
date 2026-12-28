@@ -226,6 +226,12 @@ public partial class SearchView : UserControl
     /// InternalsVisibleTo("AntarusPoFinder.Tests") — уже используется так же для AppUpdateService).</summary>
     internal sealed record FilterOption(string Label, int? Id = null, string? Text = null);
 
+    /// <summary>Варианты фильтра «Сборки под шкаф». Текст варианта и есть его значение: Id у них
+    /// нет, сравнивать больше не по чему (см. FillFilter).</summary>
+    private const string OpcFilterAll = "Показывать";
+    private const string OpcFilterOnly = "opc-only";
+    private const string OpcFilterWithout = "opc-none";
+
     private enum SearchMode { Firmware, Params, ParamTables, Schemas }
 
     /// <summary>Что сейчас выбрано в переключателе режимов. Через null-условные обращения:
@@ -264,6 +270,13 @@ public partial class SearchView : UserControl
             controllers.Where(c => c.Id is not null).Select(c => new FilterOption(c.Name, c.Id)));
         FillFilter(FilterLaunchCombo, "Тип пуска: любой",
             ConfigService.LaunchTypes.Select(lt => new FilterOption(lt, null, lt)));
+        // Список постоянный, но заполняется здесь же, чтобы восстановление выбора и сброс работали
+        // ровно так же, как у остальных четырёх, — отдельная ветка под один фильтр разъехалась бы.
+        FillFilter(FilterOpcCombo, OpcFilterAll, new[]
+        {
+            new FilterOption("Только под шкаф", null, OpcFilterOnly),
+            new FilterOption("Без них", null, OpcFilterWithout),
+        });
         BuildSchemaExtensionChecks();
         ApplyModeToFilters();
     }
@@ -461,7 +474,7 @@ public partial class SearchView : UserControl
         _fillingFilters = true;
         try
         {
-            foreach (var combo in new[] { FilterGroupCombo, FilterSubtypeCombo, FilterControllerCombo, FilterLaunchCombo })
+            foreach (var combo in new[] { FilterGroupCombo, FilterSubtypeCombo, FilterControllerCombo, FilterLaunchCombo, FilterOpcCombo })
                 if (combo.Items.Count > 0) combo.SelectedIndex = 0;
             foreach (var (check, _) in _schemaExtChecks) check.IsChecked = false;
             // «Точный поиск» теперь живёт в этой же панели, значит «Сбросить» обязан снимать и его:
@@ -487,6 +500,12 @@ public partial class SearchView : UserControl
             SubtypeId = (FilterSubtypeCombo.SelectedItem as FilterOption)?.Id,
             ControllerId = (FilterControllerCombo.SelectedItem as FilterOption)?.Id,
             LaunchType = (FilterLaunchCombo.SelectedItem as FilterOption)?.Text,
+            Opc = (FilterOpcCombo.SelectedItem as FilterOption)?.Text switch
+            {
+                OpcFilterOnly => true,
+                OpcFilterWithout => false,
+                _ => null,
+            },
         };
     }
 
@@ -904,10 +923,12 @@ public partial class SearchView : UserControl
             // Пустая выдача — САМЫЙ нужный случай для подсказки: именно здесь человек и решает,
             // что прошивки на диске нет. Добавляется после ShowNoResults — та чистит панель.
             AddOnDemandHiddenHint(trace, reveal);
+            AddManualCurrentHint(trace);
             return;
         }
 
         AddOnDemandHiddenHint(trace, reveal);
+        AddManualCurrentHint(trace);
         AddSandboxUnverifiedCards(unverified);
 
         // Что именно искали — нужно, чтобы записать выбор оператора по этому запросу
@@ -2332,6 +2353,32 @@ public partial class SearchView : UserControl
             PerformSearch();
         };
         ResultsPanel.Children.Insert(0, button);
+    }
+
+    /// <summary>ПОЧЕМУ ПОКАЗАНА НЕ САМАЯ СВЕЖАЯ ВЕРСИЯ.
+    ///
+    /// Ручная отметка «текущая» — законный способ придержать выдачу на проверенной версии, когда
+    /// более новую забраковали, а откатывать формально не стали. Беда в том, что отметка ставится
+    /// один раз, а действует вечно и молча: 28.12.2026 выяснилось, что ПЖ 2.0 SMH4 месяц показывала
+    /// версию 0002, хотя 0003…0007 давно залиты, — и со стороны это выглядело как «прошивка
+    /// пропала». Поэтому выдача обязана сказать об отметке сама.
+    ///
+    /// Кнопки «показать» здесь НЕТ намеренно, в отличие от подсказки про слова-исключения: снять
+    /// отметку — решение о том, какую версию считать рабочей для всей компании, а не настройка
+    /// своего экрана. Галочка «показывать все версии» рядом и так покажет спрятанное.</summary>
+    private void AddManualCurrentHint(SearchTrace? trace)
+    {
+        if (trace?.ManualCurrentVersion is not { Length: > 0 } version) return;
+        if (ShowAllVersionsCheck.IsChecked == true) return;
+
+        ResultsPanel.Children.Insert(0, new TextBlock
+        {
+            Text = $"Показана не самая свежая версия: на {version} стоит отметка «текущая». " +
+                   "Снять её можно в Настройках → Прошивки.",
+            Style = (Style)FindResource("MutedText"),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 8),
+        });
     }
 
     /// <summary>1 версия, 2 версии, 5 версий.</summary>

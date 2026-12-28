@@ -103,6 +103,16 @@
                             <ComboBox x:Name="FilterLaunchCombo" Height="26" DisplayMemberPath="Label"
                                       SelectionChanged="Filter_Changed"/>
                         </StackPanel>
+                        <!-- ОПЦ пятым фильтром, а не галочкой: состояний три, а не два. «Показывать»
+                             (как было всегда), «только они» — когда едешь на конкретный шкаф, и
+                             «скрыть» — когда нужна общая версия, а выдачу забили сорок ОПЦ-сборок.
+                             Жалоба Ильи 28.12.2026: «пропала прошивка ПЖ 2.0» — на деле она не
+                             пропала, а утонула среди ОПЦ, что для человека одно и то же. -->
+                        <StackPanel Width="150" Margin="0,0,10,6">
+                            <TextBlock Text="Сборки под шкаф" Style="{StaticResource MutedText}" FontSize="11"/>
+                            <ComboBox x:Name="FilterOpcCombo" Height="26" DisplayMemberPath="Label"
+                                      SelectionChanged="Filter_Changed"/>
+                        </StackPanel>
                     </WrapPanel>
                 </DockPanel>
                 <!-- «Как искать» — обе галочки переехали сюда из строки с переключателем режимов.
