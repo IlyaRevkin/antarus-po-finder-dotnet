@@ -1,0 +1,61 @@
+<Window x:Class="AntarusPoFinder.App.Views.FirmwareTrashDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Icon="/Assets/icon.ico"
+        Title="Корзина прошивок"
+        Width="880" Height="560" MinWidth="680" MinHeight="420"
+        Background="{DynamicResource BgBrush}"
+        WindowStartupLocation="CenterOwner">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,10">
+            <TextBlock Text="Удалённые прошивки, которые ещё можно вернуть. По истечении срока они стираются совсем."
+                       Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
+            <TextBlock x:Name="TermText" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+        </StackPanel>
+
+        <DataGrid Grid.Row="1" x:Name="TrashGrid" AutoGenerateColumns="False" IsReadOnly="True"
+                  Style="{StaticResource RoomyDataGrid}" CanUserResizeColumns="True"
+                  SelectionChanged="TrashGrid_SelectionChanged">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Прошивка" Binding="{Binding DisplayVersion}" Width="Auto" MinWidth="170"/>
+                <DataGridTemplateColumn Header="Где стояла" Width="*" MinWidth="200" SortMemberPath="Where">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Where}" ToolTip="{Binding DiskPath}"
+                                       Style="{StaticResource DataGridCellText}"/>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="Кто удалил" Binding="{Binding DeletedBy}" Width="Auto" MinWidth="110"/>
+                <DataGridTextColumn Header="Когда" Binding="{Binding DeletedAt}" Width="Auto" MinWidth="130"/>
+                <DataGridTextColumn Header="Осталось" Binding="{Binding Left}" Width="Auto" MinWidth="90"
+                                    ElementStyle="{StaticResource DataGridCellTextCentered}"/>
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <TextBlock Grid.Row="2" x:Name="StatusText" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+
+        <Grid Grid.Row="3" Margin="0,12,0,0">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                <Button x:Name="RestoreBtn" Content="Вернуть" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0"
+                        Click="Restore_Click" IsEnabled="False"
+                        ToolTip="Прошивка снова появится в поиске и списках, файлы вернутся на прежнее место. Текущей она при этом не становится: за время в корзине могли выйти более свежие версии."/>
+                <Button x:Name="PurgeBtn" Content="Стереть сейчас" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"
+                        Click="Purge_Click" IsEnabled="False"
+                        ToolTip="Не ждать срока: стереть файлы и закрыть запись окончательно. Отменить это будет нечем."/>
+                <Button x:Name="OpenFolderBtn" Content="Открыть папку" Style="{StaticResource SecondaryButton}"
+                        Click="OpenFolder_Click" IsEnabled="False"
+                        ToolTip="Показать, где именно лежат файлы этой прошивки в корзине."/>
+            </StackPanel>
+            <Button HorizontalAlignment="Right" Content="Закрыть" IsCancel="True" Width="100"
+                    Style="{StaticResource SecondaryButton}" Click="Close_Click"/>
+        </Grid>
+    </Grid>
+</Window>

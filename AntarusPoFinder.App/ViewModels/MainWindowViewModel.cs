@@ -2142,6 +2142,8 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             }
             catch { /* best effort — next tick will retry */ }
 
+            SweepFirmwareTrash();
+
             await ScanDiskForNewFirmwareAsync();
             await CleanupInspectionFolderAsync();
             await CheckForUnknownItemsAsync();
@@ -2155,6 +2157,30 @@ public partial class MainWindowViewModel : ObservableObject, IAppHost
             _syncRunning = false;
         }
     }
+
+    /// <summary>Уборка корзины прошивок по сроку (docs/firmware-trash.md). Отдельной службы у
+    /// программы нет, поэтому уборка едет здесь же, в общем фоновом круге, и МОЛЧА: человек ответил
+    /// на этот вопрос неделю назад, когда нажал «удалить», и докладывать ему теперь «я доделал то, о
+    /// чём ты просил» незачем. Словами говорим только о том, чего он не просил, — об отложенной
+    /// уборке, и то один раз, а не каждый круг.</summary>
+    private void SweepFirmwareTrash()
+    {
+        try
+        {
+            var result = FirmwareTrashCleanup.Sweep(_services.Db, _services.Cfg.ConfigLastCheckedAt(),
+                DateTime.Now, sharedConfigConfigured: !string.IsNullOrWhiteSpace(_services.Cfg.RootPath()));
+            if (result.Postponed > 0 && !_trashPostponeReported)
+            {
+                _trashPostponeReported = true;
+                ShowStatus($"Корзина прошивок: {result.Postponed} не стёрто — {result.PostponedReason}",
+                    10000, NotificationCategory.FirmwareCatalogChanged);
+            }
+            if (result.Purged > 0) _trashPostponeReported = false;
+        }
+        catch { /* best effort — следующий круг попробует снова */ }
+    }
+
+    private bool _trashPostponeReported;
 
     private bool _backupRunning;
 

@@ -989,9 +989,40 @@ public partial class SettingsView : UserControl
     {
         ReservationsGrid.ItemsSource = _services.Db.GetAllOpenReservations().Select(r => new ReservationRow { Record = r }).ToList();
         ReservationTtlInput.Text = _services.Cfg.ReservationTtlHours().ToString();
+        TrashDaysInput.Text = _services.Cfg.FirmwareTrashDays().ToString();
     }
 
     private void RefreshReservations_Click(object sender, RoutedEventArgs e) => LoadReservationsTab();
+
+    private void TrashDays_LostFocus(object sender, RoutedEventArgs e) => SaveTrashDays();
+
+    private void TrashDays_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) SaveTrashDays();
+    }
+
+    /// <summary>Срок хранения в корзине прошивок (docs/firmware-trash.md). Ноль возвращает прежнее
+    /// поведение целиком — удаление сразу и насовсем; это не лазейка, а честный выход для тех, кому
+    /// отсрочка мешает: лучше явная настройка, чем обходной путь мимо корзины.</summary>
+    private void SaveTrashDays()
+    {
+        var edit = SettingsAutoSave.ParseNumber(TrashDaysInput.Text, _services.Cfg.FirmwareTrashDays(), min: 0,
+            "Срок в корзине: нужно целое число дней (0 — удалять сразу)");
+        if (edit.Invalid)
+        {
+            TrashDaysInput.Text = edit.Value.ToString();
+            _host.ShowStatus(edit.Message, category: NotificationCategory.FirmwareCatalogChanged);
+            return;
+        }
+        if (!edit.Save) return;
+
+        _services.Cfg.SetFirmwareTrashDays(edit.Value);
+        TrashDaysInput.Text = _services.Cfg.FirmwareTrashDays().ToString();
+        _host.ShowStatus(edit.Value == 0
+                ? "Удаление снова безвозвратное: корзина выключена"
+                : $"Удалённые прошивки хранятся в корзине {_services.Cfg.FirmwareTrashDays()} дн.",
+            category: NotificationCategory.FirmwareCatalogChanged);
+    }
 
     private void ReservationTtl_LostFocus(object sender, RoutedEventArgs e) => SaveReservationTtl();
 
@@ -5618,6 +5649,15 @@ public partial class SettingsView : UserControl
         var v = GetSelectedFwVersion();
         if (v is null) return;
         if (FirmwareLifecycleActions.Delete(_services, _host, new[] { v }, TitleOfFw(v))) LoadFirmwareTab();
+    }
+
+    /// <summary>Корзина прошивок (docs/firmware-trash.md) — отмена удаления, пока не вышел срок.
+    /// Открывается прямо отсюда, из того же набора кнопок, где удаляют: искать способ отменить
+    /// действие человек будет там же, где его совершил.</summary>
+    private void FirmwareTrash_Click(object sender, RoutedEventArgs e)
+    {
+        new FirmwareTrashDialog(_services, _host) { Owner = Window.GetWindow(this) }.ShowDialog();
+        LoadFirmwareTab();
     }
 
     /// <summary>Как прошивка зовётся в вопросах и сообщениях. Один вид названия на все три решения
