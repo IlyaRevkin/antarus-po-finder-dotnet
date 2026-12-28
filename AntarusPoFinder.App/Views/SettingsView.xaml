@@ -1970,8 +1970,19 @@
                         ToolTip="Убрать версию из выдачи, не объявляя её ошибочной: SW-номер остаётся занятым, папка на диске не переименовывается, включить обратно можно этой же кнопкой."/>
                 <Button x:Name="KeepOnlyFirmwareBtn" Content="Оставить только эту" Style="{StaticResource SecondaryButton}" Margin="0,0,8,6" Click="KeepOnlyFirmware_Click"
                         ToolTip="Включить эту версию и выключить все остальные версии того же шкафа (подтип+контроллер), включая копии под другие исполнения. Откатанные не трогаются."/>
-                <Button x:Name="DeleteFirmwareBtn" Content="Удалить прошивку" Style="{StaticResource SecondaryButton}" Margin="0,0,0,6" Click="DeleteFirmware_Click"
-                        ToolTip="Безвозвратно удалить запись и файлы на диске (папку версии). В отличие от «Откатить» — не оставляет истории."/>
+                <Button x:Name="DeleteFirmwareBtn" Content="Удалить прошивку" Style="{StaticResource SecondaryButton}" Margin="0,0,8,6" Click="DeleteFirmware_Click"
+                        ToolTip="Убрать запись из выдачи, а файлы — в корзину. Пока не вышел срок, прошивку можно вернуть как было (кнопка «Корзина»). В отличие от «Откатить» — истории не оставляет."/>
+                <!-- Корзина стоит рядом с удалением намеренно: человек, который только что стёр не ту
+                     прошивку, ищет способ это отменить там же, где нажал, а не в другом разделе. -->
+                <Button x:Name="FirmwareTrashBtn" Content="Корзина" Style="{StaticResource SecondaryButton}" Margin="0,0,0,6" Click="FirmwareTrash_Click"
+                        ToolTip="Удалённые прошивки, которые ещё можно вернуть."/>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,6">
+                    <TextBlock Text="Хранить в корзине:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <TextBox x:Name="TrashDaysInput" Width="56" Height="34" Margin="0,0,8,0"
+                             LostFocus="TrashDays_LostFocus" KeyDown="TrashDays_KeyDown"
+                             ToolTip="Сколько дней удалённая прошивка ждёт в корзине, прежде чем стереться совсем. 0 — удалять сразу и насовсем, как было раньше. Сохраняется по уходу из поля или по Enter."/>
+                    <TextBlock Text="дн. (0 — удалять сразу)" VerticalAlignment="Center"/>
+                </StackPanel>
             </WrapPanel>
         </Grid>
 
