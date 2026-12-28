@@ -335,7 +335,8 @@ public partial class Database
                    fv.changelog, fv.launch_types, fv.io_map_path, fv.instructions_path,
                    fv.is_opc, fv.request_num, fv.cabinet_sn, fv.upload_date, fv.archived, fv.tags,
                    fv.status, fv.released, fv.hmi_path, fv.executable_hint, fv.hmi_executable_hint,
-                   fv.modbus_map_path, fv.deleted_at, fv.sync_id, fv.config_name, fv.copy_of, fv.execution,
+                   fv.modbus_map_path, fv.deleted_at, fv.restored_at, fv.purge_after, fv.purged_at,
+                   fv.sync_id, fv.config_name, fv.copy_of, fv.execution,
                    fv.manual_current, fv.status_changed_at, fv.hints_changed_at, fv.source_name, fv.author_name,
                    fv.origin_changed_at,
                    eg.name AS group_name, es.name AS subtype_name, es.sync_id AS subtype_sync_id,
@@ -364,6 +365,8 @@ public partial class Database
                 HmiPath = GetString(r, "hmi_path"), ExecutableHint = GetString(r, "executable_hint"),
                 HmiExecutableHint = GetString(r, "hmi_executable_hint"), ModbusMapPath = GetString(r, "modbus_map_path"),
                 DeletedAt = GetString(r, "deleted_at"), SyncId = GetString(r, "sync_id"),
+                RestoredAt = GetString(r, "restored_at"), PurgeAfter = GetString(r, "purge_after"),
+                PurgedAt = GetString(r, "purged_at"),
                 ConfigName = GetString(r, "config_name"), CopyOf = GetString(r, "copy_of"),
                 Execution = GetString(r, "execution"),
                 SourceName = GetString(r, "source_name"),
@@ -1803,7 +1806,31 @@ public partial class Database
                 // прошивки, и новую надо принять как новую, а не считать воскрешением старой.
                 // Пустой входящий sync_id — снимок со старой версии программы, там различить нечем,
                 // поведение оставляем прежним.
-                if (!string.IsNullOrEmpty(localDeletedAt)) continue;
+                //
+                // Корзина (docs/firmware-trash.md) сняла с этого правила слово «безусловно», но не
+                // отменила его. Надгробие остаётся вечным в двух случаях из трёх: у строк, удалённых
+                // ДО корзины (purge_after пуст — возвращать их некуда, файлов давно нет) и у строк,
+                // уже стёртых окончательно (purged_at непуст — иначе машина, молчавшая дольше срока
+                // хранения, воскресила бы стёртое своим устаревшим снимком). Отменяет удаление
+                // только одно: приехавшее восстановление, которое СВЕЖЕЕ нашего удаления.
+                if (!string.IsNullOrEmpty(localDeletedAt))
+                {
+                    var reversible = !string.IsNullOrEmpty(existingRow.PurgeAfter)
+                                     && string.IsNullOrEmpty(existingRow.PurgedAt);
+                    var revives = reversible
+                                  && string.IsNullOrEmpty(fv.PurgedAt)
+                                  && !string.IsNullOrEmpty(fv.RestoredAt)
+                                  && string.CompareOrdinal(fv.RestoredAt,
+                                         Later(localDeletedAt, existingRow.RestoredAt)) > 0;
+                    if (!revives) continue;
+
+                    counts.FwVersionsRestored++;
+                    if (!apply) continue;
+                    ReviveFwVersionFromTrash(id, existingRow, fv.RestoredAt);
+                    // Дальше строка обрабатывается как живая: тот же снимок донесёт до неё всё
+                    // остальное, что изменилось за время в корзине.
+                    localDeletedAt = "";
+                }
 
                 // Строка опознана по sync_id, но её натуральный ключ разошёлся — значит на машине-
                 // источнике версию ПЕРЕИМЕНОВАЛИ (переписали hw: version_raw и имя папки на диске) или
@@ -1854,11 +1881,26 @@ public partial class Database
                 }
 
                 // Rule 2 — incoming tombstone not yet applied locally: mirror it.
+                //
+                // С корзиной у этого правила появилось своё «но»: удаление могло быть уже отменено
+                // ЗДЕСЬ, и тогда приехавшее надгробие — устаревшая новость с машины, которая про
+                // возврат ещё не знает. Сравниваем последние события обеих сторон, побеждает более
+                // позднее — тот же приём, которым давно живут плоские списки (ImportFlatList).
                 if (!string.IsNullOrEmpty(fv.DeletedAt))
                 {
+                    if (string.CompareOrdinal(Later(localDeletedAt, existingRow.RestoredAt), fv.DeletedAt) > 0)
+                        continue;
+
                     counts.FwVersionsRemoved++;
                     if (!apply) continue;
-                    MirrorFwTombstone(id, localDiskPath, localHmi, fv.VersionRaw);
+                    // Удаление с отсрочкой зеркалим в СВОЮ корзину, а не сносом файлов: пока срок не
+                    // вышел, возврат ещё возможен, и выносить файлы насовсем на каждой машине по
+                    // очереди значило бы отменять отсрочку явочным порядком. Окончательное стирание
+                    // (purged_at) и старое надгробие без отсрочки зеркалятся по-прежнему.
+                    if (!string.IsNullOrEmpty(fv.PurgeAfter) && string.IsNullOrEmpty(fv.PurgedAt))
+                        MirrorFwTrash(id, localDiskPath, localHmi, fv);
+                    else
+                        MirrorFwTombstone(id, localDiskPath, localHmi, fv.VersionRaw);
                     continue;
                 }
 
@@ -2713,7 +2755,11 @@ public partial class Database
         int SubtypeId, int ControllerId, string VersionRaw, string ConfigName, string Execution,
         bool ManualCurrent, string StatusChangedAt, string HintsChangedAt,
         string SourceName, string AuthorName, string OriginChangedAt, string CabinetSn,
-        string Filename, string FilenameChangedAt);
+        string Filename, string FilenameChangedAt,
+        // Корзина (docs/firmware-trash.md): по этим трём приём решает, обратимо ли надгробие.
+        // RestoredAt — когда вернули; PurgeAfter пусто означает старое, вечное надгробие;
+        // PurgedAt непусто — стёрто окончательно, снова вечное.
+        string RestoredAt, string PurgeAfter, string PurgedAt);
 
     /// <summary>«Та же самая» прошивка в локальной базе: СНАЧАЛА по sync_id, и только если его нет
     /// (или строка по нему не нашлась) — по прежнему натуральному ключу подтип+контроллер+version_raw.
@@ -2736,7 +2782,7 @@ public partial class Database
             executable_hint, hmi_executable_hint, modbus_map_path, deleted_at, disk_path, hints_changed_at,
             description, launch_types, tags, subtype_id, controller_id, version_raw, config_name,
             execution, manual_current, status_changed_at, source_name, author_name, origin_changed_at,
-            cabinet_sn, filename, filename_changed_at
+            cabinet_sn, filename, filename_changed_at, restored_at, purge_after, purged_at
             """;
 
         if (!string.IsNullOrEmpty(syncId))
@@ -2778,7 +2824,8 @@ public partial class Database
         GetString(r, "execution"), GetInt(r, "manual_current") != 0, GetString(r, "status_changed_at"),
         GetString(r, "hints_changed_at"),
         GetString(r, "source_name"), GetString(r, "author_name"), GetString(r, "origin_changed_at"),
-        GetString(r, "cabinet_sn"), GetString(r, "filename"), GetString(r, "filename_changed_at"));
+        GetString(r, "cabinet_sn"), GetString(r, "filename"), GetString(r, "filename_changed_at"),
+        GetString(r, "restored_at"), GetString(r, "purge_after"), GetString(r, "purged_at"));
 
     private (int Id, string Name, int Prefix, int SortOrder, string SyncId, string UpdatedAt)? FindBySyncOrName(string table, string syncId, string nameCol, string name)
     {
