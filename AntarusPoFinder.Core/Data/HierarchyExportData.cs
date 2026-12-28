@@ -186,6 +186,27 @@ public class ExportedFwVersion
     // row, which ImportHierarchyDataCore correctly reads as "nothing deleted here" rather than
     // wiping anything.
     [JsonPropertyName("deleted_at")] public string DeletedAt { get; set; } = "";
+
+    /// <summary>Корзина (docs/firmware-trash.md). Три отметки времени, по которым приём решает, в
+    /// каком состоянии версия на самом деле, вместо прежнего «удалено здесь — значит навсегда».
+    ///
+    /// <c>restored_at</c> — когда версию вернули из корзины; сравнивается с <see cref="DeletedAt"/>
+    /// строкой (ISO-время сортируется лексикографически), и побеждает более позднее событие. Ровно
+    /// тот же приём, что у плоских списков с их RevivedAt — см. ImportFlatList.
+    ///
+    /// <c>purge_after</c> — до какого момента версию ещё можно вернуть. Пусто означает «это старое
+    /// надгробие, корзины у него нет»: такие не воскресают никогда, как и раньше.
+    ///
+    /// <c>purged_at</c> — когда версию стёрли окончательно. Непусто снова делает надгробие вечным,
+    /// иначе машина, молчавшая дольше срока хранения, воскресила бы стёртое своим устаревшим
+    /// снимком.
+    ///
+    /// Снимок со старой версии программы не содержит ни одного из трёх: все три приедут пустыми, и
+    /// приём отработает ровно как до корзины — удаление необратимо. Это и есть правильное поведение,
+    /// пока парк обновлён наполовину.</summary>
+    [JsonPropertyName("restored_at")] public string RestoredAt { get; set; } = "";
+    [JsonPropertyName("purge_after")] public string PurgeAfter { get; set; } = "";
+    [JsonPropertyName("purged_at")] public string PurgedAt { get; set; } = "";
     [JsonPropertyName("group_name")] public string GroupName { get; set; } = "";
     [JsonPropertyName("subtype_sync_id")] public string SubtypeSyncId { get; set; } = "";
     [JsonPropertyName("subtype_name")] public string SubtypeName { get; set; } = "";
@@ -826,6 +847,12 @@ public class ImportCounts
     /// SubtypesRemoved/ControllersRemoved above, just for a table that can't use plain absence to
     /// mean "deleted" (fw_versions is additive-only otherwise).</summary>
     public int FwVersionsRemoved { get; set; }
+    /// <summary>Строки fw_versions, ВЕРНУВШИЕСЯ из корзины по приехавшему снимку
+    /// (docs/firmware-trash.md). Отдельный счётчик, а не «минус один к удалённым»: возврат —
+    /// единственное событие, которое отменяет удаление, и в отчёте синхронизации его видно
+    /// отдельной строкой не зря — человек должен понимать, что на его машине прошивка снова
+    /// появилась, и почему.</summary>
+    public int FwVersionsRestored { get; set; }
     /// <summary>Строки fw_versions, опознанные по sync_id, у которых разошёлся натуральный ключ, —
     /// то есть версию на машине-источнике переименовали (переписали hw) или переназначили другому
     /// контроллеру, и мы применили это НА МЕСТЕ вместо того, чтобы завести рядом дубликат (см.

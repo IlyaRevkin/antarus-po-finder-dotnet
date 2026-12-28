@@ -200,6 +200,7 @@ public partial class ConfigService
         ["scan_resolution_dpi"] = "200",
         ["config_push_interval_min"] = "0",
         ["reservation_ttl_hours"] = "72",
+        ["firmware_trash_days"] = "7",
         ["onboarding_shown"] = "false",
         ["notification_categories_disabled"] = "[]",
         ["notification_categories_muted_unread"] = "[]",
@@ -1589,6 +1590,16 @@ public partial class ConfigService
     /// a programmer can still override this per-reservation (see UploadView.ReserveVersion_Click).</summary>
     public int ReservationTtlHours() => int.TryParse(Get("reservation_ttl_hours"), out var v) && v >= 0 ? v : 72;
     public void SetReservationTtlHours(int hours) => Set("reservation_ttl_hours", Math.Max(0, hours).ToString());
+
+    /// <summary>Сколько дней удалённая прошивка лежит в корзине, прежде чем стереться совсем
+    /// (docs/firmware-trash.md). Ноль означает прежнее поведение: удалять сразу и насовсем — кому
+    /// отсрочка мешает, тот её выключает, а не обходит стороной. Верхнюю границу держим разумной:
+    /// корзина на сетевом диске занимает место, и «365» здесь — это не настройка, а забытая
+    /// свалка.</summary>
+    public int FirmwareTrashDays() =>
+        int.TryParse(Get("firmware_trash_days"), out var v) && v >= 0 ? Math.Min(v, 90) : Data.Database.DefaultTrashDays;
+    public void SetFirmwareTrashDays(int days) =>
+        Set("firmware_trash_days", Math.Clamp(days, 0, 90).ToString());
 
     public List<QuickApp> QuickApps()
     {

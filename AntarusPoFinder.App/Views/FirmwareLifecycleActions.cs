@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using AntarusPoFinder.App.Services;
 using AntarusPoFinder.Core.Domain;
@@ -106,7 +106,14 @@ internal static class FirmwareLifecycleActions
         return true;
     }
 
-    /// <summary>Удалить прошивку безвозвратно — запись в базе и файлы на диске.</summary>
+    /// <summary>Удалить прошивку. С появлением корзины (docs/firmware-trash.md) это больше не
+    /// «безвозвратно»: запись уходит из всех выдач сразу, а файлы — не в небытие, а в корзину, из
+    /// которой их можно вернуть, пока не вышел срок. Повод — живой случай 28.12.2026: наладчик
+    /// удалил рабочую версию ПЖ 2.0, папка ушла с сетевого диска, надгробие разъехалось по машинам,
+    /// и возвращать оказалось нечего и нечем.
+    ///
+    /// Срок ноль дней возвращает прежнее поведение целиком — так и задумано: кому отсрочка мешает,
+    /// тот выключает её в настройках.</summary>
     public static bool Delete(
         AppServices services, IAppHost host, IReadOnlyList<FwVersionRecord> records, string title)
     {
@@ -123,14 +130,27 @@ internal static class FirmwareLifecycleActions
         var filesShared = records.Any(r => r.Id is int id &&
             services.Db.GetFwVersionIdsSharingFiles(id).Any(other => !ids.Contains(other)));
 
+        var trashDays = services.Cfg.FirmwareTrashDays();
+        var now = DateTime.Now;
+        var hmiMention = records.Any(r => !string.IsNullOrEmpty(r.HmiPath)) ? ", включая приложенный HMI-проект" : "";
+
+        // Текст вопроса обязан говорить правду о последствиях: именно по нему человек решает,
+        // нажимать ли. Пока удаление было необратимым, здесь стояло «это НЕЛЬЗЯ отменить»; с
+        // корзиной оставить ту же фразу значило бы пугать зря, а убрать её при нулевом сроке —
+        // наоборот, обмануть.
+        var consequences = filesShared
+            ? "Файлы на диске останутся: эта же прошивка заведена ещё под другим подтипом шкафа " +
+              "и лежит на диске одна на всех. Удалятся только эти записи.\n"
+            : trashDays > 0
+                ? $"Прошивка пропадёт из поиска и списков сразу, а файлы (папка версии{hmiMention}) " +
+                  $"уедут в корзину.\nВернуть как было можно до {now.AddDays(trashDays):dd.MM.yyyy} — " +
+                  "Настройки → Прошивки → Корзина. Потом сотрётся совсем.\n"
+                : $"Будут удалены запись в базе и файлы на диске (папка версии{hmiMention}).\n" +
+                  "Это НЕЛЬЗЯ отменить из приложения (не «Откатить» — история не остаётся).\n";
+
         var confirm = AppMessageBox.Show(
-            $"Удалить прошивку «{title}» безвозвратно?\n\n" +
-            (filesShared
-                ? "Файлы на диске останутся: эта же прошивка заведена ещё под другим подтипом шкафа " +
-                  "и лежит на диске одна на всех. Удалятся только эти записи.\n"
-                : "Будут удалены запись в базе и файлы на диске (папка версии" +
-                  (records.Any(r => !string.IsNullOrEmpty(r.HmiPath)) ? ", включая приложенный HMI-проект" : "") + ").\n") +
-            "Это НЕЛЬЗЯ отменить из приложения (не «Откатить» — история не остаётся)." + Scope(records) + "\n\n" +
+            (trashDays > 0 && !filesShared ? $"Удалить прошивку «{title}»?\n\n" : $"Удалить прошивку «{title}» безвозвратно?\n\n") +
+            consequences + Scope(records) + "\n\n" +
             "Удаление перенесётся на другие машины при следующей синхронизации конфига (Настройки → " +
             "Сетевые диски) — включая попытку убрать файлы и там. До тех пор, пока хотя бы одна другая " +
             "машина не синхронизируется, прошивка на ней ещё будет видна.",
@@ -138,44 +158,68 @@ internal static class FirmwareLifecycleActions
         if (confirm != MessageBoxResult.Yes) return false;
 
         var warnings = new List<string>();
-        // Папки убираем по одному разу на путь: у записей одной прошивки он общий, и второй заход
-        // по уже удалённому каталогу дал бы «папки нет» в предупреждениях на ровном месте.
+        var trashPath = "";
+        // Папку трогаем по одному разу на путь: у записей одной прошивки он общий, и второй заход
+        // по уже убранному каталогу дал бы «папки нет» в предупреждениях на ровном месте. Поэтому
+        // же в корзину уезжает ОДИН слот на всю прошивку, а не по слоту на запись.
         if (!filesShared)
         {
-            foreach (var folder in records.Select(r => r.DiskPath)
-                         .Where(p => !string.IsNullOrEmpty(p)).Distinct(StringComparer.OrdinalIgnoreCase))
+            var owner = records.FirstOrDefault(r => !string.IsNullOrEmpty(r.DiskPath)) ?? records[0];
+            if (trashDays > 0)
             {
-                try
-                {
-                    if (Directory.Exists(folder)) FileSystemHelpers.RmtreeSafe(folder);
-                }
-                catch (Exception ex) { warnings.Add($"Папка версии: {ex.Message}"); }
+                var moved = FirmwareTrash.Move(owner.SyncId, owner.VersionRaw, owner.DiskPath,
+                    records.Select(r => r.HmiPath).FirstOrDefault(h => !string.IsNullOrEmpty(h)) ?? "",
+                    services.CurrentUserName, now, now.AddDays(trashDays));
+                trashPath = moved.TrashPath;
+                warnings.AddRange(moved.Warnings);
             }
-
-            foreach (var record in records)
+            else
             {
-                try
+                foreach (var folder in records.Select(r => r.DiskPath)
+                             .Where(p => !string.IsNullOrEmpty(p)).Distinct(StringComparer.OrdinalIgnoreCase))
                 {
-                    // Проверка на имя версии в пути — защита от сноса общего каталога HMI: у части
-                    // версий сюда записан не свой подкаталог, а папка проекта на всю линейку.
-                    if (!string.IsNullOrEmpty(record.HmiPath) &&
-                        record.HmiPath.Contains(record.VersionRaw, StringComparison.OrdinalIgnoreCase))
+                    try
                     {
-                        if (Directory.Exists(record.HmiPath)) FileSystemHelpers.RmtreeSafe(record.HmiPath);
-                        else if (File.Exists(record.HmiPath)) File.Delete(record.HmiPath);
+                        if (Directory.Exists(folder)) FileSystemHelpers.RmtreeSafe(folder);
                     }
+                    catch (Exception ex) { warnings.Add($"Папка версии: {ex.Message}"); }
                 }
-                catch (Exception ex) { warnings.Add($"HMI-проект: {ex.Message}"); }
+
+                foreach (var record in records)
+                {
+                    try
+                    {
+                        // Проверка на имя версии в пути — защита от сноса общего каталога HMI: у части
+                        // версий сюда записан не свой подкаталог, а папка проекта на всю линейку.
+                        if (!string.IsNullOrEmpty(record.HmiPath) &&
+                            record.HmiPath.Contains(record.VersionRaw, StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (Directory.Exists(record.HmiPath)) FileSystemHelpers.RmtreeSafe(record.HmiPath);
+                            else if (File.Exists(record.HmiPath)) File.Delete(record.HmiPath);
+                        }
+                    }
+                    catch (Exception ex) { warnings.Add($"HMI-проект: {ex.Message}"); }
+                }
             }
         }
 
-        foreach (var id in ids) services.Db.TombstoneFwVersion(id);
+        foreach (var id in ids)
+        {
+            if (trashDays > 0)
+                services.Db.TrashFwVersion(id, now, trashDays, services.CurrentUserName, trashPath);
+            else
+                services.Db.TombstoneFwVersion(id);
+        }
         // Удаление — такое же решение модерации, как «выпустить», и точно так же обязано доехать до
         // коллег с любой машины: узкий канал дописывает tombstone в общий конфиг, не дожидаясь
         // полного экспорта администратора.
         ConfigSyncService.RecordAndPushModeration(services, ids, services.CurrentUserName);
         host.InvalidateSearchResults();
-        host.ShowStatus($"Удалено: {title}", category: NotificationCategory.FirmwareCatalogChanged);
+        host.ShowStatus(
+            trashDays > 0 && !filesShared
+                ? $"В корзине: {title} — вернуть можно до {now.AddDays(trashDays):dd.MM.yyyy}"
+                : $"Удалено: {title}",
+            category: NotificationCategory.FirmwareCatalogChanged);
         if (warnings.Count > 0)
             AppMessageBox.Show("Запись удалена из базы, но не все файлы удалось убрать с диска:\n" +
                 string.Join("\n", warnings), "Удаление прошивки", MessageBoxButton.OK, MessageBoxImage.Warning);
