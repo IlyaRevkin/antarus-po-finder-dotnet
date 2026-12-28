@@ -1,3 +1,4 @@
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -200,10 +201,15 @@ public partial class HistoryDialog : Window
     }
 
     /// <summary>Удалить версию из каталога совсем (в отличие от «Откатить», который лишь помечает её
-    /// заменённой и оставляет в истории). Через Database.TombstoneFwVersion — тот же безопасный путь,
-    /// что у «Настройки → Прошивки → Удалить прошивку»: запись помечается тумбстоуном, исчезает из всех
-    /// списков и поиска на этом ПК и переносит удаление на другие ПК при синхронизации, а не воскресает
-    /// при следующем экспорте. Файлы на диске не трогаем — как и «Откатить»/«Сменить контроллер».</summary>
+    /// заменённой и оставляет в истории). Запись помечается тумбстоуном, исчезает из всех списков и
+    /// поиска на этом ПК и переносит удаление на другие ПК при синхронизации, а не воскресает при
+    /// следующем экспорте. Файлы на диске не трогаем — как и «Откатить»/«Сменить контроллер».
+    ///
+    /// Второй путь удаления обязан вести в ту же корзину, что и первый (docs/firmware-trash.md).
+    /// Иначе получилась бы дыра ровно там, где её меньше всего ждут: «удалил не ту версию из истории
+    /// — вернуть нечем», при том что из Настроек та же ошибка отменяется в два щелчка. Файлы здесь и
+    /// так остаются на месте, поэтому в корзину уходит только запись, а возврат сводится к снятию
+    /// отметки.</summary>
     private void Delete_Click(object sender, RoutedEventArgs e)
     {
         if (_selectedRecord is not { Id: int id } r) return;
@@ -212,15 +218,20 @@ public partial class HistoryDialog : Window
         // нельзя: на диске остался бы файл, которому в базе больше ничего не отвечает.
         if (BusySubjectGuard.Blocked(_services, r.DiskPath, "Удалить версию")) return;
 
+        var trashDays = _services.Cfg.FirmwareTrashDays();
+        var now = DateTime.Now;
         var reply = AppMessageBox.Show(
             $"Удалить версию {r.DisplayVersion} из каталога?\n\n" +
             "Запись исчезнет из истории и поиска на этом компьютере, а при синхронизации — и на других.\n" +
             "Файлы прошивки на диске останутся на месте — при необходимости удалите папку версии вручную.\n\n" +
-            "Отменить удаление нельзя.",
+            (trashDays > 0
+                ? $"Вернуть запись можно до {now.AddDays(trashDays):dd.MM.yyyy} — Настройки → Прошивки → Корзина."
+                : "Отменить удаление нельзя."),
             "Удалить версию", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
         if (reply != MessageBoxResult.Yes) return;
 
-        _services.Db.TombstoneFwVersion(id);
+        if (trashDays > 0) _services.Db.TrashFwVersion(id, now, trashDays, _services.CurrentUserName, "");
+        else _services.Db.TombstoneFwVersion(id);
         // Решение модерации (удаление) уезжает узким каналом с любой машины — см.
         // ConfigSyncService.PushFirmwareAndModerationOnly.
         ConfigSyncService.RecordAndPushModeration(_services, id, _services.CurrentUserName);
