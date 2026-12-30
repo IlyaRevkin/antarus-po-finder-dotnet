@@ -1040,7 +1040,19 @@ public partial class SearchView : UserControl
                 // модерирует (наладчик и администратор), см. FirmwareFileReplace.CanReplace.
                 // Роль известна сразу, обхода диска не требует.
                 CanReplaceFirmware = FirmwareFileReplace.CanReplace(_services.Cfg.CurrentRole()),
-                AutoSync = autoSync,
+                // ОПЦ-сборки автоматически НЕ тянем никогда, даже при включённой автосинхронизации
+                // (просьба Павлова Н., 30.12.2026: «безумный поток загрузки в файндере»). Сборка под
+                // шкаф делается по конкретной заявке, нужна она ровно одному человеку ровно один раз
+                // — при установке, — и держать её копию на машине каждого, кто просто искал что-то
+                // рядом, незачем. Их стало большинство каталога (на 30.12.2026 — 580 версий из 936),
+                // поэтому почти любая выдача упиралась в потолок AutoSyncMaxPerSearch и качала
+                // десяток чужих сборок вместо нужной прошивки.
+                //
+                // Это не отнимает ничего: по требованию файлы приносятся как и раньше — при попытке
+                // открыть проект, залить в ПЛК или через «Ещё» → «Обновить локальную копию с диска»
+                // (см. OfferDownload).
+                AutoSync = autoSync && !result.IsOpc,
+                OpcOnDemand = result.IsOpc,
                 LoaderConnected = loaderConnected,
                 TagsPending = pendingSubjects.Contains(result.FwVersionId.ToString()),
                 HasStoredQr = qrCovered.Contains(result.FwVersionId),

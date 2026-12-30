@@ -197,7 +197,18 @@ public partial class HistoryDialog : Window
         DisableBtn.Visibility = Visibility.Visible;
         DisableBtn.IsEnabled = has && !FwStatus.IsRolledBack(_selectedRecord?.Status);
         DisableBtn.Content = FwStatus.IsDisabled(_selectedRecord?.Status) ? "Включить" : "Выключить";
-        DeleteBtn.IsEnabled = has;
+        // Удаление версии — единственная кнопка этого окна, которую НЕ видно рядовому пользователю
+        // (просьба Павлова Н. от 30.12.2026 «надо будет спрятать кнопку» — после того как коллега
+        // удалил рабочую версию ПЖ 2.0). Остальное здесь обратимо: «Выключить» и «Откатить» просто
+        // меняют состояние и оставляют версию в истории, а удаление убирает запись у всех машин
+        // разом. Именно ради этих двух кнопок история открывается чаще всего — закрыв удаление, мы
+        // не отнимаем у наладчика ничего из того, зачем он сюда заходит.
+        //
+        // Вторая кнопка удаления, в Настройках → Прошивки, закрыта и так: вся вкладка видна только
+        // администраторам.
+        var canDelete = Core.Services.AppSessions.IsAdmin(_services.Cfg.CurrentRole());
+        DeleteBtn.Visibility = canDelete ? Visibility.Visible : Visibility.Collapsed;
+        DeleteBtn.IsEnabled = has && canDelete;
     }
 
     /// <summary>Удалить версию из каталога совсем (в отличие от «Откатить», который лишь помечает её
