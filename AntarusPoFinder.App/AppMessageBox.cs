@@ -1,4 +1,4 @@
-using System.Linq;
+﻿using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -125,15 +125,25 @@ public static class AppMessageBox
             buttonPanel.Children.Add(btn);
         }
 
+        // ПОРЯДОК КНОПОК: согласие слева, отказ справа. Просьба Павлова Н. от 30.12.2026 — «кнопка
+        // ДА всегда слева, кнопка НЕТ всегда справа, так привычнее». Это единственное место, где
+        // кнопки вопросов вообще собираются, поэтому порядок меняется разом во всей программе и
+        // разойтись между окнами не может.
+        //
+        // ⚠️ Переставлены только места на экране. Какая кнопка нажимается по Enter, какая по Esc и
+        // что означает крестик — решают по-прежнему defaultResult и isCancel, а не положение: у
+        // опасных вопросов умолчание остаётся «Нет», и закрытие окна по-прежнему равно отказу.
+        // Привязать это к позиции значило бы превратить косметическую правку в тихое изменение
+        // того, что происходит при случайном Enter над вопросом об удалении.
         switch (button)
         {
             case MessageBoxButton.YesNo:
-                AddButton("Нет", MessageBoxResult.No, defaultResult == MessageBoxResult.No, true, defaultResult == MessageBoxResult.No);
                 AddButton("Да", MessageBoxResult.Yes, defaultResult == MessageBoxResult.Yes, false, defaultResult != MessageBoxResult.No);
+                AddButton("Нет", MessageBoxResult.No, defaultResult == MessageBoxResult.No, true, defaultResult == MessageBoxResult.No);
                 break;
             case MessageBoxButton.OKCancel:
-                AddButton("Отмена", MessageBoxResult.Cancel, false, true, false);
                 AddButton("ОК", MessageBoxResult.OK, true, false, true);
+                AddButton("Отмена", MessageBoxResult.Cancel, false, true, false);
                 break;
             default:
                 AddButton("ОК", MessageBoxResult.OK, true, true, true);
