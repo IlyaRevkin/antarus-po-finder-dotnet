@@ -53,8 +53,9 @@ public static class RustDeskService
             var stdout = (GetIdProbeOverride ?? ProbeGetId)(exe);
             if (!string.IsNullOrWhiteSpace(stdout))
             {
-                var match = Regex.Match(stdout, "[0-9]{6,}");
-                if (match.Success) return match.Value.Trim();
+                // Число в диагностике клиента может оказаться паролем.
+                var match = Regex.Match(stdout.Trim(), @"\A(?:(?:RustDesk )?ID:\s*)?([0-9]{6,})\z");
+                if (match.Success) return match.Groups[1].Value;
             }
         }
 
@@ -85,11 +86,15 @@ public static class RustDeskService
                 FileName = exePath,
                 Arguments = "--get-id",
                 RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                RedirectStandardInput = true,
                 UseShellExecute = false,
                 CreateNoWindow = true
             });
             if (process is null) return null;
 
+            process.StandardInput.Close();
+            process.BeginErrorReadLine();
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             var stdout = process.StandardOutput.ReadToEndAsync(timeout.Token);
             if (!process.WaitForExit(5000))

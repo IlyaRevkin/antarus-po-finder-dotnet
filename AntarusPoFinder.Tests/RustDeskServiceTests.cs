@@ -67,6 +67,7 @@ public sealed class RustDeskServiceTests : IDisposable
     [InlineData(" \r\n\t")]
     [InlineData("no ID available")]
     [InlineData("ID: 12345")]
+    [InlineData("password: 123456789")]
     public void ReadLocalId_EmptyOrInvalidProbe_FallsBackToPlaintextConfig(string? stdout)
     {
         RustDeskService.FileExistsOverride = _ => true;

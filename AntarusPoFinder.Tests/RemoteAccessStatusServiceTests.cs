@@ -113,4 +113,28 @@ public sealed class RemoteAccessStatusServiceTests : IDisposable
     [Fact]
     public void Без_базы_реквизитов_нет()
         => Assert.Null(RemoteAccessSettings.Read(Path.Combine(Path.GetTempPath(), "нет-" + Guid.NewGuid().ToString("N") + ".db")));
+
+    [Fact]
+    public void EveryLaunchRequiresLocalConfirmation()
+    {
+        RustDeskService.FileExistsOverride = _ => true;
+        var decisions = new Queue<bool>(new[] { false, true, false });
+        var launches = new List<string>();
+        var service = new RemoteAccessStatusService(() => "RustDesk.exe",
+            () => new RemoteAccessSettings("test-host", "test-relay", "test-key"))
+        {
+            ConfirmHelp = decisions.Dequeue,
+            LaunchClient = launches.Add
+        };
+
+        var forged = service.Handle("""{"requestId":"r","schemaVersion":1,"method":"remote.requestHelp","params":{"consent":true}}""");
+        Assert.Contains("\"error\"", forged);
+        Assert.Equal(3, decisions.Count);
+        JsonElement Request() => Ask(service, "remote.requestHelp").GetProperty("result");
+        Assert.False(Request().GetProperty("started").GetBoolean());
+        Assert.Empty(launches);
+        Assert.True(Request().GetProperty("started").GetBoolean());
+        Assert.False(Request().GetProperty("started").GetBoolean());
+        Assert.Equal("RustDesk.exe", Assert.Single(launches));
+    }
 }

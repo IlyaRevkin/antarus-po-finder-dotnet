@@ -7,19 +7,8 @@ using AntarusPoFinder.Core.Services.RemoteAssist;
 
 namespace AntarusPoFinder.Core.Services;
 
-/// <summary>
-/// Удалённая помощь (RustDesk) глазами платформы — только наблюдение.
-///
-/// Что рама может узнать: установлен ли клиент, какой он версии и согласованы ли его настройки с
-/// настройками Финдера. Ничего из этого не позволяет подключиться.
-///
-/// Чего здесь НЕТ и не будет:
-/// • идентификатора машины (<see cref="RustDeskService.ReadLocalId"/>) — это адрес, по которому к
-///   человеку стучатся, и в журнале обмена ему не место;
-/// • адресов сервера и ключа — реквизиты доступа;
-/// • запуска сеанса. Сеанс удалённой помощи начинается с согласия человека за тем компьютером;
-///   строка из чужого процесса согласием не является.
-/// </summary>
+/// <summary>Общий опрос служб не должен запускать клиент даже для чтения ID.
+/// Локальные действия доступны только хосту, который умеет спросить человека за экраном.</summary>
 public sealed class RemoteAccessStatusService
 {
     private readonly Func<string?> _configuredExe;
@@ -33,6 +22,11 @@ public sealed class RemoteAccessStatusService
         _settings = settings ?? (() => null);
     }
 
+    public Func<bool>? ConfirmHelp { get; init; }
+    public Action<string>? LaunchClient { get; init; }
+
+    private bool LocalHelp => ConfirmHelp != null && LaunchClient != null;
+
     public Action<Exception>? OnInternalError { get; init; }
 
     public string Handle(string line)
@@ -44,6 +38,8 @@ public sealed class RemoteAccessStatusService
             {
                 "service.hello" => ServiceProtocol.Result(request.RequestId, Hello(request.Params)),
                 "remote.status" => ServiceProtocol.Result(request.RequestId, Status(request.Params)),
+                "remote.localId" when LocalHelp => ServiceProtocol.Result(request.RequestId, LocalId(request.Params)),
+                "remote.requestHelp" when LocalHelp => ServiceProtocol.Result(request.RequestId, RequestHelp(request.Params)),
                 _ => ServiceProtocol.Error(request.RequestId, ServiceErrorCode.UnknownMethod,
                     $"Метод «{request.Method}» не поддерживается."),
             };
@@ -60,11 +56,31 @@ public sealed class RemoteAccessStatusService
         }
     }
 
-    private static object Hello(JsonElement parameters)
+    private object Hello(JsonElement parameters)
     {
         ServiceProtocol.RejectUnknownParams(parameters);
         return new ServiceHello("finder.remote", "Удалённая помощь",
-            new[] { "service.hello", "remote.status" });
+            LocalHelp
+                ? new[] { "service.hello", "remote.status", "remote.localId", "remote.requestHelp" }
+                : new[] { "service.hello", "remote.status" });
+    }
+
+    private object LocalId(JsonElement parameters)
+    {
+        ServiceProtocol.RejectUnknownParams(parameters);
+        var exe = RustDeskService.ResolveExe(_configuredExe());
+        return new { localId = exe == null ? null : RustDeskService.ReadLocalId(exe) };
+    }
+
+    private object RequestHelp(JsonElement parameters)
+    {
+        // Даже повтор того же запроса требует нового решения у этой машины.
+        ServiceProtocol.RejectUnknownParams(parameters);
+        var exe = RustDeskService.ResolveExe(_configuredExe());
+        if (exe == null) return new { started = false, reason = "missing" };
+        if (!ConfirmHelp!()) return new { started = false, reason = "declined" };
+        LaunchClient!(exe);
+        return new { started = true };
     }
 
     private object Status(JsonElement parameters)

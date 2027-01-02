@@ -145,10 +145,12 @@ try
                 {
                     // Нечитаемая база — это «реквизиты неизвестны», а не поломка службы.
                     try { return RemoteAccessSettings.Read(database); }
-                    catch (Exception ex) { Console.Error.WriteLine(ex); return null; }
+                    catch (Exception ex) { Console.Error.WriteLine(ex.GetType().Name); return null; }
                 })
             {
-                OnInternalError = ex => Console.Error.WriteLine(ex),
+                ConfirmHelp = LocalHelp.Confirm,
+                LaunchClient = LocalHelp.Launch,
+                OnInternalError = ex => Console.Error.WriteLine(ex.GetType().Name),
             };
             handle = remote.Handle;
             break;
